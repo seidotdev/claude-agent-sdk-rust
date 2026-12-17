@@ -1,11 +1,11 @@
 mod support;
 
-use claude_code_sdk_rust::session_store::{InMemorySessionStore, SessionKey, SessionStore};
-use claude_code_sdk_rust::{
+use futures::{StreamExt, TryStreamExt};
+use sei_claude_agent_sdk::session_store::{InMemorySessionStore, SessionKey, SessionStore};
+use sei_claude_agent_sdk::{
     ClaudeAgentClient, ClaudeAgentOptions, ClaudeSDKError, HookCallback, HookMatcher, Message,
     PermissionResult, StreamEvent,
 };
-use futures::{StreamExt, TryStreamExt};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -285,7 +285,7 @@ async fn dynamic_control_methods_send_python_compatible_requests() {
 
     client.connect().await.expect("connect");
     client
-        .set_permission_mode(claude_code_sdk_rust::PermissionMode::AcceptEdits)
+        .set_permission_mode(sei_claude_agent_sdk::PermissionMode::AcceptEdits)
         .await
         .expect("set permission mode");
     client

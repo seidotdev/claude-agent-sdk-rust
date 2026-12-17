@@ -1,4 +1,4 @@
-use claude_code_sdk_rust::{query, ClaudeAgentClient, ClaudeAgentOptions, StreamEvent};
+use sei_claude_agent_sdk::{query, ClaudeAgentClient, ClaudeAgentOptions, StreamEvent};
 
 const CLAUDE_HAIKU_4_5_MODEL: &str = "claude-haiku-4-5-20251001";
 const CLAUDE_FABLE_5_MODEL: &str = "claude-fable-5";
@@ -110,7 +110,7 @@ async fn real_claude_cli_fable_5_streaming_smoke() {
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_FABLE_5_MODEL)
         .include_partial_messages(true)
-        .effort(claude_code_sdk_rust::EffortLevel::Medium)
+        .effort(sei_claude_agent_sdk::EffortLevel::Medium)
         .max_turns(1)
         .build();
     let mut events =

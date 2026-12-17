@@ -1,7 +1,7 @@
 //! Parity tests for hook and permission types (upstream Python v0.2.189
 //! `types.py`). Each test pins the exact Python/CLI JSON shape.
 
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     can_use_tool_shadowed_warning, AsyncHookJSONOutput, BackgroundTaskSummary, CanUseToolCallback,
     CanUseToolShadowedWarning, ClaudeAgentOptions, ClaudeAgentOptionsBuilder, ElicitationAction,
     ElicitationHookSpecificOutput, HookCallback, HookDecision, HookEffort, HookEvent, HookInput,

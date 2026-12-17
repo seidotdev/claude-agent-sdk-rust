@@ -113,7 +113,7 @@ impl From<BoxStream<'static, serde_json::Value>> for QueryPrompt {
 /// # Example
 ///
 /// ```rust
-/// use claude_code_sdk_rust::query;
+/// use sei_claude_agent_sdk::query;
 ///
 /// async fn example() -> Result<(), Box<dyn std::error::Error>> {
 ///     let result = query("What is Rust?", None).await?;
@@ -138,9 +138,9 @@ pub async fn query(
 ///
 /// ```rust,no_run
 /// use futures::StreamExt;
-/// use claude_code_sdk_rust::{stream_query, Message};
+/// use sei_claude_agent_sdk::{stream_query, Message};
 ///
-/// # async fn example() -> claude_code_sdk_rust::Result<()> {
+/// # async fn example() -> sei_claude_agent_sdk::Result<()> {
 /// let mut messages = stream_query("What is Rust?", None);
 /// while let Some(message) = messages.next().await {
 ///     if let Message::ResultMsg { result, .. } = message? {

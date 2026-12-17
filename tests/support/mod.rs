@@ -7,7 +7,7 @@
 #![allow(dead_code)]
 
 use async_trait::async_trait;
-use claude_code_sdk_rust::{ClaudeSDKError, ProcessError, Result, Transport};
+use sei_claude_agent_sdk::{ClaudeSDKError, ProcessError, Result, Transport};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -140,7 +140,7 @@ impl Transport for MockTransport {
         let mut state = self.lock();
         state.connected += 1;
         if let Some(error) = state.connect_error.clone() {
-            return Err(claude_code_sdk_rust::CLIConnectionError::new(error).into());
+            return Err(sei_claude_agent_sdk::CLIConnectionError::new(error).into());
         }
         Ok(())
     }

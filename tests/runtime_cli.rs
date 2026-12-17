@@ -2,11 +2,11 @@
 //! through the real subprocess transport (`cli_path`).
 #![cfg(unix)]
 
-use claude_code_sdk_rust::{
+use futures::StreamExt;
+use sei_claude_agent_sdk::{
     query_messages, ClaudeAgentClient, ClaudeAgentOptions, ClaudeSDKError, Message,
     PermissionResult,
 };
-use futures::StreamExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -47,7 +47,7 @@ result() {
 drain_stdin() { while read -r line; do :; done; }
 "#;
 
-fn options_for(script: &std::path::Path) -> claude_code_sdk_rust::ClaudeAgentOptionsBuilder {
+fn options_for(script: &std::path::Path) -> sei_claude_agent_sdk::ClaudeAgentOptionsBuilder {
     ClaudeAgentOptions::builder().cli_path(script.to_string_lossy().to_string())
 }
 
@@ -81,7 +81,7 @@ drain_stdin
         Message::AssistantMsg { content, .. } => {
             assert!(matches!(
                 &content.content[0],
-                claude_code_sdk_rust::ContentBlock::Text { text } if text == "allowed"
+                sei_claude_agent_sdk::ContentBlock::Text { text } if text == "allowed"
             ));
         }
         other => panic!("unexpected {other:?}"),
@@ -229,7 +229,7 @@ drain_stdin
     );
     let result = tokio::time::timeout(
         Duration::from_secs(20),
-        claude_code_sdk_rust::query("hi", Some(options_for(&script).build())),
+        sei_claude_agent_sdk::query("hi", Some(options_for(&script).build())),
     )
     .await
     .expect("query finishes")
@@ -271,7 +271,7 @@ drain_stdin
         .expect("first event")
         .expect("stream open");
     assert!(
-        !matches!(first, claude_code_sdk_rust::StreamEvent::Error(_)),
+        !matches!(first, sei_claude_agent_sdk::StreamEvent::Error(_)),
         "{first:?}"
     );
     let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
@@ -314,7 +314,7 @@ drain_stdin
     assert!(
         !seen
             .iter()
-            .any(|e| matches!(e, claude_code_sdk_rust::StreamEvent::Error(_))),
+            .any(|e| matches!(e, sei_claude_agent_sdk::StreamEvent::Error(_))),
         "{seen:?}"
     );
     assert!(!seen.is_empty());

@@ -1,13 +1,13 @@
 [package]
-name = "claude-code-sdk-rust"
-version = "0.5.1"
+name = "sei-claude-agent-sdk"
+version = "0.6.0"
 edition = "2021"
+rust-version = "1.89"
+publish = false
 authors = ["Pandelis Zembashis <p@ndel.is>"]
 description = "Async Rust SDK for the Claude Code CLI: streaming agent turns, tool use, and sessions."
 license = "MIT"
-repository = "https://github.com/PandelisZ/claude-agent-sdk-rust"
-homepage = "https://github.com/PandelisZ/claude-agent-sdk-rust"
-documentation = "https://docs.rs/claude-code-sdk-rust"
+repository = "https://github.com/seidotdev/claude-agent-sdk-rust"
 readme = "README.md"
 keywords = ["claude", "anthropic", "agent", "sdk", "ai"]
 categories = ["api-bindings", "asynchronous"]
@@ -20,7 +20,6 @@ serde_json = { version = "1.0", features = ["preserve_order"] }
 unicode-normalization = "0.1"
 unicode-general-category = "1"
 thiserror = "1.0"
-tokio-util = { version = "0.7", features = ["codec", "io"] }
 bytes = "1"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde", "clock", "std"] }

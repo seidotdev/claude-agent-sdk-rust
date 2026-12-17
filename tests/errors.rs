@@ -1,4 +1,4 @@
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     CLIConnectionError, CLIJSONDecodeError, CLINotFoundError, ClaudeSDKError, ProcessError,
 };
 
@@ -44,7 +44,7 @@ fn json_decode_error_preserves_short_line_and_source() {
 // Upstream v0.2.189 error parity
 // ---------------------------------------------------------------------------
 
-use claude_code_sdk_rust::{MessageParseError, ResultError};
+use sei_claude_agent_sdk::{MessageParseError, ResultError};
 use serde_json::json;
 
 #[test]

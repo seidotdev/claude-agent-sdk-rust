@@ -1,10 +1,10 @@
 use async_trait::async_trait;
-use claude_code_sdk_rust::session_store::{
+use sei_claude_agent_sdk::session_store::{
     project_key_for_directory, InMemorySessionStore, SessionKey, SessionListSubkeysKey,
     SessionStore, SessionStoreEntry, SessionStoreHandle, SessionStoreListEntry,
     SessionSummaryEntry,
 };
-use claude_code_sdk_rust::sessions::{
+use sei_claude_agent_sdk::sessions::{
     delete_session_via_store, fork_session_via_store, get_session_info_from_store,
     get_session_messages_from_store, get_subagent_messages_from_store, list_sessions_from_store,
     list_subagents_from_store, rename_session_via_store, tag_session_via_store,
@@ -406,14 +406,14 @@ impl SessionStore for ProbeStore {
         &self,
         key: SessionKey,
         entries: Vec<SessionStoreEntry>,
-    ) -> claude_code_sdk_rust::Result<()> {
+    ) -> sei_claude_agent_sdk::Result<()> {
         self.inner.append(key, entries).await
     }
 
     async fn load(
         &self,
         key: SessionKey,
-    ) -> claude_code_sdk_rust::Result<Option<Vec<SessionStoreEntry>>> {
+    ) -> sei_claude_agent_sdk::Result<Option<Vec<SessionStoreEntry>>> {
         self.loads.fetch_add(1, Ordering::SeqCst);
         self.inner.load(key).await
     }
@@ -421,14 +421,14 @@ impl SessionStore for ProbeStore {
     async fn list_sessions(
         &self,
         _project_key: &str,
-    ) -> claude_code_sdk_rust::Result<Vec<SessionStoreListEntry>> {
+    ) -> sei_claude_agent_sdk::Result<Vec<SessionStoreListEntry>> {
         Ok(self.listing.clone().unwrap_or_default())
     }
 
     async fn list_session_summaries(
         &self,
         _project_key: &str,
-    ) -> claude_code_sdk_rust::Result<Vec<SessionSummaryEntry>> {
+    ) -> sei_claude_agent_sdk::Result<Vec<SessionSummaryEntry>> {
         Ok(self.summaries.clone().unwrap_or_default())
     }
 }

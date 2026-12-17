@@ -7,12 +7,12 @@
 mod support;
 
 use async_trait::async_trait;
-use claude_code_sdk_rust::session_store::{SessionKey, SessionStore, SessionStoreEntry};
-use claude_code_sdk_rust::{
+use futures::StreamExt;
+use sei_claude_agent_sdk::session_store::{SessionKey, SessionStore, SessionStoreEntry};
+use sei_claude_agent_sdk::{
     query_messages_with_transport, ClaudeAgentClient, ClaudeAgentOptions, Message, Result,
     SessionStoreFlushMode,
 };
-use futures::StreamExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -277,8 +277,8 @@ async fn panicking_prompt_stream_still_closes_stdin() {
 
 #[cfg(unix)]
 mod subprocess {
-    use claude_code_sdk_rust::{stream_query, ClaudeAgentOptions, ClaudeSDKError, Message};
     use futures::StreamExt;
+    use sei_claude_agent_sdk::{stream_query, ClaudeAgentOptions, ClaudeSDKError, Message};
     use std::path::PathBuf;
     use std::time::Duration;
 

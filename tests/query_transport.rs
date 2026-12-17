@@ -1,11 +1,11 @@
 mod support;
 
-use claude_code_sdk_rust::{
+use futures::StreamExt;
+use sei_claude_agent_sdk::{
     create_sdk_mcp_server, query_messages_with_transport, query_stream_messages_with_transport,
     stream_query_with_transport, tool, ClaudeAgentOptions, ClaudeSDKError, HookCallback,
     HookMatcher, Message, PermissionResult, QueryPrompt,
 };
-use futures::StreamExt;
 use std::time::Duration;
 use support::{
     assistant, error_result_frame, result_frame, session_state, MockTransport, ReadItem,
@@ -53,7 +53,7 @@ async fn query_messages_with_transport_answers_post_prompt_sdk_mcp_control_reque
                     .get("name")
                     .and_then(|value| value.as_str())
                     .unwrap_or("there");
-                Ok(vec![claude_code_sdk_rust::MCPContent::Text {
+                Ok(vec![sei_claude_agent_sdk::MCPContent::Text {
                     text: format!("Hello, {name}!"),
                 }])
             },
@@ -352,23 +352,23 @@ async fn initialize_failure_closes_the_transport() {
 struct FailingPromptWrites(MockTransport);
 
 #[async_trait::async_trait]
-impl claude_code_sdk_rust::Transport for FailingPromptWrites {
-    async fn connect(&mut self) -> claude_code_sdk_rust::Result<()> {
+impl sei_claude_agent_sdk::Transport for FailingPromptWrites {
+    async fn connect(&mut self) -> sei_claude_agent_sdk::Result<()> {
         self.0.connect().await
     }
-    async fn write(&mut self, data: &[u8]) -> claude_code_sdk_rust::Result<()> {
+    async fn write(&mut self, data: &[u8]) -> sei_claude_agent_sdk::Result<()> {
         if data.starts_with(br#"{"type":"user""#) {
-            return Err(claude_code_sdk_rust::CLIConnectionError::new("stdin broke").into());
+            return Err(sei_claude_agent_sdk::CLIConnectionError::new("stdin broke").into());
         }
         self.0.write(data).await
     }
-    async fn close_input(&mut self) -> claude_code_sdk_rust::Result<()> {
+    async fn close_input(&mut self) -> sei_claude_agent_sdk::Result<()> {
         self.0.close_input().await
     }
-    async fn read(&mut self) -> claude_code_sdk_rust::Result<Option<Vec<u8>>> {
+    async fn read(&mut self) -> sei_claude_agent_sdk::Result<Option<Vec<u8>>> {
         self.0.read().await
     }
-    async fn close(&mut self) -> claude_code_sdk_rust::Result<()> {
+    async fn close(&mut self) -> sei_claude_agent_sdk::Result<()> {
         self.0.close().await
     }
 }
@@ -459,18 +459,18 @@ async fn mirror_errors_reach_the_query_consumer() {
     #[derive(Clone)]
     struct FailingStore;
     #[async_trait::async_trait]
-    impl claude_code_sdk_rust::SessionStore for FailingStore {
+    impl sei_claude_agent_sdk::SessionStore for FailingStore {
         async fn append(
             &self,
-            _key: claude_code_sdk_rust::SessionKey,
-            _entries: Vec<claude_code_sdk_rust::SessionStoreEntry>,
-        ) -> claude_code_sdk_rust::Result<()> {
+            _key: sei_claude_agent_sdk::SessionKey,
+            _entries: Vec<sei_claude_agent_sdk::SessionStoreEntry>,
+        ) -> sei_claude_agent_sdk::Result<()> {
             Err(ClaudeSDKError::Other("disk full".to_string()))
         }
         async fn load(
             &self,
-            _key: claude_code_sdk_rust::SessionKey,
-        ) -> claude_code_sdk_rust::Result<Option<Vec<claude_code_sdk_rust::SessionStoreEntry>>>
+            _key: sei_claude_agent_sdk::SessionKey,
+        ) -> sei_claude_agent_sdk::Result<Option<Vec<sei_claude_agent_sdk::SessionStoreEntry>>>
         {
             Ok(None)
         }
@@ -501,7 +501,7 @@ async fn mirror_errors_reach_the_query_consumer() {
 
 #[test]
 fn streaming_query_and_transport_types_are_exported_at_the_root() {
-    use claude_code_sdk_rust::{
+    use sei_claude_agent_sdk::{
         stream_query, CanUseToolShadowedWarning, MessageStream, SubprocessCLITransport, Transport,
         TransportOptions,
     };

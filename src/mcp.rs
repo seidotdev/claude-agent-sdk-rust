@@ -437,7 +437,7 @@ where
 /// SDK's `@tool` decorator).
 ///
 /// ```no_run
-/// use claude_code_sdk_rust::mcp::{async_tool, SdkMcpToolResult};
+/// use sei_claude_agent_sdk::mcp::{async_tool, SdkMcpToolResult};
 ///
 /// let greet = async_tool(
 ///     "greet",

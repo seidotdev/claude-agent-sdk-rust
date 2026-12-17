@@ -1,7 +1,7 @@
 // Mirrors how Roder's claude-code provider drives the SDK: an in-process SDK
 // MCP server exposing a read_file tool, built-ins disabled, partial messages.
-use claude_code_sdk_rust::mcp::{create_sdk_mcp_server, MCPContent, SdkMcpTool};
-use claude_code_sdk_rust::{ClaudeAgentClient, ClaudeAgentOptions, PermissionResult, StreamEvent};
+use sei_claude_agent_sdk::mcp::{create_sdk_mcp_server, MCPContent, SdkMcpTool};
+use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, PermissionResult, StreamEvent};
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() {
@@ -30,7 +30,7 @@ async fn main() {
     let options = ClaudeAgentOptions::builder()
         .model("claude-fable-5")
         .include_partial_messages(true)
-        .effort(claude_code_sdk_rust::EffortLevel::High)
+        .effort(sei_claude_agent_sdk::EffortLevel::High)
         .sdk_mcp_server("roder", server)
         .tools(Vec::new())
         .allowed_tools(vec!["mcp__roder__read_file".to_string()])

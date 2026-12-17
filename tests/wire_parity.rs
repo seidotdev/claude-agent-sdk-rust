@@ -1,9 +1,9 @@
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     AssistantContent, ContentBlock, Message, TaskUpdatedStatus, UserContent,
 };
 use serde_json::json;
 
-use claude_code_sdk_rust::internal::parser::parse_message_value;
+use sei_claude_agent_sdk::internal::parser::parse_message_value;
 
 #[test]
 fn deserializes_user_message_from_cli_wire_shape() {
@@ -196,7 +196,7 @@ fn parser_returns_typed_task_updated_message_with_status_from_patch() {
             assert_eq!(message.session_id.as_deref(), Some("session-1"));
             assert_eq!(message.uuid.as_deref(), Some("uuid-9"));
             // `killed` is terminal across both lifecycle vocabularies.
-            assert!(claude_code_sdk_rust::is_terminal_task_status("killed"));
+            assert!(sei_claude_agent_sdk::is_terminal_task_status("killed"));
         }
         other => panic!("expected task_updated message, got {other:?}"),
     }
@@ -358,7 +358,7 @@ fn parse(raw: serde_json::Value) -> Message {
 
 fn parse_err(raw: serde_json::Value) -> String {
     match parse_message_value(raw) {
-        Err(claude_code_sdk_rust::ClaudeSDKError::MessageParse(err)) => err.message,
+        Err(sei_claude_agent_sdk::ClaudeSDKError::MessageParse(err)) => err.message,
         other => panic!("expected MessageParse error, got {other:?}"),
     }
 }
@@ -449,7 +449,7 @@ fn assistant_top_level_metadata_copied_from_nested_message() {
             assert_eq!(usage.unwrap()["output_tokens"], 5);
             assert_eq!(
                 error,
-                Some(claude_code_sdk_rust::AssistantMessageErrorKind::Other(
+                Some(sei_claude_agent_sdk::AssistantMessageErrorKind::Other(
                     "some_new_error_kind".to_string()
                 ))
             );
@@ -465,11 +465,11 @@ fn assistant_top_level_metadata_copied_from_nested_message() {
 
 #[test]
 fn assistant_message_error_known_values_and_alias() {
-    let kind: claude_code_sdk_rust::AssistantMessageError =
+    let kind: sei_claude_agent_sdk::AssistantMessageError =
         serde_json::from_value(json!("rate_limit")).unwrap();
     assert_eq!(
         kind,
-        claude_code_sdk_rust::AssistantMessageErrorKind::RateLimit
+        sei_claude_agent_sdk::AssistantMessageErrorKind::RateLimit
     );
     assert_eq!(serde_json::to_value(&kind).unwrap(), json!("rate_limit"));
 }
@@ -509,7 +509,7 @@ fn conversation_reset_message_parses_and_requires_fields() {
         Message::ConversationResetMsg(reset) => {
             assert_eq!(
                 reset,
-                claude_code_sdk_rust::ConversationResetMessage {
+                sei_claude_agent_sdk::ConversationResetMessage {
                     new_conversation_id: "conv-2".to_string(),
                     uuid: "r-1".to_string(),
                     session_id: "old-session".to_string(),
@@ -563,11 +563,11 @@ fn result_message_new_fields_and_lenient_values() {
             let origin = origin.expect("origin");
             assert_eq!(
                 origin.kind,
-                claude_code_sdk_rust::MessageOriginKind::TaskNotification
+                sei_claude_agent_sdk::MessageOriginKind::TaskNotification
             );
             assert_eq!(
                 origin.subkind,
-                Some(claude_code_sdk_rust::TaskNotificationOriginSubkind::ScheduledTrigger)
+                Some(sei_claude_agent_sdk::TaskNotificationOriginSubkind::ScheduledTrigger)
             );
             assert_eq!(origin.extra["extraKey"], 1);
             assert_eq!(user_message_uuid.as_deref(), Some("u-2"));
@@ -688,7 +688,7 @@ fn user_message_origin_and_typed_blocks() {
         panic!("expected user");
     };
     let origin = origin.as_ref().expect("origin");
-    assert_eq!(origin.kind, claude_code_sdk_rust::MessageOriginKind::Peer);
+    assert_eq!(origin.kind, sei_claude_agent_sdk::MessageOriginKind::Peer);
     assert_eq!(origin.from_.as_deref(), Some("uds:/tmp/peer.sock"));
     assert_eq!(origin.verified_peer_pid, Some(4242));
     assert_eq!(
@@ -706,11 +706,11 @@ fn user_message_origin_and_typed_blocks() {
     assert!(content.text().is_none());
 
     // Unknown origin kinds are preserved.
-    let origin = claude_code_sdk_rust::MessageOrigin::from_value(&json!({"kind": "brand-new"}))
+    let origin = sei_claude_agent_sdk::MessageOrigin::from_value(&json!({"kind": "brand-new"}))
         .expect("string kind");
     assert_eq!(
         origin.kind,
-        claude_code_sdk_rust::MessageOriginKind::Other("brand-new".to_string())
+        sei_claude_agent_sdk::MessageOriginKind::Other("brand-new".to_string())
     );
 }
 
@@ -735,7 +735,7 @@ fn user_message_content_validation_matches_python_errors() {
 #[test]
 fn top_level_message_validation_matches_python() {
     match parse_message_value(json!([1, 2])) {
-        Err(claude_code_sdk_rust::ClaudeSDKError::MessageParse(err)) => assert_eq!(
+        Err(sei_claude_agent_sdk::ClaudeSDKError::MessageParse(err)) => assert_eq!(
             err.message,
             "Invalid message data type (expected dict, got list)"
         ),
@@ -814,7 +814,7 @@ fn task_messages_keep_subtype_and_raw_data_and_parse_leniently() {
     match notification {
         Message::TaskNotificationMsg(message) => assert_eq!(
             message.status,
-            claude_code_sdk_rust::TaskNotificationStatus::Other("timed_out".to_string())
+            sei_claude_agent_sdk::TaskNotificationStatus::Other("timed_out".to_string())
         ),
         other => panic!("unexpected: {other:?}"),
     }
@@ -926,7 +926,7 @@ fn system_init_data_typed_view() {
     assert_eq!(init.api_key_source.as_deref(), Some("none"));
     assert_eq!(
         init.permission_mode,
-        Some(claude_code_sdk_rust::PermissionMode::Default)
+        Some(sei_claude_agent_sdk::PermissionMode::Default)
     );
     assert_eq!(
         init.mcp_servers.as_ref().unwrap()[0].source.as_deref(),
@@ -938,11 +938,11 @@ fn system_init_data_typed_view() {
     );
     assert_eq!(
         init.fast_mode_state,
-        Some(claude_code_sdk_rust::FastModeState::Cooldown)
+        Some(sei_claude_agent_sdk::FastModeState::Cooldown)
     );
     assert_eq!(
         init.fast_mode_disabled_reason,
-        Some(claude_code_sdk_rust::FastModeDisabledReason::Other(
+        Some(sei_claude_agent_sdk::FastModeDisabledReason::Other(
             "brand_new_reason".to_string()
         ))
     );
@@ -972,11 +972,11 @@ fn rate_limit_info_raw_and_forward_compatible_values() {
         } => {
             assert_eq!(
                 rate_limit_info.status,
-                claude_code_sdk_rust::RateLimitStatus::Other("throttled".to_string())
+                sei_claude_agent_sdk::RateLimitStatus::Other("throttled".to_string())
             );
             assert_eq!(
                 rate_limit_info.rate_limit_type,
-                Some(claude_code_sdk_rust::RateLimitType::Other(
+                Some(sei_claude_agent_sdk::RateLimitType::Other(
                     "one_day".to_string()
                 ))
             );
@@ -988,7 +988,7 @@ fn rate_limit_info_raw_and_forward_compatible_values() {
         other => panic!("unexpected: {other:?}"),
     }
     assert_eq!(
-        serde_json::to_value(claude_code_sdk_rust::RateLimitStatus::AllowedWarning).unwrap(),
+        serde_json::to_value(sei_claude_agent_sdk::RateLimitStatus::AllowedWarning).unwrap(),
         json!("allowed_warning")
     );
     assert_eq!(
@@ -1070,7 +1070,7 @@ printf '%s\n' '{"type":"result","subtype":"success","duration_ms":1,"duration_ap
 #[cfg(unix)]
 #[tokio::test]
 async fn typed_option_literals_reach_argv_and_initialize_like_python() {
-    use claude_code_sdk_rust::{
+    use sei_claude_agent_sdk::{
         query_messages, AgentDefinition, AgentEffort, ClaudeAgentOptions, EffortLevel,
         SandboxSettings, SystemPromptPreset, ThinkingConfig, ThinkingDisplay,
     };

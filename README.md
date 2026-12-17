@@ -1,22 +1,19 @@
-# claude-code-sdk-rust
-
-[![crates.io](https://img.shields.io/crates/v/claude-code-sdk-rust.svg)](https://crates.io/crates/claude-code-sdk-rust)
-[![docs.rs](https://docs.rs/claude-code-sdk-rust/badge.svg)](https://docs.rs/claude-code-sdk-rust)
-[![license](https://img.shields.io/crates/l/claude-code-sdk-rust.svg)](./LICENSE)
+# sei-claude-agent-sdk
 
 An async Rust SDK for the Claude Code CLI.
 
 It drives an authenticated local `claude` CLI process with typed options,
 streamed message parsing, interactive sessions, control requests, hooks,
 permission callbacks, in-process SDK MCP servers, and local/session-store
-helpers. The API is modeled on the Python
-[`claude-agent-sdk`](https://github.com/anthropics/claude-agent-sdk-python),
+helpers. Its API follows the official TypeScript
+[`@anthropic-ai/claude-agent-sdk`](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk),
 using Rust-native async streams, traits and typed data structures.
 
-**Parity target:** Python `claude-agent-sdk` **v0.2.189**.
+**Parity:** `@anthropic-ai/claude-agent-sdk` **0.3.350** (`TS_SDK_PARITY_VERSION`).
 
-> This is a community SDK, not an official Anthropic package. The crate is
-> published as `claude-code-sdk-rust` and imported as `claude_code_sdk_rust`.
+> This is a community SDK, not an official Anthropic package. It is a fork of
+> [PandelisZ/claude-agent-sdk-rust](https://github.com/PandelisZ/claude-agent-sdk-rust).
+> It is not on crates.io; depend on it by git. Import it as `sei_claude_agent_sdk`.
 
 ## Requirements
 
@@ -28,7 +25,7 @@ using Rust-native async streams, traits and typed data structures.
 
 ```toml
 [dependencies]
-claude-code-sdk-rust = "0.5"
+sei-claude-agent-sdk = { git = "https://github.com/seidotdev/claude-agent-sdk-rust" }
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
 ```
@@ -37,7 +34,7 @@ Enable OpenTelemetry trace-context propagation with the `otel` feature:
 
 ```toml
 [dependencies]
-claude-code-sdk-rust = { version = "0.5", features = ["otel"] }
+sei-claude-agent-sdk = { git = "https://github.com/seidotdev/claude-agent-sdk-rust", features = ["otel"] }
 ```
 
 ## Quick start
@@ -47,10 +44,10 @@ claude-code-sdk-rust = { version = "0.5", features = ["otel"] }
 `query` runs a prompt to completion and returns the summarized text.
 
 ```rust,no_run
-use claude_code_sdk_rust::query;
+use sei_claude_agent_sdk::query;
 
 #[tokio::main]
-async fn main() -> claude_code_sdk_rust::Result<()> {
+async fn main() -> sei_claude_agent_sdk::Result<()> {
     let result = query("Explain ownership in Rust in two sentences.", None).await?;
     println!("{}", result.content);
     Ok(())
@@ -64,11 +61,11 @@ async fn main() -> claude_code_sdk_rust::Result<()> {
 stream of raw stream-json frames.
 
 ```rust,no_run
-use claude_code_sdk_rust::{stream_query, ContentBlock, Message, QueryPrompt};
+use sei_claude_agent_sdk::{stream_query, ContentBlock, Message, QueryPrompt};
 use futures::StreamExt;
 
 #[tokio::main]
-async fn main() -> claude_code_sdk_rust::Result<()> {
+async fn main() -> sei_claude_agent_sdk::Result<()> {
     let mut messages = stream_query("List the files you would inspect first.", None);
     while let Some(message) = messages.next().await {
         match message? {
@@ -110,11 +107,11 @@ async fn main() -> claude_code_sdk_rust::Result<()> {
 client; `collect_response()` / `collect_messages()` gather them into a `Vec`.
 
 ```rust,no_run
-use claude_code_sdk_rust::{ClaudeAgentClient, ClaudeAgentOptions, Message, PermissionMode};
+use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, Message, PermissionMode};
 use futures::StreamExt;
 
 #[tokio::main]
-async fn main() -> claude_code_sdk_rust::Result<()> {
+async fn main() -> sei_claude_agent_sdk::Result<()> {
     let options = ClaudeAgentOptions::builder()
         .permission_mode(PermissionMode::AcceptEdits)
         .build();
@@ -146,9 +143,9 @@ Control methods take `&self`: `interrupt`, `set_permission_mode`, `set_model`,
 `impl Into<UserMessageInput>`, so text and images can be combined:
 
 ```rust,no_run
-use claude_code_sdk_rust::{ClaudeAgentClient, ImageSource, InputContentBlock};
+use sei_claude_agent_sdk::{ClaudeAgentClient, ImageSource, InputContentBlock};
 
-async fn ask_about_image(client: &ClaudeAgentClient) -> claude_code_sdk_rust::Result<()> {
+async fn ask_about_image(client: &ClaudeAgentClient) -> sei_claude_agent_sdk::Result<()> {
     let blocks = vec![
         InputContentBlock::text("What is in this picture?"),
         InputContentBlock::image(ImageSource::Url {
@@ -165,10 +162,10 @@ async fn ask_about_image(client: &ClaudeAgentClient) -> claude_code_sdk_rust::Re
 `StreamEvent`s (text chunks, tool calls, results) for the turn.
 
 ```rust,no_run
-use claude_code_sdk_rust::{ClaudeAgentClient, ClaudeAgentOptions, StreamEvent};
+use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, StreamEvent};
 
 #[tokio::main]
-async fn main() -> claude_code_sdk_rust::Result<()> {
+async fn main() -> sei_claude_agent_sdk::Result<()> {
     let options = ClaudeAgentOptions::builder()
         .include_partial_messages(true)
         .build();
@@ -202,7 +199,7 @@ without managing a client yourself.
 `ClaudeAgentOptions::builder()` covers the Python `ClaudeAgentOptions` fields.
 
 ```rust
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     ClaudeAgentOptions, EffortLevel, MCPServerConfig, PermissionMode, SettingSource,
     SystemPromptPreset, ThinkingConfig,
 };
@@ -265,7 +262,7 @@ decorator) and return an `SdkMcpToolResult`. Arguments are validated against
 the input schema before the handler runs.
 
 ```rust
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     async_tool, async_tool_with_annotations, create_sdk_mcp_server, ClaudeAgentOptions,
     MCPToolAnnotations, SdkMcpToolResult,
 };
@@ -309,7 +306,7 @@ register it with `sdk_mcp_custom_server(name, Arc::new(server))`.
 ## Permission callbacks
 
 ```rust
-use claude_code_sdk_rust::{ClaudeAgentOptions, PermissionResult};
+use sei_claude_agent_sdk::{ClaudeAgentOptions, PermissionResult};
 
 let options = ClaudeAgentOptions::builder()
     .can_use_tool(|tool_name, input, _context| async move {
@@ -334,7 +331,7 @@ Hook callbacks receive the hook input as JSON and return JSON. The typed
 `*HookSpecificOutput` structs convert into it.
 
 ```rust
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     ClaudeAgentOptions, HookCallback, HookEvent, HookMatcher, HookOnFailure,
     HookPermissionDecision, PreToolUseHookSpecificOutput, SyncHookJSONOutput,
 };
@@ -378,13 +375,13 @@ Local transcript helpers read `~/.claude/projects` and return the Python
 shapes: `SDKSessionInfo` and `SessionMessage`.
 
 ```rust,no_run
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     get_session_info, get_session_messages, list_sessions, ListSessionsOptions,
     SessionQueryOptions,
 };
 
 #[tokio::main]
-async fn main() -> claude_code_sdk_rust::Result<()> {
+async fn main() -> sei_claude_agent_sdk::Result<()> {
     let options = ListSessionsOptions {
         limit: Some(10),
         ..Default::default()
@@ -424,7 +421,7 @@ Implement `SessionStore` to mirror transcripts to external storage
 
 ```rust
 use async_trait::async_trait;
-use claude_code_sdk_rust::{Result, SessionKey, SessionStore, SessionStoreEntry};
+use sei_claude_agent_sdk::{Result, SessionKey, SessionStore, SessionStoreEntry};
 
 struct MyStore;
 
@@ -447,14 +444,14 @@ Store adapters that keep summaries can call `fold_session_summary` inside
 
 ## Error handling
 
-Functions return `claude_code_sdk_rust::Result<T>` (`Result<T, ClaudeSDKError>`).
+Functions return `sei_claude_agent_sdk::Result<T>` (`Result<T, ClaudeSDKError>`).
 Variants cover CLI discovery (`CLINotFoundError`), connection failures,
 process exits (`ProcessError`), JSON decoding and message parsing. When a run
 ends with an error result, the error is a `ResultError` carrying the result
 `subtype`, `errors`, `api_error_status`, `terminal_reason` and raw payload.
 
 ```rust
-use claude_code_sdk_rust::ClaudeSDKError;
+use sei_claude_agent_sdk::ClaudeSDKError;
 
 fn report(error: &ClaudeSDKError) {
     match error {

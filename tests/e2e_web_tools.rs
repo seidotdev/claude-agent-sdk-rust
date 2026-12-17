@@ -19,7 +19,7 @@
 
 use std::time::Duration;
 
-use claude_code_sdk_rust::{ClaudeAgentClient, ClaudeAgentOptions, PermissionResult, StreamEvent};
+use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, PermissionResult, StreamEvent};
 
 /// A widely-available model that supports tool use, matching the other suites.
 const TOOL_CAPABLE_MODEL: &str = "claude-haiku-4-5-20251001";

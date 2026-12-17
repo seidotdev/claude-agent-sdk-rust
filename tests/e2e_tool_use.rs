@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use claude_code_sdk_rust::mcp::create_sdk_mcp_server;
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::mcp::create_sdk_mcp_server;
+use sei_claude_agent_sdk::{
     tool, ClaudeAgentClient, ClaudeAgentOptions, MCPContent, MCPServerConnectionStatus,
     PermissionResult, StreamEvent,
 };

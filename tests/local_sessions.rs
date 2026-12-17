@@ -1,4 +1,4 @@
-use claude_code_sdk_rust::sessions::{
+use sei_claude_agent_sdk::sessions::{
     delete_session, fork_session, get_session_info, get_session_messages, get_subagent_messages,
     list_sessions, list_subagents, rename_session, tag_session, ListSessionsOptions,
     SessionMutationOptions, SessionQueryOptions,
@@ -90,7 +90,7 @@ fn query_opts_for_dir(session_id: &str, directory: &Path) -> SessionQueryOptions
 fn project_dir_for(config: &Path, project: &Path) -> PathBuf {
     config
         .join("projects")
-        .join(claude_code_sdk_rust::project_key_for_directory(Some(
+        .join(sei_claude_agent_sdk::project_key_for_directory(Some(
             project,
         )))
 }
@@ -737,7 +737,7 @@ async fn directory_scoping_and_long_path_prefix_fallback() {
     // A >200-char project path whose on-disk dir carries a different hash
     // suffix (Bun.hash vs simpleHash) is still found by prefix.
     let long = root.join("x".repeat(240));
-    let key = claude_code_sdk_rust::project_key_for_directory(Some(&long));
+    let key = sei_claude_agent_sdk::project_key_for_directory(Some(&long));
     assert!(key.len() > 200);
     let on_disk = config
         .join("projects")

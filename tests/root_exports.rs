@@ -1,4 +1,4 @@
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     create_sdk_mcp_server, create_sdk_mcp_server_with_version, delete_session,
     delete_session_via_store, fork_session, fork_session_via_store, get_session_info,
     get_session_info_from_store, get_session_messages, get_session_messages_from_store,
@@ -37,12 +37,12 @@ fn session_helpers_are_exported_at_crate_root() {
             open_world_hint: Some(false),
             max_result_size_chars: None,
         },
-        |_| Ok(Vec::<claude_code_sdk_rust::MCPContent>::new()),
+        |_| Ok(Vec::<sei_claude_agent_sdk::MCPContent>::new()),
     );
     let _sdk_server = create_sdk_mcp_server("sdk-server", Vec::new());
     let _versioned_sdk_server =
         create_sdk_mcp_server_with_version("sdk-server", "2.0.0", Vec::new());
-    let http_config = claude_code_sdk_rust::mcp::MCPServerConfig::Http {
+    let http_config = sei_claude_agent_sdk::mcp::MCPServerConfig::Http {
         url: "https://example.com/mcp".to_string(),
         headers: std::collections::HashMap::new(),
     };
@@ -112,33 +112,33 @@ fn session_helpers_are_exported_at_crate_root() {
     assert!(!VERSION.is_empty());
 
     // task_updated lifecycle exports (upstream parity).
-    let _ = std::mem::size_of::<claude_code_sdk_rust::TaskUpdatedMessage>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::TaskUpdatedStatus>();
-    assert!(claude_code_sdk_rust::is_terminal_task_status("completed"));
-    assert!(!claude_code_sdk_rust::is_terminal_task_status("running"));
-    assert!(claude_code_sdk_rust::TERMINAL_TASK_STATUSES.contains(&"killed"));
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::TaskUpdatedMessage>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::TaskUpdatedStatus>();
+    assert!(sei_claude_agent_sdk::is_terminal_task_status("completed"));
+    assert!(!sei_claude_agent_sdk::is_terminal_task_status("running"));
+    assert!(sei_claude_agent_sdk::TERMINAL_TASK_STATUSES.contains(&"killed"));
 }
 
 #[test]
 fn messages_workstream_types_are_exported_at_crate_root() {
-    let _ = std::mem::size_of::<claude_code_sdk_rust::ConversationResetMessage>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::MessageOrigin>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::MessageOriginKind>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::TaskNotificationOriginSubkind>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SystemInitData>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SystemInitMcpServer>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SystemInitPlugin>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SystemInitPluginError>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::FastModeState>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::FastModeDisabledReason>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::ModelUsage>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::AssistantMessageError>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::ResultError>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::ConversationResetMessage>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::MessageOrigin>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::MessageOriginKind>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::TaskNotificationOriginSubkind>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitData>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitMcpServer>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitPlugin>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitPluginError>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::FastModeState>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::FastModeDisabledReason>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::ModelUsage>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::AssistantMessageError>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::ResultError>();
 }
 
 #[test]
 fn hook_and_permission_types_are_exported_at_crate_root() {
-    use claude_code_sdk_rust as sdk;
+    use sei_claude_agent_sdk as sdk;
     let _ = std::any::type_name::<sdk::HookEffort>();
     let _ = std::any::type_name::<sdk::BackgroundTaskSummary>();
     let _ = std::any::type_name::<sdk::SessionCronSummary>();
@@ -178,36 +178,36 @@ fn hook_and_permission_types_are_exported_at_crate_root() {
 
 #[test]
 fn options_workstream_exports_are_at_crate_root() {
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SystemPromptCustom>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SystemPrompt>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemPromptCustom>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemPrompt>();
 }
 
 #[test]
 fn fold_session_summary_is_exported_at_crate_root() {
-    let _ = claude_code_sdk_rust::fold_session_summary;
+    let _ = sei_claude_agent_sdk::fold_session_summary;
 }
 
 #[test]
 fn sdk_mcp_async_exports_are_present() {
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SdkMcpToolResult>();
-    let _ = std::mem::size_of::<Option<std::sync::Arc<dyn claude_code_sdk_rust::SdkMcpServer>>>();
-    let _ = claude_code_sdk_rust::async_tool("t", "d", serde_json::json!({}), |_| async {
-        claude_code_sdk_rust::SdkMcpToolResult::text("ok")
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SdkMcpToolResult>();
+    let _ = std::mem::size_of::<Option<std::sync::Arc<dyn sei_claude_agent_sdk::SdkMcpServer>>>();
+    let _ = sei_claude_agent_sdk::async_tool("t", "d", serde_json::json!({}), |_| async {
+        sei_claude_agent_sdk::SdkMcpToolResult::text("ok")
     });
-    let _ = claude_code_sdk_rust::async_tool_with_annotations(
+    let _ = sei_claude_agent_sdk::async_tool_with_annotations(
         "t",
         "d",
         serde_json::json!({}),
-        claude_code_sdk_rust::MCPToolAnnotations::new(),
-        |_| async { claude_code_sdk_rust::SdkMcpToolResult::text("ok") },
+        sei_claude_agent_sdk::MCPToolAnnotations::new(),
+        |_| async { sei_claude_agent_sdk::SdkMcpToolResult::text("ok") },
     );
 }
 
 #[test]
 fn types_workstream_exports_are_at_crate_root() {
-    let _ = std::mem::size_of::<claude_code_sdk_rust::ThinkingDisplay>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::AgentEffort>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::PermissionUpdateMode>();
-    let _ = std::mem::size_of::<claude_code_sdk_rust::SandboxIgnoreViolations>();
-    let _ = claude_code_sdk_rust::MirrorErrorMessage::SUBTYPE;
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::ThinkingDisplay>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::AgentEffort>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::PermissionUpdateMode>();
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::SandboxIgnoreViolations>();
+    let _ = sei_claude_agent_sdk::MirrorErrorMessage::SUBTYPE;
 }

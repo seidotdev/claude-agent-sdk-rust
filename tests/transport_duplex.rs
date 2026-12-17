@@ -5,7 +5,7 @@
 //! would block forever; every test fails on a timeout instead.
 #![cfg(unix)]
 
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     query_messages, query_stream_messages, ClaudeAgentClient, ClaudeAgentOptions, Message,
     PermissionResult,
 };
@@ -66,7 +66,7 @@ flood() {
 drain_stdin() { while read -r line; do :; done; }
 "#;
 
-fn options_for(script: &Path) -> claude_code_sdk_rust::ClaudeAgentOptionsBuilder {
+fn options_for(script: &Path) -> sei_claude_agent_sdk::ClaudeAgentOptionsBuilder {
     ClaudeAgentOptions::builder().cli_path(script.to_string_lossy().to_string())
 }
 

@@ -3,13 +3,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use claude_code_sdk_rust::internal::sdk_mcp::{
+use sei_claude_agent_sdk::internal::sdk_mcp::{
     answer_mcp_control_request, answer_mcp_message, build_input_schema,
 };
-use claude_code_sdk_rust::mcp::{
+use sei_claude_agent_sdk::mcp::{
     async_tool, async_tool_with_annotations, SdkMcpServer, SdkMcpToolResult,
 };
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     create_sdk_mcp_server, create_sdk_mcp_server_with_version, tool, tool_with_annotations,
     MCPContent, MCPToolAnnotations, SdkMcpTool, SimpleMCPServer,
 };
@@ -182,7 +182,7 @@ async fn unknown_tool_is_an_error_result() {
 async fn register_async_tool_on_simple_server() {
     let mut server = SimpleMCPServer::new("srv");
     server.register_async_tool(
-        claude_code_sdk_rust::MCPTool {
+        sei_claude_agent_sdk::MCPTool {
             name: "echo".to_string(),
             description: "Echo".to_string(),
             input_schema: json!({"text": "string"}),
@@ -845,7 +845,7 @@ async fn validate_input_false_lets_the_handler_see_off_schema_arguments() {
         SdkMcpToolResult::text(path)
     };
     let mut server = SimpleMCPServer::new("s");
-    server.register_sdk_tool(claude_code_sdk_rust::mcp::SdkMcpTool::new_async(
+    server.register_sdk_tool(sei_claude_agent_sdk::mcp::SdkMcpTool::new_async(
         "strict",
         "d",
         schema.clone(),
@@ -853,7 +853,7 @@ async fn validate_input_false_lets_the_handler_see_off_schema_arguments() {
         echo,
     ));
     server.register_sdk_tool(
-        claude_code_sdk_rust::mcp::SdkMcpTool::new_async("lenient", "d", schema, None, echo)
+        sei_claude_agent_sdk::mcp::SdkMcpTool::new_async("lenient", "d", schema, None, echo)
             .validate_input(false),
     );
 

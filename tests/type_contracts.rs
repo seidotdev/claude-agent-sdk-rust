@@ -1,4 +1,4 @@
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::{
     AgentDefinition, ClaudeAgentOptions, ContentBlock, EffortLevel, HookInput,
     MCPServerConnectionStatus, MCPServerStatus, MCPServerStatusConfig, MCPStatusResponse,
     NotificationHookSpecificOutput, PermissionMode, PermissionRuleValue, PermissionUpdate,
@@ -401,7 +401,7 @@ fn hook_specific_output_uses_camel_case_keys() {
 
 #[test]
 fn sandbox_ignore_violations_is_a_command_pattern_map() {
-    use claude_code_sdk_rust::{SandboxIgnoreViolations, SandboxSettings};
+    use sei_claude_agent_sdk::{SandboxIgnoreViolations, SandboxSettings};
 
     let mut ignore = SandboxIgnoreViolations::new();
     ignore.insert("*".to_string(), vec!["/etc/hosts".to_string()]);
@@ -429,7 +429,7 @@ fn sandbox_ignore_violations_is_a_command_pattern_map() {
 
 #[test]
 fn thinking_config_matches_python_typed_dicts() {
-    use claude_code_sdk_rust::{ThinkingConfig, ThinkingDisplay};
+    use sei_claude_agent_sdk::{ThinkingConfig, ThinkingDisplay};
 
     assert_eq!(
         serde_json::to_value(ThinkingConfig::adaptive()).unwrap(),
@@ -462,7 +462,7 @@ fn thinking_config_matches_python_typed_dicts() {
 
 #[test]
 fn system_prompt_preset_matches_python_typed_dict() {
-    use claude_code_sdk_rust::SystemPromptPreset;
+    use sei_claude_agent_sdk::SystemPromptPreset;
 
     let preset = SystemPromptPreset::claude_code()
         .with_append("extra")
@@ -497,7 +497,7 @@ fn system_prompt_preset_matches_python_typed_dict() {
 
 #[test]
 fn agent_definition_effort_is_level_or_int() {
-    use claude_code_sdk_rust::AgentEffort;
+    use sei_claude_agent_sdk::AgentEffort;
 
     let level = AgentDefinition {
         effort: Some(EffortLevel::High.into()),
@@ -533,7 +533,7 @@ fn agent_definition_effort_is_level_or_int() {
 
 #[test]
 fn permission_update_fields_are_typed_and_keep_unknown_values() {
-    use claude_code_sdk_rust::{
+    use sei_claude_agent_sdk::{
         PermissionBehavior, PermissionUpdateDestination, PermissionUpdateMode, PermissionUpdateType,
     };
 
@@ -584,7 +584,7 @@ fn permission_update_fields_are_typed_and_keep_unknown_values() {
 
 #[test]
 fn stdio_mcp_server_config_type_is_optional_on_input() {
-    use claude_code_sdk_rust::MCPServerConfig;
+    use sei_claude_agent_sdk::MCPServerConfig;
 
     let parsed: MCPServerConfig =
         serde_json::from_value(serde_json::json!({"command": "python", "args": ["s.py"]})).unwrap();
@@ -614,7 +614,7 @@ fn stdio_mcp_server_config_type_is_optional_on_input() {
 
 #[test]
 fn sdk_mcp_custom_server_registers_an_sdk_config() {
-    use claude_code_sdk_rust::{MCPServerConfig, SdkMcpServer};
+    use sei_claude_agent_sdk::{MCPServerConfig, SdkMcpServer};
     use std::sync::Arc;
 
     struct Echo;

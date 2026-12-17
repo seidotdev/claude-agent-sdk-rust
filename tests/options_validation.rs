@@ -1,9 +1,9 @@
-use claude_code_sdk_rust::{query_messages, ClaudeAgentClient, ClaudeAgentOptions};
+use sei_claude_agent_sdk::{query_messages, ClaudeAgentClient, ClaudeAgentOptions};
 
 #[test]
 fn can_use_tool_rejects_explicit_permission_prompt_tool_name() {
     let options = ClaudeAgentOptions::builder()
-        .can_use_tool(|_, _, _| async { Ok(claude_code_sdk_rust::PermissionResult::allow()) })
+        .can_use_tool(|_, _, _| async { Ok(sei_claude_agent_sdk::PermissionResult::allow()) })
         .permission_prompt_tool_name("custom")
         .build();
 
@@ -19,7 +19,7 @@ async fn query_messages_accepts_can_use_tool_with_string_prompt() {
     // callback, so the old "requires streaming mode" guard is gone. The
     // query gets as far as looking for the CLI.
     let options = ClaudeAgentOptions::builder()
-        .can_use_tool(|_, _, _| async { Ok(claude_code_sdk_rust::PermissionResult::allow()) })
+        .can_use_tool(|_, _, _| async { Ok(sei_claude_agent_sdk::PermissionResult::allow()) })
         .cli_path("/nonexistent/claude-for-sdk-test")
         .build();
 
@@ -65,7 +65,7 @@ fn new_upstream_options_default_off_and_builder_sets_them() {
 
 #[test]
 fn system_prompt_union_matches_python_json_shapes() {
-    use claude_code_sdk_rust::{SystemPrompt, SystemPromptCustom};
+    use sei_claude_agent_sdk::{SystemPrompt, SystemPromptCustom};
 
     let custom = SystemPromptCustom::new("be terse").with_snapshot(true);
     assert_eq!(

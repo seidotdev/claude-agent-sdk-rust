@@ -24,10 +24,10 @@
 //!   ([`SubprocessCLITransport`] by default).
 //!
 //! ```no_run
-//! use claude_code_sdk_rust::{ClaudeAgentClient, ClaudeAgentOptions, Message};
+//! use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, Message};
 //! use futures::StreamExt;
 //!
-//! # async fn run() -> claude_code_sdk_rust::Result<()> {
+//! # async fn run() -> sei_claude_agent_sdk::Result<()> {
 //! let mut client = ClaudeAgentClient::new(ClaudeAgentOptions::default())?;
 //! client.connect().await?;
 //! client.query("What does this repository do?").await?;

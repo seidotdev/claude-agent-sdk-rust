@@ -1,11 +1,11 @@
 use async_trait::async_trait;
-use claude_code_sdk_rust::internal::control::{
+use sei_claude_agent_sdk::internal::control::{
     control_request_payload, initialize_request, send_control_request_with_callbacks,
     ControlCallbacks,
 };
-use claude_code_sdk_rust::internal::transport::Transport;
-use claude_code_sdk_rust::mcp::{MCPContent, MCPTool, SimpleMCPServer};
-use claude_code_sdk_rust::{
+use sei_claude_agent_sdk::internal::transport::Transport;
+use sei_claude_agent_sdk::mcp::{MCPContent, MCPTool, SimpleMCPServer};
+use sei_claude_agent_sdk::{
     AgentDefinition, HookCallback, HookMatcher, PermissionMode, PermissionResult, Result,
     SettingSource, SkillsConfig, SystemPromptPreset,
 };
@@ -98,7 +98,7 @@ fn builds_control_request_payload() {
 
 #[test]
 fn initialize_request_includes_agents_dynamic_prompt_and_skill_filter() {
-    let options = claude_code_sdk_rust::ClaudeAgentOptions::builder()
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
         .system_prompt_preset(SystemPromptPreset {
             r#type: "preset".to_string(),
             preset: "claude_code".to_string(),
@@ -121,7 +121,7 @@ fn initialize_request_includes_agents_dynamic_prompt_and_skill_filter() {
                 initial_prompt: Some("Start".to_string()),
                 max_turns: Some(3),
                 background: Some(false),
-                effort: Some(claude_code_sdk_rust::EffortLevel::High.into()),
+                effort: Some(sei_claude_agent_sdk::EffortLevel::High.into()),
                 permission_mode: Some(PermissionMode::Plan),
             },
         )
@@ -138,7 +138,7 @@ fn initialize_request_includes_agents_dynamic_prompt_and_skill_filter() {
     assert_eq!(request["agents"]["reviewer"]["mcpServers"][0], "github");
     assert_eq!(request["agents"]["reviewer"]["permissionMode"], "plan");
 
-    let all_skills_options = claude_code_sdk_rust::ClaudeAgentOptions {
+    let all_skills_options = sei_claude_agent_sdk::ClaudeAgentOptions {
         skills: Some(SkillsConfig::All),
         ..Default::default()
     };
@@ -196,7 +196,7 @@ async fn unsupported_inbound_control_request_gets_error_response() {
 #[tokio::test]
 async fn can_use_tool_control_request_can_allow() {
     let callback =
-        claude_code_sdk_rust::CanUseToolCallback::new(|tool_name, input, context| async move {
+        sei_claude_agent_sdk::CanUseToolCallback::new(|tool_name, input, context| async move {
             assert_eq!(tool_name, "Bash");
             assert_eq!(input.get("command").and_then(|v| v.as_str()), Some("pwd"));
             assert_eq!(context.tool_use_id.as_deref(), Some("toolu_1"));
@@ -240,7 +240,7 @@ async fn can_use_tool_control_request_can_allow() {
 
 #[tokio::test]
 async fn can_use_tool_control_request_can_deny() {
-    let callback = claude_code_sdk_rust::CanUseToolCallback::new(|_, _, _| async move {
+    let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
         Ok(PermissionResult::Deny {
             message: "no".to_string(),
             interrupt: true,
@@ -326,7 +326,7 @@ async fn sdk_mcp_control_request_answers_tools_list() {
 
 #[tokio::test]
 async fn hook_callback_request_invokes_registered_callback() {
-    let options = claude_code_sdk_rust::ClaudeAgentOptions::builder()
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
         .hook(
             "PreToolUse",
             HookMatcher::new(HookCallback::new(|input, tool_use_id, _| async move {
@@ -385,7 +385,7 @@ async fn hook_callback_request_invokes_registered_callback() {
 
 #[test]
 fn initialize_request_sends_snapshot_forward_subagent_text_and_on_failure() {
-    let options = claude_code_sdk_rust::ClaudeAgentOptions::builder()
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
         .system_prompt_preset(SystemPromptPreset {
             r#type: "preset".to_string(),
             preset: "claude_code".to_string(),
@@ -414,9 +414,9 @@ fn initialize_request_sends_snapshot_forward_subagent_text_and_on_failure() {
         r#"{"subtype":"initialize","hooks":{"PreToolUse":[{"matcher":"Bash","hookCallbackIds":["hook_0"],"timeout":5.0,"onFailure":"block"}]},"excludeDynamicSections":false,"systemPromptSnapshot":true,"forwardSubagentText":true}"#
     );
 
-    let custom = claude_code_sdk_rust::ClaudeAgentOptions::builder()
+    let custom = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
         .system_prompt_custom(
-            claude_code_sdk_rust::SystemPromptCustom::new("Be brief").with_snapshot(false),
+            sei_claude_agent_sdk::SystemPromptCustom::new("Be brief").with_snapshot(false),
         )
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&custom));
@@ -427,9 +427,9 @@ fn initialize_request_sends_snapshot_forward_subagent_text_and_on_failure() {
 
 #[test]
 fn initialize_request_skips_events_without_matchers() {
-    let mut hooks = claude_code_sdk_rust::HookMap::new();
+    let mut hooks = sei_claude_agent_sdk::HookMap::new();
     hooks.insert("PreToolUse".to_string(), Vec::new());
-    let options = claude_code_sdk_rust::ClaudeAgentOptions::builder()
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
         .hooks(hooks.clone())
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
@@ -441,7 +441,7 @@ fn initialize_request_skips_events_without_matchers() {
             Ok(serde_json::json!({}))
         }))],
     );
-    let options = claude_code_sdk_rust::ClaudeAgentOptions::builder()
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
         .hooks(hooks)
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
@@ -453,7 +453,7 @@ fn initialize_request_skips_events_without_matchers() {
 
 #[tokio::test]
 async fn can_use_tool_permission_updates_use_python_wire_shape() {
-    let callback = claude_code_sdk_rust::CanUseToolCallback::new(|_, _, context| async move {
+    let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, context| async move {
         // Suggestions are parsed with PermissionUpdate.from_dict semantics.
         assert_eq!(context.suggestions.len(), 1);
         Ok(PermissionResult::Allow {
@@ -501,10 +501,10 @@ async fn can_use_tool_permission_updates_use_python_wire_shape() {
 
 #[tokio::test]
 async fn invalid_permission_update_drops_all_updates_but_still_allows() {
-    let callback = claude_code_sdk_rust::CanUseToolCallback::new(|_, _, _| async move {
+    let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
         Ok(PermissionResult::Allow {
             updated_input: None,
-            updated_permissions: Some(vec![claude_code_sdk_rust::PermissionUpdate {
+            updated_permissions: Some(vec![sei_claude_agent_sdk::PermissionUpdate {
                 r#type: "setMode".into(),
                 rules: None,
                 behavior: None,
