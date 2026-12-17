@@ -89,8 +89,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused claim's prompt gets the CLI's `not_claimed` error result.
   `SpareProcess::exited()` resolves when the process exits. A refused,
   closed or dropped spare leaves no process or parking directory behind.
-  The prompt of `claim` and `WarmQuery::query` is a single user turn: stdin
-  closes once the run ends, so the process exits.
+  `claim` and `WarmQuery::query` take a `QueryPrompt`, as TS takes
+  `string | AsyncIterable<SDKUserMessage>`: a string is a single user turn
+  (stdin closes once the run ends, so the process exits); a
+  `QueryPrompt::messages` stream keeps stdin open while it yields and closes
+  it once the stream has ended and the run is over. `QueryPrompt` now also
+  converts from `UserMessageInput` and content blocks (one user message).
+  As in TS, `startup` counts at most `initialize_timeout_ms` (default 60000,
+  no longer `CLAUDE_CODE_STREAM_CLOSE_TIMEOUT`) while the CLI initializes;
+  without a value, time in which the CLI reports a SessionStart or Setup
+  hook running is not counted, for at most 10 minutes. The timeout error
+  says how long was not counted and which hooks were running.
 - Alpha `alpha::match_denied_models` and `alpha::filter_escalating_default_mode`.
 - Alpha `alpha::resolve_settings` (TS `resolveSettings`): file tiers with the
   CLI's per-source filtering, a remembered checkout root's local

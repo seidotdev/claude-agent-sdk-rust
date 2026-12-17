@@ -57,6 +57,9 @@ pub struct ClaudeAgentClient {
     /// Fallback session id for [`StreamEvent`]s whose message carries none.
     session_id: String,
     materialized_resume: Option<MaterializedResume>,
+    /// Set by `startup`/`prewarm` for one connect: their own clock bounds
+    /// its initialize.
+    startup_hooks: Option<Arc<tokio::sync::watch::Sender<crate::alpha::StartupHooks>>>,
 }
 
 impl std::fmt::Debug for ClaudeAgentClient {
@@ -220,6 +223,7 @@ impl ClaudeAgentClient {
             history: Arc::new(Mutex::new(Vec::new())),
             session_id,
             materialized_resume: None,
+            startup_hooks: None,
         })
     }
 
@@ -273,16 +277,19 @@ impl ClaudeAgentClient {
             return Err(error);
         }
 
-        let config = RuntimeConfig::from_options(&options, !self.custom_transport, cli_version);
+        let mut config = RuntimeConfig::from_options(&options, !self.custom_transport, cli_version);
+        // Only this connect: a later reconnect has the usual timeout.
+        config.startup_hooks = self.startup_hooks.take();
+        let timeout = config
+            .startup_hooks
+            .is_none()
+            .then(initialize_timeout_duration);
         // The runtime is kept local until initialize succeeds: if this future
         // is dropped while waiting, dropping the runtime closes the session,
         // instead of leaving a half-initialized runtime that makes the next
         // `connect()` a no-op and every call fail with "Not connected".
         let (runtime, init) = Runtime::start(transport, config);
-        let response = match runtime
-            .finish_initialize(init, initialize_timeout_duration())
-            .await
-        {
+        let response = match runtime.finish_initialize(init, timeout).await {
             Ok(response) => response,
             Err(error) => {
                 self.runtime = Some(runtime);
@@ -967,6 +974,16 @@ impl ClaudeAgentClient {
     pub async fn reload_output_styles(&self) -> Result<ReloadOutputStylesResponse> {
         self.control_as(serde_json::json!({"subtype": "reload_output_styles"}))
             .await
+    }
+
+    /// Report the SessionStart/Setup hooks the CLI runs during the next
+    /// `connect`, which then has no initialize timeout of its own.
+    pub(crate) fn observe_startup_hooks(
+        &mut self,
+    ) -> tokio::sync::watch::Receiver<crate::alpha::StartupHooks> {
+        let (tx, rx) = tokio::sync::watch::channel(Default::default());
+        self.startup_hooks = Some(Arc::new(tx));
+        rx
     }
 
     /// The stored initialize answer, replaced after a `prewarm` claim.

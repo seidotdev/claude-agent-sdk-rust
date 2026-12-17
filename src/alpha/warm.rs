@@ -4,14 +4,16 @@ use crate::client::{user_message, ClaudeAgentClient};
 use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
 use crate::internal::runtime::Shared;
 use crate::internal::transport::Transport;
-use crate::types::{ClaudeAgentOptions, PermissionMode, UserMessageInput};
+use crate::query::QueryPrompt;
+use crate::types::{ClaudeAgentOptions, PermissionMode};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 type JsonMap = serde_json::Map<String, Value>;
 
@@ -53,14 +55,12 @@ impl WarmQuery {
     /// Send the first prompt and return the connected client, the TS `Query`
     /// (read its messages with `receive_response()` / `receive_messages()`).
     /// Consumes the warm query, so it runs once, as TS.
-    /// The prompt is one user turn: stdin closes once the run ends, as TS
-    /// does for a string prompt.
-    pub async fn query(mut self, prompt: impl Into<UserMessageInput>) -> Result<ClaudeAgentClient> {
+    /// A string prompt is one user turn: stdin closes once the run ends. A
+    /// [`QueryPrompt::messages`] stream keeps stdin open while it yields
+    /// and closes it once the stream has ended and the run is over.
+    pub async fn query(mut self, prompt: impl Into<QueryPrompt>) -> Result<ClaudeAgentClient> {
         let sent = match self.client.shared() {
-            Ok(shared) => {
-                let prompt = shared.stamp(user_message(&prompt.into(), ""));
-                send_single_turn(&shared, prompt).await
-            }
+            Ok(shared) => send_prompt(&shared, prompt.into()).await,
             Err(error) => Err(error),
         };
         if let Err(error) = sent {
@@ -79,8 +79,10 @@ impl WarmQuery {
 /// Alpha (TS `@alpha`): start the CLI and run the initialize handshake now,
 /// so the first prompt does not wait for them (TS `startup`).
 ///
-/// `initialize_timeout_ms` bounds the whole start; `None` uses the client's
-/// initialize timeout (60 s, or `CLAUDE_CODE_STREAM_CLOSE_TIMEOUT`).
+/// `initialize_timeout_ms` is the most time counted while the CLI
+/// initializes (default 60000). Without a value, time in which the CLI
+/// reports a SessionStart or Setup hook running is not counted, for at most
+/// 10 minutes in total; a value that is passed counts throughout (TS).
 pub async fn startup(
     options: ClaudeAgentOptions,
     initialize_timeout_ms: Option<u64>,
@@ -102,18 +104,163 @@ pub async fn startup_with_transport(
 }
 
 async fn warm(mut client: ClaudeAgentClient, timeout_ms: Option<u64>) -> Result<WarmQuery> {
-    match timeout_ms {
-        // `connect` is cancel-safe: a timed-out start is closed in the background.
-        Some(ms) => tokio::time::timeout(Duration::from_millis(ms), client.connect())
-            .await
-            .map_err(|_| {
-                CLIConnectionError::new(format!(
-                    "startup(): the CLI did not initialize within {ms}ms"
-                ))
-            })??,
-        None => client.connect().await?,
+    let hooks = client.observe_startup_hooks();
+    // `connect` is cancel-safe: a timed-out start is closed in the background.
+    tokio::select! {
+        connected = client.connect() => connected?,
+        expired = startup_clock(hooks, timeout_ms) => return Err(expired),
     }
     Ok(WarmQuery { client })
+}
+
+/// TS `rR`: the hooks whose time `startup` does not count.
+const STARTUP_HOOK_EVENTS: [&str; 2] = ["SessionStart", "Setup"];
+/// TS `Ldt`: hook ids followed one by one; more are only counted.
+const FOLLOWED_HOOKS: usize = 64;
+/// TS `dh` and `_se`.
+const DEFAULT_INITIALIZE_TIMEOUT_MS: u64 = 60_000;
+const MAX_UNCOUNTED_MS: u64 = 600_000;
+
+/// The SessionStart/Setup hooks the CLI reported while it initializes
+/// (TS `oU.note`).
+#[derive(Debug, Default)]
+pub(crate) struct StartupHooks {
+    followed: HashSet<String>,
+    unfollowed_open: usize,
+    reported: usize,
+    events: Vec<String>,
+}
+
+impl StartupHooks {
+    /// Note a `system` frame; true when it changed what is running.
+    pub(crate) fn note(&mut self, frame: &Value) -> bool {
+        let id = frame.get("hook_id").and_then(Value::as_str).unwrap_or("");
+        let event = frame
+            .get("hook_event")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let startup_event = STARTUP_HOOK_EVENTS.contains(&event);
+        match frame.get("subtype").and_then(Value::as_str) {
+            Some("hook_started") => {
+                if !startup_event || self.followed.contains(id) {
+                    return false;
+                }
+                if self.followed.len() < FOLLOWED_HOOKS {
+                    self.followed.insert(id.to_string());
+                } else {
+                    self.unfollowed_open += 1;
+                }
+                if !self.events.iter().any(|e| e == event) {
+                    self.events.push(event.to_string());
+                }
+                self.reported += 1;
+                true
+            }
+            Some("hook_response") => {
+                if !self.followed.remove(id) {
+                    if self.unfollowed_open == 0 || !startup_event {
+                        return false;
+                    }
+                    self.unfollowed_open -= 1;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn open(&self) -> usize {
+        self.followed.len() + self.unfollowed_open
+    }
+}
+
+/// TS `oU`: fails once `timeout_ms` (default 60000) has been counted. With
+/// no `timeout_ms`, time with a startup hook open is not counted, up to
+/// 10 minutes in total. Sign-in time counts: TS stops for it only with an
+/// option `sdk.d.ts` does not declare.
+async fn startup_clock(
+    mut hooks: watch::Receiver<StartupHooks>,
+    timeout_ms: Option<u64>,
+) -> ClaudeSDKError {
+    let limit_ms = timeout_ms.unwrap_or(DEFAULT_INITIALIZE_TIMEOUT_MS);
+    let mut counted_left = Duration::from_millis(limit_ms);
+    let mut uncounted_left = Duration::from_millis(match timeout_ms {
+        None => MAX_UNCOUNTED_MS,
+        Some(_) => 0,
+    });
+    let mut uncounted = Duration::ZERO;
+    let mut counting = true;
+    let mut closed = false;
+    loop {
+        let armed = Instant::now();
+        tokio::select! {
+            _ = tokio::time::sleep(if counting { counted_left } else { uncounted_left }) => {
+                if counting {
+                    break;
+                }
+                uncounted += uncounted_left;
+                uncounted_left = Duration::ZERO;
+            }
+            changed = hooks.changed(), if !closed => {
+                closed = changed.is_err();
+                let elapsed = armed.elapsed();
+                if counting {
+                    counted_left = counted_left.saturating_sub(elapsed);
+                } else {
+                    let spent = elapsed.min(uncounted_left);
+                    uncounted_left -= spent;
+                    uncounted += spent;
+                }
+            }
+        }
+        counting = hooks.borrow().open() == 0 || uncounted_left.is_zero();
+    }
+    let hooks = hooks.borrow();
+    CLIConnectionError::new(startup_timeout_message(limit_ms, uncounted, &hooks)).into()
+}
+
+/// TS `oU.expire`'s message.
+fn startup_timeout_message(limit_ms: u64, uncounted: Duration, hooks: &StartupHooks) -> String {
+    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let events = STARTUP_HOOK_EVENTS.join(" or ");
+    let slow = "Slow plugins, MCP servers, hooks that Claude Code does not report, disks or network can each cause this.";
+    let mut parts = vec![format!(
+        "Subprocess initialization did not complete within {limit_ms}ms."
+    )];
+    let seconds = (uncounted.as_millis() as f64 / 1000.0).round() as usize;
+    if seconds > 0 {
+        parts.push(format!(
+            "Not counted: {} in which Claude Code reported a {events} hook running.",
+            plural(seconds, "second")
+        ));
+    }
+    let (reported, open) = (hooks.reported, hooks.open());
+    let summary = format!(
+        "{reported} {} {}",
+        hooks.events.join(" and "),
+        if reported == 1 { "hook" } else { "hooks" }
+    );
+    parts.push(if reported == 0 {
+        format!("Claude Code did not answer the initialize request and reported no {events} hook running. {slow}")
+    } else if open == 0 {
+        format!(
+            "Claude Code reported {summary}, which {}finished, and then did not answer the initialize request. {slow}",
+            if reported == 1 { "" } else { "all " }
+        )
+    } else {
+        let unfinished = if reported == 1 {
+            "which had not finished".to_string()
+        } else if open == reported {
+            "none of which had finished".to_string()
+        } else {
+            format!("{open} of which had not finished")
+        };
+        format!(
+            "Claude Code reported {summary}, {unfinished}, and did not answer the initialize request. A hook that runs in the background counts as not finished until it ends. Check {} first, then authentication and network connectivity.",
+            if reported == 1 { "this hook" } else { "these hooks" }
+        )
+    });
+    parts.join(" ")
 }
 
 /// What a claim may set (TS `ClaimOptions`).
@@ -276,7 +423,13 @@ async fn prewarm_inner(
         None => ClaudeAgentClient::new(options),
     };
     let warmed = match client {
-        Ok(client) => warm(client, initialize_timeout_ms.or(Some(60_000))).await,
+        Ok(client) => {
+            warm(
+                client,
+                initialize_timeout_ms.or(Some(DEFAULT_INITIALIZE_TIMEOUT_MS)),
+            )
+            .await
+        }
         Err(error) => Err(error),
     };
     let client = match warmed {
@@ -370,8 +523,10 @@ impl SpareProcess {
     /// `claim_session`, `set_model`, `set_max_thinking_tokens` and the
     /// following overlay keys, then the prompt. With a `settings` overlay the
     /// prompt waits until the claim and the overlay are accepted, and is not
-    /// sent if either is refused. The prompt is one user turn: stdin closes
-    /// once the run ends, so the process then exits (TS string prompt).
+    /// sent if either is refused. A string prompt is one user turn: stdin
+    /// closes once the run ends, so the process then exits. A
+    /// [`QueryPrompt::messages`] stream keeps stdin open while it yields and
+    /// closes it once the stream has ended and the run is over (TS).
     ///
     /// If the process refuses the claim, the prompt (when sent) is answered
     /// with an error result whose text starts with `not_claimed`, stdin is
@@ -387,7 +542,7 @@ impl SpareProcess {
     /// last case nothing is sent and the spare can still be claimed.
     pub async fn claim(
         &mut self,
-        prompt: impl Into<UserMessageInput>,
+        prompt: impl Into<QueryPrompt>,
         options: ClaimOptions,
     ) -> Result<ClaudeAgentClient> {
         {
@@ -482,13 +637,12 @@ impl SpareProcess {
             json!({"subtype": "set_max_thinking_tokens", "max_thinking_tokens": options.max_thinking_tokens.flatten()}),
         );
         let overlay_after = start(!after.is_empty(), flag(after));
-        let prompt = shared.stamp(user_message(&prompt.into(), ""));
+        let mut prompt = Some(prompt.into());
         let held = options.settings.is_some();
         // Without an overlay the prompt goes now, before any answer (TS).
-        let sent = if held {
-            Ok(())
-        } else {
-            send_single_turn(&shared, prompt.clone()).await
+        let sent = match prompt.take_if(|_| !held) {
+            Some(prompt) => send_prompt(&shared, prompt).await,
+            None => Ok(()),
         };
 
         let state = Arc::clone(&self.state);
@@ -547,8 +701,8 @@ impl SpareProcess {
                 )));
                 return;
             }
-            if held && !state.flags().closed {
-                let _ = send_single_turn(&shared, prompt).await;
+            if let Some(prompt) = prompt.filter(|_| !state.flags().closed) {
+                let _ = send_prompt(&shared, prompt).await;
             }
             let (model, thinking) = futures::join!(answer(model), answer(thinking));
             let not_applied: Vec<String> = [("model", model), ("maxThinkingTokens", thinking)]
@@ -623,14 +777,28 @@ impl SpareProcess {
     }
 }
 
-/// Write the prompt, then close stdin once the run ends, as TS does for a
-/// string prompt (a single user turn).
-async fn send_single_turn(shared: &Arc<Shared>, prompt: Value) -> Result<()> {
-    shared.write_json(&prompt).await?;
-    let shared = Arc::clone(shared);
-    tokio::spawn(async move {
-        if let Err(error) = shared.wait_for_result_and_end_input().await {
-            tracing::debug!("Error closing input stream: {error}");
+/// Write a string prompt and close stdin once the run ends (a single user
+/// turn), or stream the messages and close stdin once the stream has ended
+/// and the run is over, as TS.
+async fn send_prompt(shared: &Arc<Shared>, prompt: QueryPrompt) -> Result<()> {
+    let messages = match prompt {
+        QueryPrompt::Text(text) => {
+            shared
+                .write_json(&shared.stamp(user_message(&text.into(), "")))
+                .await?;
+            None
+        }
+        QueryPrompt::Messages(messages) => Some(messages),
+    };
+    let task = Arc::clone(shared);
+    shared.spawn_background(async move {
+        match messages {
+            Some(messages) => task.stream_input(messages).await,
+            None => {
+                if let Err(error) = task.wait_for_result_and_end_input().await {
+                    tracing::debug!("Error closing input stream: {error}");
+                }
+            }
         }
     });
     Ok(())

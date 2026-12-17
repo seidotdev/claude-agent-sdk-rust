@@ -39,4 +39,5 @@ libc = "0.2"
 otel = ["dep:opentelemetry"]
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 tokio-test = "0.4"
