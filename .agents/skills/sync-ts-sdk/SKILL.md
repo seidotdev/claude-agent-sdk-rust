@@ -21,13 +21,14 @@ code, comments, docs, commit messages, PR text.
 ## 1. Detect drift
 
 ```bash
-git checkout main && git pull --ff-only && git status --porcelain
+git status --porcelain   # must print nothing before anything else touches the tree
+git checkout main && git pull --ff-only
 gh repo set-default seidotdev/claude-agent-sdk-rust   # a fork: gh would otherwise target the parent
 .agents/skills/sync-ts-sdk/scripts/check_drift.sh
 gh pr list --state open --search "head:sync/"
 ```
 
-- A dirty tree: stop and report it.
+- A dirty tree (the first command printed anything): stop and report it, before checkout or pull.
 - `UP-TO-DATE`: stop. The run is done, with no branch, commit or PR.
 - An open PR whose head branch starts with `sync/`: comment on it with the new versions and stop,
   so syncs never stack.
@@ -85,7 +86,8 @@ body; it does not block the merge.
 
 ## 4. Validate
 
-Every command must pass:
+Commit everything first: validation covers the exact commit you will merge. Every command must
+pass:
 
 ```bash
 python3 parity/check_checklist.py
@@ -93,8 +95,21 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 cargo +1.89 check --all-features
-claude update   # live tests run against the newest CLI, which the new SDK release pairs with
-cargo test --all-features --no-fail-fast -- --ignored --skip message_parser   # live
+```
+
+Live tests run against the CLI the new SDK release pairs with (`claudeCodeVersion` in the unpacked
+`$d/package/package.json`). Use the installed `claude` when its version matches; otherwise install
+that version into a temp prefix. The host's own CLI serves other agents, so leave it as it is.
+
+```bash
+want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["claudeCodeVersion"])' "$d/package/package.json")
+cli_path="$PATH"
+if [[ "$(claude --version 2>/dev/null | cut -d' ' -f1)" != "$want" ]]; then
+  t=$(mktemp -d) && npm install --prefix "$t" "@anthropic-ai/claude-code@$want" && cli_path="$t/node_modules/.bin:$PATH"
+fi
+PATH="$cli_path" claude --version   # must print $want
+PATH="$cli_path" cargo test --all-features --no-fail-fast -- --ignored --skip message_parser
+head=$(git rev-parse HEAD)          # the validated commit
 ```
 
 `check_checklist.py` prints `OK` when every member of `sdk.d.ts` has a row at its current line and
@@ -104,7 +119,7 @@ out, network), is needs-review, never a reason to skip the live run.
 
 ## 5. Ship
 
-Commit on the sync branch, push it, and open a PR titled
+Push the validated commit (`$head`) and open a PR titled
 `sync: @anthropic-ai/claude-agent-sdk <pinned> -> <latest>` (or the `claude-codes` versions). The
 body lists each ported change, each test added and each needs-review item.
 
@@ -113,10 +128,13 @@ body lists each ported change, each test added and each needs-review item.
   ```bash
   pr=$(gh pr view --json number --jq .number)
   for _ in $(seq 40); do gh pr checks "$pr" 2>&1 | grep -q 'no checks reported' || break; sleep 15; done
-  gh pr checks "$pr" --watch --fail-fast && gh pr merge "$pr" --squash --delete-branch
+  gh pr checks "$pr" --watch --fail-fast &&
+    gh pr merge "$pr" --squash --delete-branch --match-head-commit "$head"
   ```
 
-  A red CI check makes the PR needs-review.
+  `--match-head-commit` refuses the merge when the PR head is not the commit step 4 validated. A
+  commit added after validation (a fix, a rebase onto a newer `main`) means step 4 again on the new
+  head. A red CI check makes the PR needs-review.
 - Otherwise: prefix the title with `[needs-review]` and leave the PR open.
 
 The run is done when the PR is merged, or open with `[needs-review]` and a body that names every
