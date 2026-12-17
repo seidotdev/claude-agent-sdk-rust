@@ -71,6 +71,7 @@ pub mod internal {
     pub mod cli_discovery;
     pub mod client_app;
     pub mod control;
+    pub(crate) mod delivery;
     pub mod message_parser;
     pub mod parser;
     pub mod protocol;

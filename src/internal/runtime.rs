@@ -646,6 +646,7 @@ impl Runtime {
             }));
         }
         let blocks_on_failure = callbacks.hooks_block_on_failure;
+        let delivered = crate::internal::delivery::Delivered::of(&callbacks.initialize_fields);
         let init_request = initialize_request(&callbacks);
         let shared = Arc::new(Shared {
             callbacks: Arc::new(callbacks),
@@ -664,6 +665,7 @@ impl Runtime {
         let init = InitCall {
             call: shared.begin_control_request(init_request),
             blocks_on_failure,
+            delivered,
         };
         let io = tokio::spawn(io_loop(transport, cmd_rx, frame_tx));
         let router = tokio::spawn(router_loop(
@@ -708,10 +710,9 @@ impl Runtime {
             .shared()
             .finish_control_request(init.call?, timeout)
             .await?;
-        check_initialize_response_hook_on_failure(
-            init.blocks_on_failure,
-            &Value::Object(response.clone()),
-        )?;
+        let value = Value::Object(response.clone());
+        check_initialize_response_hook_on_failure(init.blocks_on_failure, &value)?;
+        init.delivered.check(&value)?;
         Ok(response)
     }
 
@@ -845,6 +846,8 @@ impl RuntimeInner {
 pub(crate) struct InitCall {
     call: Result<PendingCall>,
     blocks_on_failure: bool,
+    /// The delivered fields the response must confirm.
+    delivered: crate::internal::delivery::Delivered,
 }
 
 /// Unless `exclusive`, the receiver is locked only while an item is

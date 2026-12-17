@@ -138,6 +138,58 @@ pub struct ClaudeAgentOptions {
     /// Per-tool configuration for built-in tools (sent as environment
     /// variables).
     pub tool_config: Option<ToolConfig>,
+    /// How stdio/SSE/HTTP `mcp_servers` and the names of in-process
+    /// `sdk_mcp_servers` reach the CLI. `Initialize` keeps server `env` and
+    /// `headers` off the command line; it needs Claude Code 2.1.326+. A raw
+    /// `mcp_servers_config` always goes on argv. See [`Delivery`].
+    pub mcp_servers_delivery: Delivery,
+    /// How inline `settings` (a JSON object string, merged with `sandbox`)
+    /// reach the CLI; a settings file path always goes on argv.
+    /// `Initialize` needs Claude Code 2.1.327+. See [`Delivery`].
+    pub settings_delivery: Delivery,
+    /// How `plugins` reach the CLI. `Initialize` keeps the command line short
+    /// whatever the plugin count; it needs Claude Code 2.1.261+. See
+    /// [`Delivery`].
+    pub plugin_delivery: Delivery,
+    /// Title for a new session (initialize `title`); a resumed session keeps
+    /// its own.
+    pub title: Option<String>,
+    /// Replaces the default workflow body of the plan-mode reminder
+    /// (initialize `planModeInstructions`).
+    pub plan_mode_instructions: Option<String>,
+    /// Tool-name aliases applied before name resolution, such as
+    /// `Bash -> mcp__workspace__bash` (initialize `toolAliases`). Single hop.
+    pub tool_aliases: HashMap<String, String>,
+    /// Emit a `prompt_suggestion` message after each turn (initialize
+    /// `promptSuggestions`).
+    pub prompt_suggestions: bool,
+    /// AI-generated progress summaries for running subagents on
+    /// `task_progress` (initialize `agentProgressSummaries`).
+    pub agent_progress_summaries: bool,
+    /// This consumer renders a per-task stop control (`stop_task`), so an
+    /// interrupt spares background tasks (initialize `perTaskStopAffordance`).
+    pub per_task_stop_affordance: bool,
+    /// Where auto mode's safety check is unavailable, ask `can_use_tool`
+    /// (with `autoModeUnchecked`) instead of refusing. Set it only if a
+    /// person answers (initialize `askWhenAutoModeCannotCheck`).
+    pub ask_when_auto_mode_cannot_check: bool,
+}
+
+/// How an option reaches the CLI: on its command line or in the
+/// `initialize` request over stdin (TS `*Delivery`).
+///
+/// `Auto` (the default) uses `Initialize` when `claude --version` reports a
+/// version that reads the option from initialize, and `Argv` when it is
+/// older, cannot be read, or `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` is set.
+/// An explicit `Initialize` fails before spawn when the CLI is known to be
+/// too old. With a custom transport no version is known: `Auto` means
+/// `Argv`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Delivery {
+    #[default]
+    Auto,
+    Argv,
+    Initialize,
 }
 
 impl Default for ClaudeAgentOptions {
@@ -208,6 +260,16 @@ impl Default for ClaudeAgentOptions {
             permission_prompts: None,
             managed_settings: None,
             tool_config: None,
+            mcp_servers_delivery: Delivery::Auto,
+            settings_delivery: Delivery::Auto,
+            plugin_delivery: Delivery::Auto,
+            title: None,
+            plan_mode_instructions: None,
+            tool_aliases: HashMap::new(),
+            prompt_suggestions: false,
+            agent_progress_summaries: false,
+            per_task_stop_affordance: false,
+            ask_when_auto_mode_cannot_check: false,
         }
     }
 }
@@ -272,7 +334,7 @@ impl QuestionPreviewFormat {
 pub struct SystemPromptCustom {
     /// Always `"custom"`.
     pub r#type: String,
-    pub prompt: String,
+    pub prompt: SystemPromptText,
     /// Same as `SystemPromptPreset.snapshot`, applied to `prompt`: whether the
     /// session keeps the system prompt it recorded on its first request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -280,7 +342,7 @@ pub struct SystemPromptCustom {
 }
 
 impl SystemPromptCustom {
-    pub fn new(prompt: impl Into<String>) -> Self {
+    pub fn new(prompt: impl Into<SystemPromptText>) -> Self {
         Self {
             r#type: "custom".to_string(),
             prompt: prompt.into(),
@@ -294,6 +356,38 @@ impl SystemPromptCustom {
     }
 }
 
+/// Marks the split between the static (cacheable across sessions) and the
+/// dynamic part of a block-list system prompt: put it as its own element.
+pub const SYSTEM_PROMPT_DYNAMIC_BOUNDARY: &str = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__";
+
+/// A custom system prompt's text: one string (sent as `--system-prompt`) or
+/// a list of blocks (sent in the initialize request's `systemPrompt`), which
+/// may contain [`SYSTEM_PROMPT_DYNAMIC_BOUNDARY`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SystemPromptText {
+    Text(String),
+    Blocks(Vec<String>),
+}
+
+impl From<String> for SystemPromptText {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
+}
+
+impl From<&str> for SystemPromptText {
+    fn from(value: &str) -> Self {
+        Self::Text(value.to_string())
+    }
+}
+
+impl From<Vec<String>> for SystemPromptText {
+    fn from(value: Vec<String>) -> Self {
+        Self::Blocks(value)
+    }
+}
+
 /// The system prompt forms: text, [`SystemPromptPreset`],
 /// [`SystemPromptCustom`] or [`SystemPromptFile`] (a Rust extension).
 ///
@@ -304,6 +398,8 @@ impl SystemPromptCustom {
 #[serde(untagged)]
 pub enum SystemPrompt {
     Text(String),
+    /// TS `string[]`: stored as a [`SystemPromptCustom`] with block text.
+    Blocks(Vec<String>),
     Preset(SystemPromptPreset),
     Custom(SystemPromptCustom),
     File(SystemPromptFile),
@@ -318,6 +414,12 @@ impl From<String> for SystemPrompt {
 impl From<&str> for SystemPrompt {
     fn from(value: &str) -> Self {
         Self::Text(value.to_string())
+    }
+}
+
+impl From<Vec<String>> for SystemPrompt {
+    fn from(value: Vec<String>) -> Self {
+        Self::Blocks(value)
     }
 }
 
@@ -348,6 +450,9 @@ impl ClaudeAgentOptions {
         self.system_prompt_file = None;
         match prompt.into() {
             SystemPrompt::Text(text) => self.system_prompt = Some(text),
+            SystemPrompt::Blocks(blocks) => {
+                self.system_prompt_custom = Some(SystemPromptCustom::new(blocks))
+            }
             SystemPrompt::Preset(preset) => self.system_prompt_preset = Some(preset),
             SystemPrompt::Custom(custom) => self.system_prompt_custom = Some(custom),
             SystemPrompt::File(file) => self.system_prompt_file = Some(file),

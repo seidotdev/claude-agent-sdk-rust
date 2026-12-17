@@ -565,3 +565,64 @@ async fn mcp_message_without_server_name_is_a_control_error() {
         "Missing server_name or message for MCP request"
     );
 }
+
+#[test]
+fn initialize_request_carries_initialize_only_options() {
+    use sei_claude_agent_sdk::{SystemPrompt, SYSTEM_PROMPT_DYNAMIC_BOUNDARY};
+
+    let mut output_format = serde_json::Map::new();
+    output_format.insert("type".into(), serde_json::json!("json_schema"));
+    output_format.insert("schema".into(), serde_json::json!({"type": "object"}));
+    let blocks = vec![
+        "static".to_string(),
+        SYSTEM_PROMPT_DYNAMIC_BOUNDARY.to_string(),
+        "dynamic".to_string(),
+    ];
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+        .title("Release bot")
+        .plan_mode_instructions("Plan in three steps.")
+        .tool_alias("Bash", "mcp__workspace__bash")
+        .prompt_suggestions(true)
+        .agent_progress_summaries(true)
+        .per_task_stop_affordance(true)
+        .ask_when_auto_mode_cannot_check(true)
+        .output_format(output_format)
+        .system_prompt_config(SystemPrompt::Blocks(blocks.clone()))
+        .build();
+    let request = initialize_request(&ControlCallbacks::from_options(&options));
+
+    assert_eq!(request["title"], "Release bot");
+    assert_eq!(request["planModeInstructions"], "Plan in three steps.");
+    assert_eq!(
+        request["toolAliases"],
+        serde_json::json!({"Bash": "mcp__workspace__bash"})
+    );
+    for key in [
+        "promptSuggestions",
+        "agentProgressSummaries",
+        "perTaskStopAffordance",
+        "askWhenAutoModeCannotCheck",
+    ] {
+        assert_eq!(request[key], true, "{key}");
+    }
+    assert_eq!(request["jsonSchema"], serde_json::json!({"type": "object"}));
+    assert_eq!(request["systemPrompt"], serde_json::json!(blocks));
+
+    // Defaults add none of these keys.
+    let request = initialize_request(&ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::default(),
+    ));
+    for key in [
+        "title",
+        "toolAliases",
+        "promptSuggestions",
+        "jsonSchema",
+        "systemPrompt",
+        "mcpServers",
+        "sdkMcpServers",
+        "settings",
+        "plugins",
+    ] {
+        assert!(request.get(key).is_none(), "{key}");
+    }
+}

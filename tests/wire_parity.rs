@@ -494,6 +494,13 @@ fn system_init_typed_view() {
 
 #[cfg(unix)]
 fn fake_cli_recording_argv_and_initialize() -> (std::path::PathBuf, std::path::PathBuf) {
+    fake_cli_with_version("no version here")
+}
+
+/// Records argv and the initialize request; `--version` prints
+/// `version_line`. The initialize response confirms every delivered field.
+#[cfg(unix)]
+fn fake_cli_with_version(version_line: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
 
@@ -501,15 +508,17 @@ fn fake_cli_recording_argv_and_initialize() -> (std::path::PathBuf, std::path::P
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("claude");
     let body = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then printf '%s\n' "VERSION_LINE"; exit 0; fi
 here="$(dirname "$0")"
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$here/argv.txt"
 IFS= read -r init
 printf '%s\n' "$init" > "$here/init.json"
 rid=$(printf '%s' "$init" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
-printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "$rid"
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"settings_applied":true,"mcp_servers_applied":true,"plugins_applied":true}}}\n' "$rid"
 IFS= read -r _user
 printf '%s\n' '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}'
-"#;
+"#
+    .replace("VERSION_LINE", version_line);
     let mut file = std::fs::File::create(&script).unwrap();
     file.write_all(body.as_bytes()).unwrap();
     file.sync_all().unwrap();
@@ -594,4 +603,146 @@ async fn typed_option_literals_reach_argv_and_initialize() {
         })
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+mod delivery_gate {
+    use super::*;
+    use sei_claude_agent_sdk::{
+        query_messages, ClaudeAgentOptions, ClaudeAgentOptionsBuilder, Delivery, MCPServerConfig,
+        SDKPluginConfig, SandboxSettings,
+    };
+
+    fn options(script: &std::path::Path) -> ClaudeAgentOptionsBuilder {
+        ClaudeAgentOptions::builder()
+            .cli_path(script.to_string_lossy().to_string())
+            .mcp_server(
+                "ext",
+                MCPServerConfig::Stdio {
+                    command: "srv".into(),
+                    args: None,
+                    env: Some([("TOKEN".to_string(), "secret".to_string())].into()),
+                },
+            )
+            .sdk_mcp_server(
+                "inproc",
+                sei_claude_agent_sdk::create_sdk_mcp_server("inproc", vec![]),
+            )
+            .settings(r#"{"model":"m"}"#)
+            .sandbox(SandboxSettings {
+                enabled: Some(true),
+                ..Default::default()
+            })
+            .plugin(SDKPluginConfig {
+                r#type: "local".into(),
+                path: "/plug".into(),
+                skip_mcp_discovery: Some(true),
+            })
+    }
+
+    async fn run(
+        options: ClaudeAgentOptions,
+        dir: &std::path::Path,
+    ) -> (Vec<String>, serde_json::Value) {
+        query_messages("hi", Some(options)).await.expect("query");
+        let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
+        let init: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("init.json")).unwrap()).unwrap();
+        (
+            argv.lines().map(str::to_string).collect(),
+            init["request"].clone(),
+        )
+    }
+
+    #[tokio::test]
+    async fn auto_uses_initialize_on_a_new_enough_cli() {
+        let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
+        let (argv, request) = run(options(&script).build(), &dir).await;
+        assert!(argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
+        assert!(argv.iter().any(|a| a == "--initialize-fields=settings"));
+        for gone in [
+            "--mcp-config",
+            "--settings",
+            "--plugin-dir",
+            "--plugin-dir-no-mcp=/plug",
+        ] {
+            assert!(!argv.iter().any(|a| a == gone), "{gone} in {argv:?}");
+        }
+        assert!(!argv.iter().any(|a| a.contains("secret")));
+        assert_eq!(
+            request["mcpServers"],
+            json!({"ext": {"type": "stdio", "command": "srv", "env": {"TOKEN": "secret"}}})
+        );
+        assert_eq!(request["sdkMcpServers"], json!(["inproc"]));
+        assert_eq!(
+            request["settings"],
+            json!({"model": "m", "sandbox": {"enabled": true}})
+        );
+        assert_eq!(
+            request["plugins"],
+            json!([{"type": "local", "path": "/plug", "skipMcpDiscovery": true}])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn auto_falls_back_per_feature_on_an_older_or_unknown_cli() {
+        // 2.1.300: plugins (2.1.261+) go in initialize, MCP servers (2.1.326+)
+        // and settings (2.1.327+) stay on argv.
+        let (dir, script) = fake_cli_with_version("2.1.300 (Claude Code)");
+        let (argv, request) = run(options(&script).build(), &dir).await;
+        assert!(argv.iter().any(|a| a == "--await-initialize"));
+        assert!(argv.iter().any(|a| a == "--mcp-config"));
+        assert!(argv.iter().any(|a| a == "--settings"));
+        assert!(!argv.iter().any(|a| a.starts_with("--plugin-dir")));
+        assert!(request.get("mcpServers").is_none());
+        assert!(request.get("sdkMcpServers").is_none());
+        assert!(request.get("settings").is_none());
+        assert_eq!(request["plugins"][0]["path"], "/plug");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (dir, script) = fake_cli_with_version("unknown");
+        let (argv, request) = run(options(&script).build(), &dir).await;
+        assert!(!argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
+        assert!(argv.iter().any(|a| a == "--plugin-dir-no-mcp=/plug"));
+        assert!(request.get("plugins").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn explicit_modes_win_and_unsupported_initialize_fails_before_spawn() {
+        let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
+        let (argv, request) = run(
+            options(&script)
+                .mcp_servers_delivery(Delivery::Argv)
+                .settings_delivery(Delivery::Argv)
+                .plugin_delivery(Delivery::Argv)
+                .build(),
+            &dir,
+        )
+        .await;
+        assert!(!argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
+        assert!(request.get("mcpServers").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (dir, script) = fake_cli_with_version("2.1.326 (Claude Code)");
+        let err = query_messages(
+            "hi",
+            Some(
+                options(&script)
+                    .settings_delivery(Delivery::Initialize)
+                    .build(),
+            ),
+        )
+        .await
+        .expect_err("2.1.326 cannot read settings from initialize");
+        assert!(
+            err.to_string().contains(
+                "settings_delivery = Delivery::Initialize needs Claude Code 2.1.327 or newer"
+            ),
+            "{err}"
+        );
+        assert!(!dir.join("argv.txt").exists(), "spawned anyway");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

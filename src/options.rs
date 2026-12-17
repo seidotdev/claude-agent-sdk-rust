@@ -287,8 +287,16 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
+    /// A settings file path or an inline JSON object string (`--settings`,
+    /// or initialize; see `settings_delivery`).
     pub fn settings(mut self, settings: impl Into<String>) -> Self {
         self.options.settings = Some(settings.into());
+        self
+    }
+
+    /// Inline settings as a JSON object (TS `settings: Settings`).
+    pub fn settings_json(mut self, settings: serde_json::Value) -> Self {
+        self.options.settings = Some(settings.to_string());
         self
     }
 
@@ -541,6 +549,62 @@ impl ClaudeAgentOptionsBuilder {
     /// Per-tool configuration for built-in tools.
     pub fn tool_config(mut self, config: ToolConfig) -> Self {
         self.options.tool_config = Some(config);
+        self
+    }
+
+    /// How `mcp_servers` reach the CLI (see [`Delivery`]).
+    pub fn mcp_servers_delivery(mut self, delivery: Delivery) -> Self {
+        self.options.mcp_servers_delivery = delivery;
+        self
+    }
+
+    /// How inline `settings` and `sandbox` reach the CLI (see [`Delivery`]).
+    pub fn settings_delivery(mut self, delivery: Delivery) -> Self {
+        self.options.settings_delivery = delivery;
+        self
+    }
+
+    /// How `plugins` reach the CLI (see [`Delivery`]).
+    pub fn plugin_delivery(mut self, delivery: Delivery) -> Self {
+        self.options.plugin_delivery = delivery;
+        self
+    }
+
+    /// Title for a new session.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.options.title = Some(title.into());
+        self
+    }
+
+    /// Workflow body for the plan-mode reminder.
+    pub fn plan_mode_instructions(mut self, instructions: impl Into<String>) -> Self {
+        self.options.plan_mode_instructions = Some(instructions.into());
+        self
+    }
+
+    /// Route model calls to `from` to the tool `to` (single hop).
+    pub fn tool_alias(mut self, from: impl Into<String>, to: impl Into<String>) -> Self {
+        self.options.tool_aliases.insert(from.into(), to.into());
+        self
+    }
+
+    pub fn prompt_suggestions(mut self, enabled: bool) -> Self {
+        self.options.prompt_suggestions = enabled;
+        self
+    }
+
+    pub fn agent_progress_summaries(mut self, enabled: bool) -> Self {
+        self.options.agent_progress_summaries = enabled;
+        self
+    }
+
+    pub fn per_task_stop_affordance(mut self, enabled: bool) -> Self {
+        self.options.per_task_stop_affordance = enabled;
+        self
+    }
+
+    pub fn ask_when_auto_mode_cannot_check(mut self, enabled: bool) -> Self {
+        self.options.ask_when_auto_mode_cannot_check = enabled;
         self
     }
 

@@ -74,6 +74,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`--plugin-dir-no-mcp`), and the `AgentDefinition` fields
   `critical_system_reminder_experimental`, `auto_compact_window`,
   `omit_claude_md`, `observer`, `observer_message`.
+- Initialize-request options from TS: `title`, `plan_mode_instructions`,
+  `tool_aliases` (builder `tool_alias`), `prompt_suggestions`,
+  `agent_progress_summaries`, `per_task_stop_affordance`,
+  `ask_when_auto_mode_cannot_check`, `jsonSchema` (from a `json_schema`
+  `output_format`, also kept on `--json-schema`), and the block-list system
+  prompt (`SystemPrompt::Blocks`, `SystemPromptText::Blocks`,
+  `SYSTEM_PROMPT_DYNAMIC_BOUNDARY`), which goes in initialize `systemPrompt`
+  with no `--system-prompt` flag.
+- `mcp_servers_delivery`, `settings_delivery` and `plugin_delivery`
+  (`Delivery::{Auto, Argv, Initialize}`, DECISIONS Q7). `Auto`, the default,
+  runs `claude --version` before spawn and sends the option in initialize
+  (with `--await-initialize`; settings also with
+  `--initialize-fields=settings`) when the CLI is new enough: MCP servers
+  2.1.326, settings 2.1.327, plugins 2.1.261 (from `sdk.d.ts` 0.3.350).
+  Older or unknown versions, `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` and custom
+  transports use argv. An explicit `Initialize` on a CLI known to be older
+  fails before spawn and names the version it needs. In initialize mode,
+  in-process server names go in `sdkMcpServers`; a raw `mcp_servers_config`
+  stays on argv. As TS, unconfirmed `settings_applied` (or a CLI that does not
+  report `mcp_servers_applied`) ends the session; unloaded servers or plugins
+  only warn.
+- Builder `settings_json(serde_json::Value)`.
 - TS validation guards: `fallback_model` equal to `model`, `persist_session =
   false` with `session_store`, and a non-object `managed_settings` fail before
   spawn.
@@ -87,6 +109,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CLAUDE_CODE_QUESTION_EXTENDED`, `CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS`
   and `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` are dropped, as TS does. A bare
   `cli_path` name is resolved on this process's `PATH` before spawn.
+
+- **Breaking:** `SystemPromptCustom::prompt` is now `SystemPromptText`
+  (`Text(String)` or `Blocks(Vec<String>)`); `SystemPromptCustom::new` still
+  takes a `&str` or `String`. `SystemPrompt` gains a `Blocks` variant.
+- With a CLI new enough for it, stdio/SSE/HTTP MCP servers, in-process server
+  names, inline settings and plugins now reach the CLI in the initialize
+  request instead of on argv (`Delivery::Auto`); set `Delivery::Argv` for the
+  old behavior.
 
 ### Fixed
 

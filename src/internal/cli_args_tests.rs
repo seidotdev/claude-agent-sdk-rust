@@ -868,3 +868,16 @@ fn thinking_edge_cases_match_ts() {
     let budget = args_for(ClaudeAgentOptions::builder().max_thinking_tokens(8).build());
     assert_eq!(flag_value(&budget, "--max-thinking-tokens"), Some("8"));
 }
+
+#[test]
+fn block_list_system_prompt_has_no_argv_flag() {
+    let args = args_for(
+        ClaudeAgentOptions::builder()
+            .system_prompt_config(vec!["a".to_string(), "b".to_string()])
+            .build(),
+    );
+    assert!(
+        !args.iter().any(|arg| arg.starts_with("--system-prompt")),
+        "{args:?}"
+    );
+}

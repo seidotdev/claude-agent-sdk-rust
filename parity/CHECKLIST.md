@@ -77,7 +77,7 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `continue` | 1799 | `types::agent_options::ClaudeAgentOptions::continue_conversation` | done | argv_order_is_stable | none |
 | `cwd` | 1803 | `types::agent_options::ClaudeAgentOptions::cwd` | done | - | Spawn cwd. |
 | `disallowedTools` | 1809 | `types::agent_options::ClaudeAgentOptions::disallowed_tools` | done | argv_order_is_stable | argv only. |
-| `toolAliases` | 1839 | - | missing | - | Initialize `toolAliases`. |
+| `toolAliases` | 1839 | `types::agent_options::ClaudeAgentOptions::tool_aliases` | done | initialize_request_carries_initialize_only_options | Initialize `toolAliases`; builder `tool_alias`. |
 | `tools` | 1850 | `types::agent_options::ClaudeAgentOptions::tools` | done | tools_and_tools_preset_are_last_write_wins | Three fields (`tools`, `tools_set`, `tools_preset`). |
 | `env` | 1870 | `types::agent_options::ClaudeAgentOptions::env` | done | explicit_env_replaces_the_inherited_environment, process_env_subprocess_defaults | `Option`: `None` inherits, `Some` replaces (DECISIONS Q6); `env_var` seeds from the current env. Rust keeps removing `CLAUDECODE` and setting `PWD` from `cwd`; TS-only runtime vars (`NODE_OPTIONS`, `BUN_*`, `DEBUG`) are not touched. |
 | `executable` | 1877 | - | skip-ts-only | - | JS runtime choice (`bun`/`deno`/`node`); Rust spawns the native `claude` binary. |
@@ -92,8 +92,8 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `onElicitation` | 1963 | - | missing | - | See section 4 `elicitation`. |
 | `onUserDialog` | 1977 | - | missing | - | See section 4 `request_user_dialog`. |
 | `supportedDialogKinds` | 1999 | - | missing | - | Initialize `supportedDialogKinds`. |
-| `perTaskStopAffordance` | 2019 | - | missing | - | Initialize key. |
-| `askWhenAutoModeCannotCheck` | 2027 | - | missing | - | Initialize key. |
+| `perTaskStopAffordance` | 2019 | `types::agent_options::ClaudeAgentOptions::per_task_stop_affordance` | done | initialize_request_carries_initialize_only_options | Initialize key, sent when `true` (absence fails closed, like `false`). |
+| `askWhenAutoModeCannotCheck` | 2027 | `types::agent_options::ClaudeAgentOptions::ask_when_auto_mode_cannot_check` | done | initialize_request_carries_initialize_only_options | Initialize key, sent when `true`. |
 | `persistSession` | 2037 | `types::agent_options::ClaudeAgentOptions::persist_session` | done | cli_flag_options_use_the_ts_flags, options_guards_match_ts | `false` sends `--no-session-persistence`; with `session_store` fails before spawn. |
 | `sessionStore` | 2049 | `types::agent_options::ClaudeAgentOptions::session_store` | done | session_store_enables_session_mirror_flag | none |
 | `sessionStoreFlush` | 2057 | `types::agent_options::ClaudeAgentOptions::session_store_flush` | done | eager_enqueue_hands_off_without_waiting_and_keeps_append_order | none |
@@ -108,36 +108,36 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `maxTurns` | 2147 | `types::agent_options::ClaudeAgentOptions::max_turns` | done | empty_values_are_not_sent | none |
 | `maxBudgetUsd` | 2152 | `types::agent_options::ClaudeAgentOptions::max_budget_usd` | done | argv_order_is_stable | JS number formatting (`1`, not `1.0`). |
 | `taskBudget` | 2160 | `types::agent_options::ClaudeAgentOptions::task_budget` | done | serializes_session_and_control_flags | none |
-| `mcpServers` | 2179 | `types::agent_options::ClaudeAgentOptions::mcp_servers` | partial | serializes_mcp_servers_raw_config | argv only; SDK servers go as `{type:"sdk"}` in `--mcp-config`, not initialize `sdkMcpServers`. Also `sdk_mcp_servers`, `mcp_servers_config`. |
-| `mcpServersDelivery` | 2209 | - | missing | - | Needs the CLI-version gate (DECISIONS Q7). |
+| `mcpServers` | 2179 | `types::agent_options::ClaudeAgentOptions::mcp_servers` | done | serializes_mcp_servers_raw_config, auto_uses_initialize_on_a_new_enough_cli, real_claude_cli_reads_initialize_deliveries | Initialize `mcpServers` + SDK names in `sdkMcpServers` (with `--await-initialize`) or `--mcp-config` (with `{type:"sdk"}` entries), per `mcp_servers_delivery`. Also `sdk_mcp_servers`, `mcp_servers_config` (raw string, always argv). |
+| `mcpServersDelivery` | 2209 | `types::agent_options::ClaudeAgentOptions::mcp_servers_delivery` | done | gate_cutoffs_and_unknown_versions, auto_falls_back_per_feature_on_an_older_or_unknown_cli, explicit_modes_win_and_unsupported_initialize_fails_before_spawn | `types::Delivery` `Auto` (default) / `Argv` / `Initialize`; `Auto` = initialize on CLI >= 2.1.326 (DECISIONS Q7). TS default is `initialize`. Also gates `sdkMcpServers`; TS always sends those in initialize. |
 | `model` | 2214 | `types::agent_options::ClaudeAgentOptions::model` | done | empty_values_are_not_sent | none |
-| `outputFormat` | 2227 | `types::agent_options::ClaudeAgentOptions::output_format` | partial | serializes_thinking_and_json_schema | argv `--json-schema` only; no initialize `jsonSchema`; untyped map. |
+| `outputFormat` | 2227 | `types::agent_options::ClaudeAgentOptions::output_format` | done | serializes_thinking_and_json_schema, initialize_request_carries_initialize_only_options | `--json-schema` and initialize `jsonSchema`, as TS. Untyped map (TS `OutputFormat` has one variant). |
 | `pathToClaudeCodeExecutable` | 2231 | `types::agent_options::ClaudeAgentOptions::cli_path` | done | fallback_locations_order | none |
 | `permissionMode` | 2246 | `types::agent_options::ClaudeAgentOptions::permission_mode` | done | serializes_permission_mode_and_betas_as_cli_wire_values | none |
-| `planModeInstructions` | 2253 | - | missing | - | Initialize key. |
+| `planModeInstructions` | 2253 | `types::agent_options::ClaudeAgentOptions::plan_mode_instructions` | done | initialize_request_carries_initialize_only_options | Initialize `planModeInstructions`. |
 | `allowDangerouslySkipPermissions` | 2258 | `types::agent_options::ClaudeAgentOptions::allow_dangerously_skip_permissions` | done | cli_flag_options_use_the_ts_flags | none |
 | `permissionPromptToolName` | 2263 | `types::agent_options::ClaudeAgentOptions::permission_prompt_tool_name` | done | empty_values_are_not_sent | none |
 | `permissionPrompts` | 2272 | `types::agent_options::ClaudeAgentOptions::permission_prompts` | done | cli_flag_options_use_the_ts_flags | `types::PermissionPrompts`; `--permission-prompts=host\|none`. |
 | `plugins` | 2287 | `types::agent_options::ClaudeAgentOptions::plugins` | done | any_tools_preset_maps_to_default_and_empty_plugin_path_is_forwarded, cli_flag_options_use_the_ts_flags | `skip_mcp_discovery` sends `--plugin-dir-no-mcp=<path>`. |
-| `pluginDelivery` | 2302 | - | missing | - | `argv` is the TS default. |
-| `promptSuggestions` | 2328 | - | missing | - | Initialize key. |
-| `agentProgressSummaries` | 2346 | - | missing | - | Initialize key. |
+| `pluginDelivery` | 2302 | `types::agent_options::ClaudeAgentOptions::plugin_delivery` | done | auto_falls_back_per_feature_on_an_older_or_unknown_cli | `Auto` = initialize on CLI >= 2.1.261; TS default is `argv`. |
+| `promptSuggestions` | 2328 | `types::agent_options::ClaudeAgentOptions::prompt_suggestions` | done | initialize_request_carries_initialize_only_options | Initialize key, sent when `true` (absent and `false` mean the same to the CLI). |
+| `agentProgressSummaries` | 2346 | `types::agent_options::ClaudeAgentOptions::agent_progress_summaries` | done | initialize_request_carries_initialize_only_options | Initialize key, sent when `true`. |
 | `resume` | 2351 | `types::agent_options::ClaudeAgentOptions::resume` | done | resume_and_session_id_use_single_equals_token_and_skip_empty | none |
 | `sessionId` | 2357 | `types::agent_options::ClaudeAgentOptions::session_id` | done | resume_and_session_id_use_single_equals_token_and_skip_empty | none |
 | `resumeSessionAt` | 2365 | `types::agent_options::ClaudeAgentOptions::resume_session_at` | done | resume_session_at_and_drops_turn_flags | none |
 | `resumeDropsTurn` | 2416 | `types::agent_options::ClaudeAgentOptions::resume_drops_turn` | done | resume_session_at_and_drops_turn_flags | none |
 | `sandbox` | 2485 | `types::agent_options::ClaudeAgentOptions::sandbox` | done | sandbox_settings_are_merged_into_settings_json | Merged into `--settings`. |
-| `settings` | 2503 | `types::agent_options::ClaudeAgentOptions::settings` | partial | empty_values_are_not_sent | Path/JSON string only; no object form, no initialize delivery. |
+| `settings` | 2503 | `types::agent_options::ClaudeAgentOptions::settings` | done | empty_values_are_not_sent, auto_uses_initialize_on_a_new_enough_cli | Path or JSON string; builder `settings_json` takes an object. Inline settings (merged with `sandbox`) follow `settings_delivery`; a path stays on argv. |
 | `managedSettings` | 2544 | `types::agent_options::ClaudeAgentOptions::managed_settings` | done | cli_flag_options_use_the_ts_flags, options_guards_match_ts | `serde_json::Value` object; `--managed-settings <json>` (TS hides `managedSettingsDelivery`). |
-| `settingsDelivery` | 2574 | - | missing | - | Needs the CLI-version gate (DECISIONS Q7). |
+| `settingsDelivery` | 2574 | `types::agent_options::ClaudeAgentOptions::settings_delivery` | done | explicit_modes_win_and_unsupported_initialize_fails_before_spawn, initialize_response_must_confirm_delivered_fields | `Auto` = initialize (`--initialize-fields=settings`) on CLI >= 2.1.327; TS default is `argv`. Unconfirmed `settings_applied` ends the session, as TS. |
 | `settingSources` | 2592 | `types::agent_options::ClaudeAgentOptions::setting_sources` | done | serializes_session_and_control_flags, skills_config_adds_skill_tool_without_setting_sources | Sent only when set, as TS (`skills` no longer implies it). |
 | `skills` | 2615 | `types::agent_options::ClaudeAgentOptions::skills` | done | skills_all_deduplicates_skill_tool_and_respects_explicit_setting_sources | none |
 | `debug` | 2623 | `types::agent_options::ClaudeAgentOptions::debug` | done | cli_flag_options_use_the_ts_flags | none |
 | `debugFile` | 2628 | `types::agent_options::ClaudeAgentOptions::debug_file` | done | cli_flag_options_use_the_ts_flags | `--debug-file=<path>`; wins over `debug`. |
 | `stderr` | 2633 | `types::agent_options::ClaudeAgentOptions::stderr` | done | subprocess_stderr_callback_receives_lines | none |
 | `strictMcpConfig` | 2641 | `types::agent_options::ClaudeAgentOptions::strict_mcp_config` | done | serializes_session_and_control_flags | none |
-| `systemPrompt` | 2743 | `types::agent_options::ClaudeAgentOptions::system_prompt` | partial | custom_system_prompt_uses_system_prompt_flag_and_setters_are_exclusive | argv, not initialize; no `string[]` form. Also `system_prompt_preset`, `system_prompt_custom`, `system_prompt_file` (Rust extension). |
-| `title` | 2762 | - | missing | - | Initialize `title`. |
+| `systemPrompt` | 2743 | `types::agent_options::ClaudeAgentOptions::system_prompt` | done | custom_system_prompt_uses_system_prompt_flag_and_setters_are_exclusive, block_list_system_prompt_has_no_argv_flag, initialize_request_carries_initialize_only_options | Strings on argv (`--system-prompt`, `--append-system-prompt`), as before; the `string[]` form (`SystemPrompt::Blocks`, `SystemPromptText::Blocks`) goes in initialize `systemPrompt`. TS sends every form in initialize. Also `system_prompt_file` (Rust extension, argv only). |
+| `title` | 2762 | `types::agent_options::ClaudeAgentOptions::title` | done | initialize_request_carries_initialize_only_options, real_claude_cli_reads_initialize_deliveries | Initialize `title`. |
 | `spawnClaudeCodeProcess` | 2784 | `client::ClaudeAgentClient::with_transport` | done | custom_transport_runs_can_use_tool_validation | Rust equivalent: the `Transport` trait; also `query::stream_query_with_transport`. |
 
 ## 3. Hook events (`HOOK_EVENTS`, sdk.d.ts 1068)
@@ -245,7 +245,7 @@ response, so the CLI never hangs. TS: `processControlRequest` in `sdk.mjs`. The 
 | `renameSession` | 3820 | `sessions::rename_session` | done | rename_appends_custom_title_line_and_skips_empty_stubs | none |
 | `resolveSettings` | 3923 | - | missing | - | alpha (DECISIONS Q8); CLI settings cascade. |
 | `startup` | 11111 | - | missing | - | alpha (DECISIONS Q8); `WarmQuery`. |
-| `SYSTEM_PROMPT_DYNAMIC_BOUNDARY` | 11229 | - | missing | - | `pub const` string. |
+| `SYSTEM_PROMPT_DYNAMIC_BOUNDARY` | 11229 | `types::agent_options::SYSTEM_PROMPT_DYNAMIC_BOUNDARY` | done | initialize_request_carries_initialize_only_options | none |
 | `tagSession` | 11237 | `sessions::tag_session` | done | tag_lines_start_with_type_and_are_visible_to_lite_parse | none |
 | `tool` | 11306 | `mcp::tool`, `mcp::async_tool` | partial | sdk_mcp_tool_helper_registers_and_calls_tool | Lacks `searchHint`/`alwaysLoad` (`_meta`). |
 | `zod input schemas (tool inputSchema)` | 11306 | `mcp::SdkMcpTool` (JSON Schema `Value`) | skip-ts-only | input_schemas_are_normalized | Zod is a TS library; Rust takes a JSON Schema. |

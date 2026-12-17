@@ -171,7 +171,7 @@ fn load_settings_object(
 ///
 /// Settings that can't be loaded fail closed: launching without them would
 /// drop the caller's permission rules and hooks.
-fn build_settings_value(options: &TransportOptions) -> Result<Option<String>> {
+pub(crate) fn build_settings_value(options: &TransportOptions) -> Result<Option<String>> {
     let Some(sandbox) = &options.sandbox else {
         return Ok(options.settings.clone());
     };
@@ -191,6 +191,7 @@ fn push_flag(args: &mut Vec<String>, flag: &str, value: impl Into<String>) {
 /// Build the CLI argv (without the executable).
 pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> {
     let windows = cfg!(windows);
+    let init = crate::internal::delivery::init_deliveries(options);
     let mut args = vec![
         "--output-format".to_string(),
         "stream-json".to_string(),
@@ -200,7 +201,10 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     if let Some(ref file) = options.system_prompt_file {
         push_flag(&mut args, "--system-prompt-file", file.path.clone());
     } else if let Some(ref custom) = options.system_prompt_custom {
-        push_flag(&mut args, "--system-prompt", custom.prompt.clone());
+        // A block list has no flag: it goes in initialize `systemPrompt`.
+        if let crate::types::SystemPromptText::Text(prompt) = &custom.prompt {
+            push_flag(&mut args, "--system-prompt", prompt.clone());
+        }
     } else if let Some(ref preset) = options.system_prompt_preset {
         if let Some(ref append) = preset.append {
             push_flag(&mut args, "--append-system-prompt", append.clone());
@@ -306,7 +310,9 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
         args.push(format!("--session-id={session_id}"));
     }
 
-    if let Some(settings) = build_settings_value(options)?.filter(|v| !v.is_empty()) {
+    if init.settings.is_some() {
+        args.push("--initialize-fields=settings".to_string());
+    } else if let Some(settings) = build_settings_value(options)?.filter(|v| !v.is_empty()) {
         push_flag(&mut args, "--settings", settings);
     }
 
@@ -328,7 +334,17 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
             )
         })
     };
-    if let Some(config) = &options.mcp_servers_config {
+    let mcp_via_initialize = options.mcp_servers_delivery == crate::types::Delivery::Initialize;
+    if mcp_via_initialize {
+        // Only a raw config stays here; the rest is in initialize.
+        if let Some(config) = options
+            .mcp_servers_config
+            .as_ref()
+            .filter(|c| !c.is_empty())
+        {
+            push_flag(&mut args, "--mcp-config", config.clone());
+        }
+    } else if let Some(config) = &options.mcp_servers_config {
         if !config.is_empty() {
             push_flag(&mut args, "--mcp-config", config.clone());
         }
@@ -397,11 +413,18 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
                 plugin.r#type
             )));
         }
+        if init.plugins.is_some() {
+            continue;
+        }
         if plugin.skip_mcp_discovery == Some(true) {
             args.push(format!("--plugin-dir-no-mcp={}", plugin.path));
         } else {
             push_flag(&mut args, "--plugin-dir", plugin.path.clone());
         }
+    }
+
+    if init.await_initialize() {
+        args.push("--await-initialize".to_string());
     }
 
     if !options.persist_session {

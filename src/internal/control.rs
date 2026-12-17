@@ -14,7 +14,7 @@ use crate::types::config::{permission_suggestions_from_values, permission_update
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
 use crate::types::{
     CanUseToolCallback, ClaudeAgentOptions, HookCallback, HookContext, PermissionResult,
-    SkillsConfig, ToolPermissionContext,
+    SkillsConfig, SystemPrompt, SystemPromptCustom, SystemPromptText, ToolPermissionContext,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,6 +41,12 @@ pub struct ControlCallbacks {
     /// Some hook matcher fails closed (`on_failure` other than `"continue"`),
     /// so the initialize response must confirm the CLI honors it.
     pub hooks_block_on_failure: bool,
+    /// The other initialize keys, as sent: `title`, `planModeInstructions`,
+    /// `toolAliases`, `promptSuggestions`, `agentProgressSummaries`,
+    /// `perTaskStopAffordance`, `askWhenAutoModeCannotCheck`, `jsonSchema`,
+    /// a block-list `systemPrompt`, and the delivered `mcpServers`,
+    /// `sdkMcpServers`, `settings` and `plugins`.
+    pub initialize_fields: serde_json::Map<String, serde_json::Value>,
 }
 
 impl ControlCallbacks {
@@ -60,8 +66,71 @@ impl ControlCallbacks {
             },
             forward_subagent_text: options.forward_subagent_text,
             hooks_block_on_failure: hooks_block_on_failure(&options.hooks),
+            initialize_fields: initialize_fields(options),
         }
     }
+}
+
+fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::{json, Value};
+    let mut fields = serde_json::Map::new();
+    let mut put = |key: &str, value: Value| {
+        fields.insert(key.to_string(), value);
+    };
+    if let Some(title) = &options.title {
+        put("title", json!(title));
+    }
+    if let Some(instructions) = &options.plan_mode_instructions {
+        put("planModeInstructions", json!(instructions));
+    }
+    if !options.tool_aliases.is_empty() {
+        let aliases: std::collections::BTreeMap<_, _> = options.tool_aliases.iter().collect();
+        put("toolAliases", json!(aliases));
+    }
+    for (key, on) in [
+        ("promptSuggestions", options.prompt_suggestions),
+        ("agentProgressSummaries", options.agent_progress_summaries),
+        ("perTaskStopAffordance", options.per_task_stop_affordance),
+        (
+            "askWhenAutoModeCannotCheck",
+            options.ask_when_auto_mode_cannot_check,
+        ),
+    ] {
+        if on {
+            put(key, Value::Bool(true));
+        }
+    }
+    if let Some(schema) = options
+        .output_format
+        .as_ref()
+        .filter(|format| format.get("type").and_then(Value::as_str) == Some("json_schema"))
+        .and_then(|format| format.get("schema"))
+    {
+        put("jsonSchema", schema.clone());
+    }
+    if let Some(SystemPrompt::Custom(SystemPromptCustom {
+        prompt: SystemPromptText::Blocks(blocks),
+        ..
+    })) = options.active_system_prompt()
+    {
+        put("systemPrompt", json!(blocks));
+    }
+    let delivered = crate::internal::delivery::init_deliveries(
+        &crate::internal::transport::TransportOptions::from(options),
+    );
+    if let Some(servers) = delivered.mcp_servers {
+        put("mcpServers", Value::Object(servers));
+    }
+    if let Some(names) = delivered.sdk_mcp_servers {
+        put("sdkMcpServers", json!(names));
+    }
+    if let Some(settings) = delivered.settings {
+        put("settings", Value::Object(settings));
+    }
+    if let Some(plugins) = delivered.plugins {
+        put("plugins", json!(plugins));
+    }
+    fields
 }
 
 /// The `initialize` control request body.
@@ -102,6 +171,7 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
             serde_json::Value::Bool(true),
         );
     }
+    request.extend(callbacks.initialize_fields.clone());
 
     serde_json::Value::Object(request)
 }

@@ -258,9 +258,11 @@ impl QuerySession {
         validate_session_store_options(&options)?;
         warn_if_can_use_tool_shadowed(&options);
         let custom_transport = transport.is_some();
+        let mut options = options;
         let materialized = if custom_transport {
             None
         } else {
+            crate::internal::delivery::resolve_deliveries(&mut options).await?;
             materialize_resume_session(&options).await?
         };
         let mut session = QuerySession {

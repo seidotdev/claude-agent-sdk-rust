@@ -150,3 +150,68 @@ async fn real_claude_cli_fable_5_streaming_smoke() {
             .collect::<Vec<_>>()
     );
 }
+
+/// MCP servers, settings and a block-list system prompt reach a real CLI
+/// through initialize (`Delivery::Auto` on a CLI new enough for it).
+#[tokio::test]
+#[ignore = "requires Claude CLI authentication and may incur API usage"]
+async fn real_claude_cli_reads_initialize_deliveries() {
+    use futures::StreamExt;
+    use sei_claude_agent_sdk::{MCPServerConfig, SystemPrompt, SYSTEM_PROMPT_DYNAMIC_BOUNDARY};
+
+    if !has_real_claude_auth() {
+        eprintln!("skipping: Claude CLI authentication is required");
+        return;
+    }
+
+    let options = ClaudeAgentOptions::builder()
+        .model(CLAUDE_HAIKU_4_5_MODEL)
+        .max_turns(1)
+        .title("sei live delivery test")
+        .settings(r#"{"env":{"SEI_LIVE_SETTING":"1"}}"#)
+        .mcp_server(
+            "unused",
+            MCPServerConfig::Stdio {
+                command: "sei-no-such-mcp-server".into(),
+                args: None,
+                env: None,
+            },
+        )
+        .system_prompt_config(SystemPrompt::Blocks(vec![
+            "The codeword is ZEBRA-42.".to_string(),
+            SYSTEM_PROMPT_DYNAMIC_BOUNDARY.to_string(),
+            "Answer in as few words as possible.".to_string(),
+        ]))
+        .build();
+    let mut client = ClaudeAgentClient::new(options).expect("client");
+    client.connect().await.expect("connect");
+    let init = client.initialization_result().unwrap().unwrap().clone();
+    assert_eq!(
+        init.get("settings_applied"),
+        Some(&serde_json::json!(true)),
+        "{init:?}"
+    );
+    assert_eq!(
+        init.get("mcp_servers_applied"),
+        Some(&serde_json::json!(true)),
+        "{init:?}"
+    );
+
+    client
+        .query("What is the codeword? Reply with only the codeword.")
+        .await
+        .expect("query");
+    let mut text = String::new();
+    let mut stream = client.receive_response();
+    while let Some(message) = stream.next().await {
+        if let Ok(sei_claude_agent_sdk::Message::Output(
+            sei_claude_agent_sdk::claude_codes::ClaudeOutput::Result(result),
+        )) = message
+        {
+            text = format!("{result:?}");
+        }
+    }
+    drop(stream);
+    client.disconnect().await.expect("disconnect");
+    assert!(text.contains("ZEBRA-42"), "{text}");
+}
