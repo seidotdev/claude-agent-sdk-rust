@@ -62,6 +62,17 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
 - Update the member's checklist row: Rust mapping, status, verified-by, sdk.d.ts line. Add rows for
   new members and remove rows for deleted ones.
 - When `claude-codes` has a newer release, bump its pin and fix what its type changes break.
+- Regenerate the settings schema that `alpha::resolve_settings` validates against, on every sync:
+
+  ```bash
+  a=$(mktemp -d) && npm install --prefix "$a" acorn
+  ACORN="$a/node_modules/acorn/dist/acorn.mjs" \
+    node parity/extract_settings_schema.mjs "$d/package" > src/alpha/settings_schema.json
+  ```
+
+  Exit 2 means the bundle has a zod function the extractor's table does not know (the output
+  names it `unported:<fingerprint>`): port it in `src/alpha/schema.rs` and add it to
+  `parity/settings_schema_functions.json`. Any other non-zero exit is a step 4 failure.
 - Set `TS_SDK_PARITY_VERSION`, the README parity line and the checklist title to the new version.
   Add a CHANGELOG `[Unreleased]` entry, and update earlier `[Unreleased]` lines that name the old
   parity version.

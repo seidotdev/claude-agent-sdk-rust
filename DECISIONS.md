@@ -232,3 +232,33 @@
 **Justification:** Verified in `sdk.mjs` 0.3.352 (`DU`). All 16 live tests pass against CLI 2.1.352. The client method has no TS counterpart to match.
 **Outcome:** applied
 **Ref:** 65ecee0
+
+## Q24 — sdk/07-settings — dependency
+
+**Question:** `resolve_settings` needs SHA-256 for checkout markers and URL parsing for policy sources. Hand-write or depend?
+**Options considered:** hand-written helpers / the `sha2` and `url` crates
+**Chosen:** Depend on `sha2` and `url`; the hand-written SHA-256 is removed.
+**Decided-by:** advisor
+**Justification:** Standard crates beat ~60 lines of untested crypto code.
+**Outcome:** applied
+**Ref:** 7e00fcf, 6ef7fc5
+
+## Q25 — sdk/07-settings — source-of-truth
+
+**Question:** No JSON schema for `Settings` ships in either npm package. What does `resolve_settings` validate against?
+**Options considered:** hand-written Rust types / spawn the CLI / extract the bundle's zod schema statically
+**Chosen:** `parity/extract_settings_schema.mjs` parses the bundle with acorn, never runs it, and writes `src/alpha/settings_schema.json`. The daily sync reruns it; exit 2 flags an unported zod function.
+**Decided-by:** assumed
+**Justification:** Spawning the CLI runs start-up hooks (verified). Hand-written types would drift from a ~2,850-line interface. The extractor reproduces the committed file byte for byte from 0.3.352.
+**Outcome:** applied
+**Ref:** f1a9a35, 6523f15
+
+## Q26 — sdk/07-settings — deviation
+
+**Question:** In a cloud session, which managed files count as account-writable?
+**Options considered:** TS's full ownership walk / an `access(2)` write check
+**Chosen:** `access(2)`.
+**Decided-by:** assumed
+**Justification:** Smaller, and it answers the question TS asks. Listed as a known gap on the `resolveSettings` row.
+**Outcome:** applied
+**Ref:** 6ef7fc5
