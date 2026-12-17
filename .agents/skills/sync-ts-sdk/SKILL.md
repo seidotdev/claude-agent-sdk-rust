@@ -22,7 +22,9 @@ code, comments, docs, commit messages, PR text.
 
 ```bash
 git checkout main && git pull --ff-only && git status --porcelain
+gh repo set-default seidotdev/claude-agent-sdk-rust   # a fork: gh would otherwise target the parent
 .agents/skills/sync-ts-sdk/scripts/check_drift.sh
+gh pr list --state open --search "head:sync/"
 ```
 
 - A dirty tree: stop and report it.
@@ -58,16 +60,28 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
   fake CLI, parser). Gate each new or edited test with the `test-audit` skill.
 - Update the member's checklist row: Rust mapping, status, verified-by, sdk.d.ts line. Add rows for
   new members and remove rows for deleted ones.
-- Bump the `claude-codes` pin to its latest release and fix what its type changes break.
-- Set `TS_SDK_PARITY_VERSION`, the README parity line and the checklist title to the new version,
-  and add a CHANGELOG `[Unreleased]` entry.
+- When `claude-codes` has a newer release, bump its pin and fix what its type changes break.
+- Set `TS_SDK_PARITY_VERSION`, the README parity line and the checklist title to the new version.
+  Add a CHANGELOG `[Unreleased]` entry, and update earlier `[Unreleased]` lines that name the old
+  parity version.
+- Re-number every row with `python3 parity/check_checklist.py --fix-lines`: a diff shifts lines far
+  beyond the members it changes.
+- An older gap you notice on the way (a row marked `done` that is incomplete): fix it when a source
+  settles it and it is small; otherwise correct the row's status and list it in the PR body. It
+  does not make the PR needs-review.
 - Record any load-bearing call the sources did not settle in `DECISIONS.md` with the
   `log-decisions` skill.
 
-A change is **needs-review** when porting it takes a design choice no source settles: a TS concept
-with no Rust counterpart, a removal or rename of public Rust API, a semantic conflict with a
-`DECISIONS.md` entry, or a CLI version cutoff you could not confirm. Port what you can, then record
-each needs-review item in the PR body.
+The PR is **needs-review** in exactly these cases; port what you can and name each in the PR body:
+
+- a TS concept with no Rust counterpart;
+- a removal or rename of public Rust API;
+- a semantic conflict with a `DECISIONS.md` entry;
+- a CLI version cutoff you could not confirm;
+- a step 4 command that still fails after its retry.
+
+Any other call no source settles: make it, record it with `log-decisions`, and list it in the PR
+body; it does not block the merge.
 
 ## 4. Validate
 
@@ -79,12 +93,14 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 cargo +1.89 check --all-features
-cargo test --all-features -- --ignored --skip message_parser   # live, against the logged-in claude CLI
+claude update   # live tests run against the newest CLI, which the new SDK release pairs with
+cargo test --all-features --no-fail-fast -- --ignored --skip message_parser   # live
 ```
 
-`check_checklist.py` prints `OK` when every member of `sdk.d.ts` has a row and no row is stale. A
-live failure caused by the environment (CLI logged out, network) is a needs-review item, never a
-reason to skip the live run.
+`check_checklist.py` prints `OK` when every member of `sdk.d.ts` has a row at its current line and
+no row is stale. Live tests talk to a real model, so an inexact model reply can fail one: rerun the
+failed tests once. A failure that survives the rerun, or one caused by the environment (CLI logged
+out, network), is needs-review, never a reason to skip the live run.
 
 ## 5. Ship
 
@@ -92,8 +108,15 @@ Commit on the sync branch, push it, and open a PR titled
 `sync: @anthropic-ai/claude-agent-sdk <pinned> -> <latest>` (or the `claude-codes` versions). The
 body lists each ported change, each test added and each needs-review item.
 
-- Every check in step 4 passed and there are no needs-review items: wait for CI
-  (`gh pr checks --watch`), then `gh pr merge --squash --delete-branch`.
+- Every check in step 4 passed and there are no needs-review items: wait for CI, then merge.
+
+  ```bash
+  pr=$(gh pr view --json number --jq .number)
+  for _ in $(seq 40); do gh pr checks "$pr" 2>&1 | grep -q 'no checks reported' || break; sleep 15; done
+  gh pr checks "$pr" --watch --fail-fast && gh pr merge "$pr" --squash --delete-branch
+  ```
+
+  A red CI check makes the PR needs-review.
 - Otherwise: prefix the title with `[needs-review]` and leave the PR open.
 
 The run is done when the PR is merged, or open with `[needs-review]` and a body that names every
