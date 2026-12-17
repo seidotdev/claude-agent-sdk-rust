@@ -140,4 +140,4 @@
 **Decided-by:** agent
 **Justification:** No source settles the Rust form. This keeps every existing match and message, adds no variant, and gives one machine-readable accessor beside the control-request `error_code` (TS `errorCode`), although TS names this one `code`. The marker is set only in `sessions_fs::not_found`, whose callers are exactly the TS set (the sdk.mjs `Object.assign(e,{code:"SESSION_NOT_FOUND"})` call sites).
 **Outcome:** assumed
-**Ref:** (pending)
+**Ref:** https://github.com/seidotdev/claude-agent-sdk-rust/pull/1

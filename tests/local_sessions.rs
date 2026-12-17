@@ -1000,6 +1000,11 @@ async fn fork_builds_fork_lines() {
         "Session {missing} not found in project directory for {}",
         project.display()
     )));
+    // TS marks only the mutations' missing session; fork's IO(NotFound) has no code.
+    assert!(
+        matches!(&err, sei_claude_agent_sdk::ClaudeSDKError::IO(io) if io.kind() == std::io::ErrorKind::NotFound)
+    );
+    assert_eq!(err.error_code(), None);
 }
 
 #[tokio::test]
