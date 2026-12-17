@@ -120,3 +120,14 @@
 **Justification:** The daily sync needs a machine-checkable inventory; the user set the language rule.
 **Outcome:** applied
 **Ref:** (pending)
+
+## Q13 — sdk/03-parity — gate-resolution
+
+**Question:** Q7 set `Auto` (version-gated initialize) as the default for all three delivery options. Is that what TS does?
+**Options considered:** `Auto` for all three / follow the `@default` of each option in `parity/sdk.d.ts`
+**Chosen:** Follow sdk.d.ts: `mcp_servers_delivery` defaults to `Auto` (TS `@default 'initialize'`, gated for older CLIs as Q7 requires); `settings_delivery` and `plugin_delivery` default to `Argv` (TS `@default 'argv'`). `Auto` stays available for both.
+**Decided-by:** agent
+**Justification:** `parity/sdk.d.ts` lines 2209, 2302 and 2574 state the defaults. Q7 rested on the worker's earlier claim that TS defaults settings to initialize, which the declaration contradicts; Q7's gate still governs every `Auto` default.
+**Outcome:** applied
+**Ref:** (pending)
+**Supersedes:** Q7 — only the default for settings and plugin delivery

@@ -145,11 +145,12 @@ pub struct ClaudeAgentOptions {
     pub mcp_servers_delivery: Delivery,
     /// How inline `settings` (a JSON object string, merged with `sandbox`)
     /// reach the CLI; a settings file path always goes on argv.
-    /// `Initialize` needs Claude Code 2.1.327+. See [`Delivery`].
+    /// `Initialize` needs Claude Code 2.1.327+. Defaults to `Argv`, as in TS.
+    /// See [`Delivery`].
     pub settings_delivery: Delivery,
     /// How `plugins` reach the CLI. `Initialize` keeps the command line short
-    /// whatever the plugin count; it needs Claude Code 2.1.261+. See
-    /// [`Delivery`].
+    /// whatever the plugin count; it needs Claude Code 2.1.261+. Defaults to
+    /// `Argv`, as in TS. See [`Delivery`].
     pub plugin_delivery: Delivery,
     /// Title for a new session (initialize `title`); a resumed session keeps
     /// its own.
@@ -178,7 +179,7 @@ pub struct ClaudeAgentOptions {
 /// How an option reaches the CLI: on its command line or in the
 /// `initialize` request over stdin (TS `*Delivery`).
 ///
-/// `Auto` (the default) uses `Initialize` when `claude --version` reports a
+/// `Auto` (the default for `mcp_servers_delivery`) uses `Initialize` when `claude --version` reports a
 /// version that reads the option from initialize, and `Argv` when it is
 /// older, cannot be read, or `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` is set.
 /// An explicit `Initialize` fails before spawn when the CLI is known to be
@@ -261,8 +262,8 @@ impl Default for ClaudeAgentOptions {
             managed_settings: None,
             tool_config: None,
             mcp_servers_delivery: Delivery::Auto,
-            settings_delivery: Delivery::Auto,
-            plugin_delivery: Delivery::Auto,
+            settings_delivery: Delivery::Argv,
+            plugin_delivery: Delivery::Argv,
             title: None,
             plan_mode_instructions: None,
             tool_aliases: HashMap::new(),

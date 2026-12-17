@@ -640,6 +640,14 @@ mod delivery_gate {
             })
     }
 
+    // Settings and plugins default to argv (as in TS); opt them into `Auto`.
+    fn auto_all(script: &std::path::Path) -> ClaudeAgentOptions {
+        options(script)
+            .settings_delivery(Delivery::Auto)
+            .plugin_delivery(Delivery::Auto)
+            .build()
+    }
+
     async fn run(
         options: ClaudeAgentOptions,
         dir: &std::path::Path,
@@ -657,7 +665,7 @@ mod delivery_gate {
     #[tokio::test]
     async fn auto_uses_initialize_on_a_new_enough_cli() {
         let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
-        let (argv, request) = run(options(&script).build(), &dir).await;
+        let (argv, request) = run(auto_all(&script), &dir).await;
         assert!(argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
         assert!(argv.iter().any(|a| a == "--initialize-fields=settings"));
         for gone in [
@@ -690,7 +698,7 @@ mod delivery_gate {
         // 2.1.300: plugins (2.1.261+) go in initialize, MCP servers (2.1.326+)
         // and settings (2.1.327+) stay on argv.
         let (dir, script) = fake_cli_with_version("2.1.300 (Claude Code)");
-        let (argv, request) = run(options(&script).build(), &dir).await;
+        let (argv, request) = run(auto_all(&script), &dir).await;
         assert!(argv.iter().any(|a| a == "--await-initialize"));
         assert!(argv.iter().any(|a| a == "--mcp-config"));
         assert!(argv.iter().any(|a| a == "--settings"));
@@ -702,7 +710,7 @@ mod delivery_gate {
         let _ = std::fs::remove_dir_all(&dir);
 
         let (dir, script) = fake_cli_with_version("unknown");
-        let (argv, request) = run(options(&script).build(), &dir).await;
+        let (argv, request) = run(auto_all(&script), &dir).await;
         assert!(!argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
         assert!(argv.iter().any(|a| a == "--plugin-dir-no-mcp=/plug"));
         assert!(request.get("plugins").is_none());

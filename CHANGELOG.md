@@ -83,7 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SYSTEM_PROMPT_DYNAMIC_BOUNDARY`), which goes in initialize `systemPrompt`
   with no `--system-prompt` flag.
 - `mcp_servers_delivery`, `settings_delivery` and `plugin_delivery`
-  (`Delivery::{Auto, Argv, Initialize}`, DECISIONS Q7). `Auto`, the default,
+  (`Delivery::{Auto, Argv, Initialize}`, DECISIONS Q7, Q13). Defaults follow
+  TS: `Auto` for MCP servers, `Argv` for settings and plugins. `Auto`
   runs `claude --version` before spawn and sends the option in initialize
   (with `--await-initialize`; settings also with
   `--initialize-fields=settings`) when the CLI is new enough: MCP servers

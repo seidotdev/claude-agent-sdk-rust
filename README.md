@@ -271,10 +271,12 @@ MCP servers, inline settings (with `sandbox`) and plugins can reach the CLI on
 its command line or in the `initialize` request over stdin, which keeps
 server `env`/`headers` and settings off the command line, where other users
 of the machine can read them. `mcp_servers_delivery`, `settings_delivery` and
-`plugin_delivery` take a `Delivery`: `Auto` (default) runs `claude --version`
-and uses initialize when the CLI supports it (MCP servers 2.1.326, settings
-2.1.327, plugins 2.1.261), argv otherwise; `Argv` and `Initialize` force a
-mode, and `Initialize` fails before spawn on a CLI known to be too old.
+`plugin_delivery` take a `Delivery`. The defaults follow TS: MCP servers use
+`Auto`, which runs `claude --version` and uses initialize when the CLI
+supports it (2.1.326+) and argv otherwise; settings and plugins default to
+`Argv`. `Auto` gates settings at 2.1.327 and plugins at 2.1.261. `Argv` and
+`Initialize` force a mode, and `Initialize` fails before spawn on a CLI known
+to be too old.
 
 ### Environment
 
