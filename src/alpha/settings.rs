@@ -697,6 +697,7 @@ mod tests {
                 policy: PolicyRoots {
                     managed_dir: dir.join("managed"),
                     plists: Vec::new(),
+                    wsl: None,
                 },
             };
             Self { dir, roots }
@@ -1072,6 +1073,93 @@ mod tests {
         );
     }
 
+    /// A WSL host whose fake `reg.exe` answers with `hklm` / `hkcu`.
+    #[cfg(unix)]
+    fn wsl_fixture(hklm: Option<&str>, hkcu: Option<&str>) -> Fixture {
+        use std::os::unix::fs::PermissionsExt;
+        let mut fx = Fixture::new();
+        let answer = |hive: &str, text: Option<&str>| {
+            match text {
+            Some(text) => format!(
+                "{hive}*) printf '\\r\\n{hive}\\\\SOFTWARE\\\\Policies\\\\ClaudeCode\\r\\n    Settings    REG_SZ    %s\\r\\n' '{text}' ;;\n"
+            ),
+            None => format!("{hive}*) exit 1 ;;\n"),
+        }
+        };
+        let script = format!(
+            "#!/bin/sh\ncase \"$2\" in\n{}{}esac\n",
+            answer("HKLM", hklm),
+            answer("HKCU", hkcu)
+        );
+        let reg_exe = fx.write("windows/reg.exe", &script);
+        std::fs::set_permissions(&reg_exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fx.roots.policy.wsl = Some(super::super::policy::WslRoots {
+            reg_exe,
+            windows_dir: fx.dir.join("windows/ClaudeCode"),
+        });
+        fx
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn wsl_inherits_windows_policy_only_when_an_admin_opts_in() {
+        // Not opted in: HKLM and HKCU are ignored, /etc/claude-code applies.
+        let fx = wsl_fixture(Some(r#"{"model":"hklm"}"#), Some(r#"{"model":"hkcu"}"#));
+        fx.write("managed/managed-settings.json", r#"{"model":"linux"}"#);
+        let ignored = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(ignored.effective["model"], "linux");
+
+        // HKLM opts in: it applies as the registry tier.
+        let fx = wsl_fixture(
+            Some(r#"{"model":"hklm","wslInheritsWindowsSettings":true}"#),
+            None,
+        );
+        fx.write("managed/managed-settings.json", r#"{"model":"linux"}"#);
+        let hklm = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(hklm.effective["model"], "hklm");
+        assert_eq!(
+            hklm.provenance["model"].policy_origin.as_deref(),
+            Some("hklm")
+        );
+
+        // The Windows folder opts in: it replaces /etc/claude-code.
+        let fx = wsl_fixture(None, None);
+        fx.write("managed/managed-settings.json", r#"{"model":"linux"}"#);
+        fx.write(
+            "windows/ClaudeCode/managed-settings.json",
+            r#"{"model":"windows","wslInheritsWindowsSettings":true}"#,
+        );
+        let folder = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(folder.effective["model"], "windows");
+
+        // Opted in with no admin policy: HKCU applies when it opts in too.
+        let fx = wsl_fixture(
+            Some(r#"{"wslInheritsWindowsSettings":true}"#),
+            Some(r#"{"model":"hkcu","wslInheritsWindowsSettings":true}"#),
+        );
+        let user = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(user.effective["model"], "hkcu");
+        assert_eq!(
+            user.provenance["model"].policy_origin.as_deref(),
+            Some("hkcu")
+        );
+
+        // An opt-in that cannot be read reads no managed file (fail closed).
+        let fx = wsl_fixture(Some(r#"{"wslInheritsWindowsSettings":"maybe"}"#), None);
+        fx.write("managed/managed-settings.json", r#"{"model":"linux"}"#);
+        let closed = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert!(!closed.effective.contains_key("model"));
+
+        // A broken HKLM value is reported as the registry.
+        let fx = wsl_fixture(Some("{oops"), None);
+        super::super::policy::expire_mdm_cache(&fx.roots.policy).await;
+        let broken = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(
+            broken.machine_policy.did_not_load,
+            [MachinePolicySource::Registry]
+        );
+    }
+
     #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn a_managed_profile_is_read_with_plutil() {
@@ -1091,12 +1179,47 @@ mod tests {
             Some("plist")
         );
 
+        // TS keeps a reading for 30 minutes, and a later read that fails
+        // leaves an answered one as it was.
         std::fs::write(&plist, "not a plist").unwrap();
-        let broken = fx.resolve(ResolveSettingsOptions::default()).await;
+        let cached = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(cached.effective["model"], "mdm");
+        super::super::policy::expire_mdm_cache(&fx.roots.policy).await;
+        let kept = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(kept.effective["model"], "mdm");
+        assert_eq!(kept.machine_policy.did_not_load, []);
+
+        // A profile that never loaded is named.
+        let mut fresh = Fixture::new();
+        let broken = fresh.write("prefs/com.anthropic.claudecode.plist", "not a plist");
+        fresh.write("managed/managed-settings.json", r#"{"model":"file"}"#);
+        fresh.roots.policy.plists = vec![broken];
+        let broken = fresh.resolve(ResolveSettingsOptions::default()).await;
         assert_eq!(broken.effective["model"], "file");
         assert_eq!(
             broken.machine_policy.did_not_load,
             [MachinePolicySource::Profile]
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_profile_found_gone_is_dropped_once_a_second_read_agrees() {
+        let mut fx = Fixture::new();
+        let plist = fx.write(
+            "prefs/com.anthropic.claudecode.plist",
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>model</key><string>mdm</string></dict></plist>"#,
+        );
+        fx.roots.policy.plists = vec![plist.clone()];
+        let first = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(first.effective["model"], "mdm");
+        std::fs::remove_file(&plist).unwrap();
+        super::super::policy::expire_mdm_cache(&fx.roots.policy).await;
+        let once = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(once.effective["model"], "mdm");
+        super::super::policy::expire_mdm_cache(&fx.roots.policy).await;
+        let twice = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert!(!twice.effective.contains_key("model"));
     }
 }

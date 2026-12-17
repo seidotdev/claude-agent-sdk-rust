@@ -27,7 +27,6 @@ const OFF_WHEN_TRUE: [&str; 4] = [
 const OFF_WHEN_FALSE: [&str; 2] = ["enableWorkflows", "enableArtifact"];
 /// Keys only an administrator may set (TS `xl`), dropped from a document
 /// the user account can write.
-#[cfg_attr(not(windows), allow(dead_code))]
 const ADMIN_ONLY: [&str; 4] = [
     "managedMcpServers",
     "isolation",
@@ -89,6 +88,15 @@ pub(crate) struct PolicyRoots {
     pub managed_dir: PathBuf,
     /// macOS managed preference plists, highest first.
     pub plists: Vec<PathBuf>,
+    /// Under WSL: where the Windows policy is read.
+    pub wsl: Option<WslRoots>,
+}
+
+/// TS `Fr` and `co`: Windows' `reg.exe` and managed folder, seen from WSL.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WslRoots {
+    pub reg_exe: PathBuf,
+    pub windows_dir: PathBuf,
 }
 
 impl PolicyRoots {
@@ -115,16 +123,41 @@ impl PolicyRoots {
                 "/Library/Managed Preferences/com.anthropic.claudecode.plist",
             ));
         }
+        let wsl = reads_windows_policy().then(|| WslRoots {
+            reg_exe: PathBuf::from("/mnt/c/Windows/System32/reg.exe"),
+            windows_dir: PathBuf::from("/mnt/c/Program Files/ClaudeCode"),
+        });
         Self {
             managed_dir,
             plists,
+            wsl,
         }
     }
 }
 
+/// TS `zr`: Linux under WSL, where the Windows policy chain is read. A
+/// cloud cowork session (TS `Ou`) does not trust `WSL_DISTRO_NAME`.
+fn reads_windows_policy() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let cowork = std::env::var("CLAUDE_CODE_ENTRYPOINT")
+        .is_ok_and(|entry| COWORK_ENTRYPOINTS.contains(&entry.as_str()));
+    if std::env::var_os("WSL_DISTRO_NAME").is_some_and(|v| !v.is_empty()) && !cowork {
+        return true;
+    }
+    std::fs::read_to_string("/proc/version").is_ok_and(|text| {
+        let text = text.to_lowercase();
+        text.contains("microsoft") || text.contains("wsl")
+    })
+}
+
+/// TS `ai`: entry points of a cloud cowork session.
+pub(crate) const COWORK_ENTRYPOINTS: [&str; 2] = ["remote_cowork", "remote_cowork_trigger"];
+
 /// One policy document as read: `settings` is `None` when absent or not
 /// loaded; `failed` marks a document that is there but did not load.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct PolicyDoc {
     pub settings: Option<JsonMap>,
     pub failed: bool,
@@ -180,27 +213,37 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
             .server_managed_settings
             .filter(|settings| !settings.is_empty())
             .cloned();
-        let registry = read_registry(inputs.read_registry_policy).await;
-        let mdm = if registry.machine.is_some() || registry.machine_failed {
-            PolicyDoc {
-                settings: registry.machine.clone(),
-                failed: registry.machine_failed,
-            }
-        } else {
-            read_plists(&roots.plists).await
-        };
+        let reading = cached_mdm(inputs.read_registry_policy, roots).await;
+        let mdm = reading.mdm;
         if mdm.failed {
-            result.did_not_load.push(if cfg!(windows) {
+            result.did_not_load.push(if mdm_origin(roots) == "hklm" {
                 MachinePolicySource::Registry
             } else {
                 MachinePolicySource::Profile
             });
         }
-        let file = read_managed_files(&roots.managed_dir);
+        let file = match &roots.wsl {
+            // TS `hO`: inheriting WSL reads the Windows folder when it or
+            // HKLM holds policy, else `/etc/claude-code`; an unreadable
+            // opt-in reads neither.
+            Some(wsl) if reading.wsl_inherits => {
+                let windows = read_managed_files(&wsl.windows_dir);
+                if reading.fail_closed {
+                    PolicyDoc::default()
+                } else if windows.settings.is_some() || windows.failed || mdm.settings.is_some() {
+                    windows
+                } else {
+                    let mut linux = read_managed_files(&roots.managed_dir);
+                    linux.failed |= windows.failed;
+                    linux
+                }
+            }
+            _ => read_managed_files(&roots.managed_dir),
+        };
         if file.failed {
             result.did_not_load.push(MachinePolicySource::File);
         }
-        (remote, mdm, file, registry.user)
+        (remote, mdm, file, reading.hkcu)
     };
 
     // First-wins (TS `zo` / `Hi`): server-managed, then MDM, then the file.
@@ -250,7 +293,7 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         tiers.push(("remote", settings));
     }
     if let Some(settings) = mdm_tier {
-        tiers.push((mdm_origin(), settings));
+        tiers.push((mdm_origin(roots), settings));
     }
     if let Some(settings) = file.settings.clone() {
         tiers.push(("file", settings));
@@ -259,7 +302,7 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         losing.push(("remote", settings));
     }
     if let Some(settings) = mdm.settings.clone().filter(|_| mdm_lost) {
-        losing.push((mdm_origin(), settings));
+        losing.push((mdm_origin(roots), settings));
     }
     let losing_docs: Vec<JsonMap> = losing.iter().map(|(_, doc)| doc.clone()).collect();
     tiers.extend(losing);
@@ -400,8 +443,9 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
     result
 }
 
-fn mdm_origin() -> &'static str {
-    if cfg!(target_os = "macos") {
+/// TS `us`: `plist` on macOS, else `hklm` (Windows, and WSL's view of it).
+fn mdm_origin(roots: &PolicyRoots) -> &'static str {
+    if cfg!(target_os = "macos") && roots.wsl.is_none() {
         "plist"
     } else {
         "hklm"
@@ -1450,6 +1494,312 @@ struct RegistryRead {
     machine: Option<JsonMap>,
     machine_failed: bool,
     user: Option<JsonMap>,
+    /// A `reg.exe` query got no answer (TS: not `answered`).
+    unanswered: bool,
+    /// Both `reg.exe` queries exited with code 1 (TS `PR`).
+    both_absent: bool,
+}
+
+/// One MDM read (TS `sd`'s `mdm` and `hkcu`, with the read outcomes).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct MdmReading {
+    pub mdm: PolicyDoc,
+    pub hkcu: Option<JsonMap>,
+    pub unanswered: bool,
+    pub both_absent: bool,
+    /// WSL inherits the Windows policy (TS `wslInherits`).
+    pub wsl_inherits: bool,
+    /// WSL's opt-in could not be read: no managed file applies.
+    pub fail_closed: bool,
+}
+
+async fn read_mdm(read: Option<&ReadRegistryPolicy>, roots: &PolicyRoots) -> MdmReading {
+    if let Some(wsl) = &roots.wsl {
+        return read_wsl(wsl, &roots.managed_dir).await;
+    }
+    let plists = &roots.plists;
+    let registry = read_registry(read).await;
+    let mdm = if registry.machine.is_some() || registry.machine_failed {
+        PolicyDoc {
+            settings: registry.machine.clone(),
+            failed: registry.machine_failed,
+        }
+    } else {
+        let doc = read_plists(plists).await;
+        // shortcut: a plist that `plutil` rejects counts as unanswered (TS
+        // tells a parse failure from no answer); upgrade if the retry
+        // timing of a broken profile matters.
+        return MdmReading {
+            unanswered: doc.failed,
+            mdm: doc,
+            hkcu: registry.user,
+            ..Default::default()
+        };
+    };
+    MdmReading {
+        mdm,
+        hkcu: registry.user,
+        unanswered: registry.unanswered,
+        both_absent: registry.both_absent,
+        ..Default::default()
+    }
+}
+
+/// TS `ou`: a document's `wslInheritsWindowsSettings` opt-in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum WslFlag {
+    Armed,
+    Disarmed,
+    Unreadable,
+}
+
+fn wsl_flag(settings: &JsonMap) -> WslFlag {
+    match settings.get("wslInheritsWindowsSettings") {
+        None | Some(Value::Null) => WslFlag::Disarmed,
+        Some(Value::Bool(true)) => WslFlag::Armed,
+        Some(Value::Bool(false)) => WslFlag::Disarmed,
+        // TS `Mr`: a boolean written as a string reads as one.
+        Some(Value::String(text)) => match text.trim().to_lowercase().as_str() {
+            "true" => WslFlag::Armed,
+            "false" => WslFlag::Disarmed,
+            _ => WslFlag::Unreadable,
+        },
+        Some(_) => WslFlag::Unreadable,
+    }
+}
+
+/// TS `gM`: the opt-in of the Windows folder's managed files, the first
+/// armed one winning; `failed` when one is there but did not load.
+fn windows_folder_flag(dir: &Path) -> (WslFlag, bool) {
+    let mut flag = WslFlag::Disarmed;
+    let mut failed = false;
+    let mut files = vec![dir.join("managed-settings.json")];
+    let drop_ins = dir.join("managed-settings.d");
+    match std::fs::read_dir(&drop_ins) {
+        Ok(entries) => {
+            let mut names: Vec<String> = entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|k| k.is_file() || k.is_symlink()))
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|name| name.ends_with(".json") && !name.starts_with('.'))
+                .collect();
+            names.sort();
+            files.extend(names.into_iter().map(|name| drop_ins.join(name)));
+        }
+        Err(err) if is_missing(&err) => {}
+        Err(_) => failed = true,
+    }
+    for (index, file) in files.iter().enumerate() {
+        match read_settings_file(file) {
+            FileRead::Absent => {}
+            FileRead::Failed => failed = true,
+            FileRead::Loaded(settings) => match wsl_flag(&settings) {
+                WslFlag::Armed => return (WslFlag::Armed, failed),
+                WslFlag::Unreadable if index == 0 || flag == WslFlag::Disarmed => {
+                    flag = WslFlag::Unreadable;
+                }
+                _ => {}
+            },
+        }
+    }
+    (flag, failed)
+}
+
+/// TS `sd` under WSL: the Windows HKLM policy applies only while an
+/// administrator source (HKLM or the Windows folder's managed files) opts
+/// in with `wslInheritsWindowsSettings`; HKCU then applies only when it
+/// opts in too and no managed file holds policy.
+async fn read_wsl(wsl: &WslRoots, linux_dir: &Path) -> MdmReading {
+    let reg = wsl.reg_exe.to_string_lossy().into_owned();
+    let (hklm, hkcu) = tokio::join!(reg_query(&reg, "HKLM"), reg_query(&reg, "HKCU"));
+    let mut reading = MdmReading {
+        unanswered: hklm.is_err() || hkcu.is_err(),
+        ..Default::default()
+    };
+    let text = |answer: &Result<Option<String>, ()>| {
+        answer
+            .as_ref()
+            .ok()
+            .and_then(|stdout| stdout.as_deref())
+            .and_then(reg_query_value)
+    };
+    let mut machine = None;
+    let mut flag = WslFlag::Disarmed;
+    if hklm.is_err() {
+        reading.mdm.failed = true;
+    } else if let Some(text) = text(&hklm) {
+        match parse_policy_document(&text, false) {
+            Some(settings) => {
+                flag = wsl_flag(&settings);
+                machine = Some(settings).filter(has_any_key);
+            }
+            None => reading.mdm.failed = true,
+        }
+    }
+    if flag != WslFlag::Armed {
+        let (folder, folder_failed) = windows_folder_flag(&wsl.windows_dir);
+        if folder == WslFlag::Armed || flag == WslFlag::Disarmed {
+            flag = folder;
+        }
+        if flag == WslFlag::Disarmed {
+            reading.mdm.failed |= folder_failed;
+        }
+    }
+    reading.wsl_inherits = flag != WslFlag::Disarmed;
+    if !reading.wsl_inherits {
+        return reading;
+    }
+    if machine.is_some() {
+        reading.mdm.settings = machine;
+        return reading;
+    }
+    if flag == WslFlag::Unreadable {
+        reading.fail_closed = true;
+        return reading;
+    }
+    // TS `fM`: a managed file with policy (or that fails) shuts HKCU out.
+    let holds = |dir: &Path| {
+        let doc = read_managed_files(dir);
+        doc.settings.is_some() || doc.failed
+    };
+    if holds(&wsl.windows_dir) || holds(linux_dir) {
+        return reading;
+    }
+    if let Some(mut settings) = text(&hkcu).and_then(|text| parse_policy_document(&text, false)) {
+        if settings.get("wslInheritsWindowsSettings") == Some(&Value::Bool(true)) {
+            strip_user_registry_document(&mut settings);
+            reading.hkcu = Some(settings);
+        }
+    }
+    reading
+}
+
+/// `reg query <hive>\SOFTWARE\Policies\ClaudeCode /v Settings`: the output,
+/// `None` when the value is absent (exit code 1), `Err` with no answer.
+async fn reg_query(reg: &str, hive: &str) -> Result<Option<String>, ()> {
+    let output = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::process::Command::new(reg)
+            .args([
+                "query",
+                &format!("{hive}\\SOFTWARE\\Policies\\ClaudeCode"),
+                "/v",
+                "Settings",
+            ])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await;
+    match output {
+        Ok(Ok(out)) if out.status.success() => {
+            Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
+        }
+        // Exit code 1: no such key or value.
+        Ok(Ok(out)) if out.status.code() == Some(1) => Ok(None),
+        _ => Err(()),
+    }
+}
+
+/// The process-wide MDM reading (TS `wR` / `LR`), per set of plist paths.
+struct MdmCache {
+    plists: Vec<PathBuf>,
+    reading: MdmReading,
+    /// `None` makes the next call re-read (a test seam).
+    read_at: Option<std::time::Instant>,
+    unanswered_in_a_row: u32,
+    last_both_absent: bool,
+    loss_seen: bool,
+}
+
+static MDM_CACHE: tokio::sync::Mutex<Vec<MdmCache>> = tokio::sync::Mutex::const_new(Vec::new());
+
+/// TS `LR`: the first call reads; later calls re-read once the last read
+/// is 30 minutes old (6 hours on native Windows while `reg.exe` found
+/// neither value twice running), at once after one unanswered read and
+/// every minute after up to four, and 30 seconds after a re-read that found
+/// all policy gone, which is taken only once a second read agrees. A
+/// re-read that fails while a reading is held leaves it as it was. From the
+/// second unanswered read in a row on, the call keeps the reading in force
+/// (TS re-reads in the background).
+pub(crate) async fn cached_mdm(
+    read: Option<&ReadRegistryPolicy>,
+    roots: &PolicyRoots,
+) -> MdmReading {
+    use std::time::Duration;
+    let plists = cache_key(roots);
+    let mut cache = MDM_CACHE.lock().await;
+    let Some(entry) = cache.iter_mut().find(|entry| entry.plists == plists) else {
+        let reading = read_mdm(read, roots).await;
+        cache.push(MdmCache {
+            plists,
+            unanswered_in_a_row: u32::from(reading.unanswered),
+            last_both_absent: reading.both_absent,
+            reading: reading.clone(),
+            read_at: Some(std::time::Instant::now()),
+            loss_seen: false,
+        });
+        return reading;
+    };
+    let in_a_row = entry.unanswered_in_a_row;
+    let retrying = (1..=4).contains(&in_a_row);
+    let due = if entry.loss_seen {
+        Duration::from_secs(30)
+    } else if !retrying {
+        let quiet = entry.last_both_absent && entry.reading.both_absent;
+        Duration::from_secs(if quiet { 6 * 3600 } else { 1800 })
+    } else if in_a_row == 1 {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(60)
+    };
+    if entry.read_at.is_some_and(|at| at.elapsed() < due) {
+        return entry.reading.clone();
+    }
+    let before = entry.reading.clone();
+    let fresh = read_mdm(read, roots).await;
+    entry.last_both_absent = fresh.both_absent;
+    let held = |r: &MdmReading| r.mdm.settings.is_some() || r.hkcu.is_some();
+    // TS `eM`: take a read that answered and loaded, or any read while
+    // nothing is held.
+    let takeable =
+        (!fresh.unanswered && !fresh.mdm.failed) || (!held(&before) && !before.mdm.failed);
+    // TS `nM`: all policy gone.
+    let loss = held(&before) && !held(&fresh) && !fresh.mdm.failed;
+    let loss_seen = std::mem::take(&mut entry.loss_seen);
+    entry.read_at = Some(std::time::Instant::now());
+    if takeable && (!loss || loss_seen) {
+        entry.unanswered_in_a_row = if fresh.unanswered { in_a_row + 1 } else { 0 };
+        entry.reading = fresh;
+    } else if takeable && !retrying {
+        entry.loss_seen = true;
+    } else {
+        entry.unanswered_in_a_row += 1;
+    }
+    if in_a_row <= 1 {
+        entry.reading.clone()
+    } else {
+        before
+    }
+}
+
+/// The cache key: every place the MDM reading comes from.
+fn cache_key(roots: &PolicyRoots) -> Vec<PathBuf> {
+    let mut key = roots.plists.clone();
+    if let Some(wsl) = &roots.wsl {
+        key.extend([wsl.reg_exe.clone(), wsl.windows_dir.clone()]);
+    }
+    key
+}
+
+/// Test seam: make the next call re-read the MDM for `roots`.
+#[cfg(test)]
+pub(crate) async fn expire_mdm_cache(roots: &PolicyRoots) {
+    let key = cache_key(roots);
+    for entry in MDM_CACHE.lock().await.iter_mut() {
+        if entry.plists == key {
+            entry.read_at = None;
+        }
+    }
 }
 
 #[allow(unused_variables)]
@@ -1477,30 +1827,33 @@ fn registry_documents(hklm: Option<&str>, hkcu: Option<&str>) -> RegistryRead {
     }
     if read.machine.is_none() {
         if let Some(mut settings) = hkcu.and_then(|text| parse_policy_document(text, false)) {
-            for key in ADMIN_ONLY
-                .iter()
-                .chain(["prependPlugins", "appendPlugins"].iter())
-            {
-                settings.remove(*key);
-            }
-            if let Some(Value::Object(plugins)) = settings.get_mut("enabledPlugins") {
-                plugins.retain(|name, enabled| {
-                    !name.ends_with("@builtin") && *enabled == Value::Bool(false)
-                });
-                if plugins.is_empty() {
-                    settings.remove("enabledPlugins");
-                }
-            }
-            settings.remove("wslInheritsWindowsSettings");
-            settings.remove("managedSourcesBehavior");
+            strip_user_registry_document(&mut settings);
             read.user = Some(settings);
         }
     }
     read
 }
 
+/// The per-user (HKCU) document loses the keys only an admin may set.
+fn strip_user_registry_document(settings: &mut JsonMap) {
+    for key in ADMIN_ONLY
+        .iter()
+        .chain(["prependPlugins", "appendPlugins"].iter())
+    {
+        settings.remove(*key);
+    }
+    if let Some(Value::Object(plugins)) = settings.get_mut("enabledPlugins") {
+        plugins
+            .retain(|name, enabled| !name.ends_with("@builtin") && *enabled == Value::Bool(false));
+        if plugins.is_empty() {
+            settings.remove("enabledPlugins");
+        }
+    }
+    settings.remove("wslInheritsWindowsSettings");
+    settings.remove("managedSourcesBehavior");
+}
+
 /// TS `$l`: the `Settings` value's text in `reg query` output.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn reg_query_value(stdout: &str) -> Option<String> {
     let re = regex::Regex::new(r"(?im)^[ \t]+Settings[ \t]+REG_(?:EXPAND_)?SZ[ \t]+([\s\S]*)")
         .expect("regex");
@@ -1520,33 +1873,7 @@ async fn windows_registry(read: Option<&ReadRegistryPolicy>) -> RegistryRead {
     }
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     let reg = format!("{root}\\System32\\reg.exe");
-    let query = |hive: &'static str| {
-        let reg = reg.clone();
-        async move {
-            let output = tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                tokio::process::Command::new(reg)
-                    .args([
-                        "query",
-                        &format!("{hive}\\SOFTWARE\\Policies\\ClaudeCode"),
-                        "/v",
-                        "Settings",
-                    ])
-                    .kill_on_drop(true)
-                    .output(),
-            )
-            .await;
-            match output {
-                Ok(Ok(out)) if out.status.success() => {
-                    Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
-                }
-                // Exit code 1: no such key or value.
-                Ok(Ok(out)) if out.status.code() == Some(1) => Ok(None),
-                _ => Err(()),
-            }
-        }
-    };
-    let (hklm, hkcu) = tokio::join!(query("HKLM"), query("HKCU"));
+    let (hklm, hkcu) = tokio::join!(reg_query(&reg, "HKLM"), reg_query(&reg, "HKCU"));
     let text = |answer: &Result<Option<String>, ()>| {
         answer
             .as_ref()
@@ -1558,6 +1885,8 @@ async fn windows_registry(read: Option<&ReadRegistryPolicy>) -> RegistryRead {
     if hklm.is_err() {
         read.machine_failed = true;
     }
+    read.unanswered = hklm.is_err() || hkcu.is_err();
+    read.both_absent = matches!((&hklm, &hkcu), (Ok(None), Ok(None)));
     read
 }
 
