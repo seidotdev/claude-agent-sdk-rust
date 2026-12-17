@@ -3,6 +3,9 @@
 
 mod models;
 mod policy;
+// Until resolve_settings (settings.rs) calls parse_settings_document.
+#[allow(dead_code)]
+mod schema;
 mod settings;
 mod warm;
 
