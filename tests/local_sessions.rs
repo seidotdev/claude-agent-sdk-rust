@@ -496,6 +496,7 @@ async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("Invalid session_id: bad"));
+    assert_eq!(err.error_code(), None);
 
     let missing = new_id();
     let err = rename_session(&missing, "x", &mutation_opts(&missing))
@@ -504,6 +505,7 @@ async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
     assert!(err.to_string().contains(&format!(
         "Session {missing} not found in any project directory"
     )));
+    assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
     let project = root.join("p");
     std::fs::create_dir_all(&project).unwrap();
     let err = rename_session(
@@ -520,6 +522,7 @@ async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
         "Session {missing} not found in project directory for {}",
         project.display()
     )));
+    assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
 }
 
 #[tokio::test]
@@ -609,6 +612,7 @@ async fn delete_removes_transcript_and_errors_when_missing() {
     assert!(err
         .to_string()
         .contains(&format!("Session {session_id} not found")));
+    assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
 
     // A 0-byte stub is not a session.
     std::fs::write(&transcript, "").unwrap();
@@ -1071,9 +1075,10 @@ async fn archive_programmatic_filter_and_system_messages() {
         before,
         "transcript untouched"
     );
-    assert!(archive_session(&new_id(), &mutation_opts(&human))
+    let err = archive_session(&new_id(), &mutation_opts(&human))
         .await
-        .is_err());
+        .unwrap_err();
+    assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
 
     let types = |include_system_messages| {
         let human = human.clone();

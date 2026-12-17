@@ -335,6 +335,7 @@ export declare type CanUseTool = (toolName: string, input: Record<string, unknow
 
 
 
+
     /**
      * Unique identifier for this specific tool call within the assistant message.
      * Multiple tool calls in the same assistant message will have different toolUseIDs.
@@ -460,6 +461,7 @@ declare type ControlErrorResponse = {
      * Human-readable failure description.
      */
     error: string;
+
 
 
 
@@ -1540,6 +1542,7 @@ export declare type McpStdioServerConfig = {
      */
     alwaysLoad?: boolean;
 
+
 };
 
 /**
@@ -2090,8 +2093,11 @@ export declare type Options = {
     /**
      * Send every user message with `client_composed: true`, so the CLI delivers
      * the prompt text as written: no `@path` file-mention expansion and no
-     * slash-command dispatch. Use when prompt text is assembled from content
-     * the end user did not type. Covers string prompts, streamed messages and
+     * slash-command dispatch. A `/name` in the text does not count as the user
+     * typing it, so Claude cannot run a skill set to `disable-model-invocation`
+     * or `user-invocable-only` on the strength of it, except under
+     * `claude -p --cloud`, which drops the field. Use when prompt text is
+     * assembled from content the end user did not type. Covers string prompts, streamed messages and
      * `Query.streamInput()`. While the option is on there is no per-message
      * opt-out; for per-turn control, leave it off and set `client_composed: true`
      * on individual streamed messages instead.
@@ -2445,9 +2451,10 @@ export declare type Options = {
      * `filesystem.allowRead` entry is dropped when it is at or inside a path in this
      * option's `filesystem.denyRead`, unless this option sets `allowRead`; and a
      * `network.httpProxyPort` or `network.socksProxyPort` is dropped when this
-     * option sets `network.allowedDomains`, a `network.deniedDomains` entry or
-     * `network.strictAllowlist: true` and does not set that port itself, since
-     * traffic through your own proxy is not checked against those lists. To keep a
+     * option sets `network.allowedDomains`, a `network.deniedDomains` entry, a
+     * request rule or `network.strictAllowlist: true` and does not set that port itself, since
+     * traffic through your own proxy is not checked against those lists
+     * (`network.trustGitOverSsh` is dropped in the same way). To keep a
      * dropped `allowRead` path readable, list it in this option's `allowRead`. A
      * wildcard entry is judged by the folder before the wildcard, and is also
      * dropped when that folder contains a denied path, even one the wildcard cannot
@@ -2455,7 +2462,7 @@ export declare type Options = {
      * wildcards in `denyRead` are not expanded. Nested objects merge key by key, except `ripgrep` and
      * `network.tlsTerminate`, which this option replaces whole; and the restriction
      * lists (`filesystem.denyRead`, `filesystem.denyWrite`, `network.deniedDomains`,
-     * `credentials.files`, `credentials.envVars`) from both are combined instead, a
+     * the network's `ask` and `deny` lists, `credentials.files`, `credentials.envVars`) from both are combined instead, a
      * `deny` from either side winning over a `mask` for the same credential path or
      * variable. A `settings` file path cannot be combined with this option.
      *
@@ -3245,19 +3252,129 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
     autoAllowBashIfSandboxed: z.ZodOptional<z.ZodBoolean>;
     allowUnsandboxedCommands: z.ZodOptional<z.ZodBoolean>;
     network: z.ZodOptional<z.ZodObject<{
+        default: z.ZodCatch<z.ZodOptional<z.ZodLiteral<"deny">>>;
+        appliesTo: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            commands: "commands";
+            everything: "everything";
+        }>>>;
         allowedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
         deniedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        allowRead: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            when: z.ZodOptional<z.ZodString>;
+            platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                linux: "linux";
+                macos: "macos";
+                windows: "windows";
+                wsl: "wsl";
+            }>>>;
+        }, z.core.$strict>]>, unknown>>>;
+        allowWrite: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            when: z.ZodOptional<z.ZodString>;
+            platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                linux: "linux";
+                macos: "macos";
+                windows: "windows";
+                wsl: "wsl";
+            }>>>;
+        }, z.core.$strict>]>, unknown>>>;
+        askRead: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            when: z.ZodOptional<z.ZodString>;
+            platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                linux: "linux";
+                macos: "macos";
+                windows: "windows";
+                wsl: "wsl";
+            }>>>;
+            unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+                when: z.ZodOptional<z.ZodString>;
+                path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+                mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>]>>>;
+            reason: z.ZodOptional<z.ZodString>;
+            yesLasts: z.ZodOptional<z.ZodEnum<{
+                request: "request";
+                session: "session";
+            }>>;
+        }, z.core.$strict>]>, unknown>>>;
+        askWrite: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            when: z.ZodOptional<z.ZodString>;
+            platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                linux: "linux";
+                macos: "macos";
+                windows: "windows";
+                wsl: "wsl";
+            }>>>;
+            unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+                when: z.ZodOptional<z.ZodString>;
+                path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+                mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>]>>>;
+            reason: z.ZodOptional<z.ZodString>;
+            yesLasts: z.ZodOptional<z.ZodEnum<{
+                request: "request";
+                session: "session";
+            }>>;
+        }, z.core.$strict>]>, unknown>>>;
+        denyRead: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            when: z.ZodOptional<z.ZodString>;
+            platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                linux: "linux";
+                macos: "macos";
+                windows: "windows";
+                wsl: "wsl";
+            }>>>;
+            unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+                when: z.ZodOptional<z.ZodString>;
+                path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+                mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>]>>>;
+            reason: z.ZodOptional<z.ZodString>;
+            yesLasts: z.ZodOptional<z.ZodEnum<{
+                request: "request";
+                session: "session";
+            }>>;
+        }, z.core.$strict>]>, unknown>>>;
+        denyWrite: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            when: z.ZodOptional<z.ZodString>;
+            platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+                linux: "linux";
+                macos: "macos";
+                windows: "windows";
+                wsl: "wsl";
+            }>>>;
+            unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+                when: z.ZodOptional<z.ZodString>;
+                path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+                mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>]>>>;
+            reason: z.ZodOptional<z.ZodString>;
+            yesLasts: z.ZodOptional<z.ZodEnum<{
+                request: "request";
+                session: "session";
+            }>>;
+        }, z.core.$strict>]>, unknown>>>;
+        trustGitOverSsh: z.ZodOptional<z.ZodArray<z.ZodString>>;
         strictAllowlist: z.ZodOptional<z.ZodBoolean>;
         allowManagedDomainsOnly: z.ZodOptional<z.ZodBoolean>;
         allowUnixSockets: z.ZodOptional<z.ZodArray<z.ZodString>>;
         allowAllUnixSockets: z.ZodOptional<z.ZodBoolean>;
         allowLocalBinding: z.ZodOptional<z.ZodBoolean>;
+        allowLocalPorts: z.ZodOptional<z.ZodArray<z.ZodNumber>>;
         allowMachLookup: z.ZodOptional<z.ZodArray<z.ZodString>>;
         httpProxyPort: z.ZodOptional<z.ZodNumber>;
         socksProxyPort: z.ZodOptional<z.ZodNumber>;
         tlsTerminate: z.ZodOptional<z.ZodObject<{
             caCertPath: z.ZodOptional<z.ZodString>;
             caKeyPath: z.ZodOptional<z.ZodString>;
+            excludeDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            onlyWhereNeeded: z.ZodOptional<z.ZodBoolean>;
+            extraCaCertPaths: z.ZodOptional<z.ZodArray<z.ZodString>>;
         }, z.core.$strip>>;
     }, z.core.$strip>>;
     filesystem: z.ZodOptional<z.ZodObject<{
@@ -3266,6 +3383,10 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
         denyRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
         allowRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
         allowManagedReadPathsOnly: z.ZodOptional<z.ZodBoolean>;
+        default: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            allow: "allow";
+            deny: "deny";
+        }>>>;
         disabled: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strip>>;
     credentials: z.ZodOptional<z.ZodObject<{
@@ -3337,6 +3458,10 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
     allowNewRepositories: z.ZodOptional<z.ZodBoolean>;
     enableWeakerNetworkIsolation: z.ZodOptional<z.ZodBoolean>;
     allowAppleEvents: z.ZodOptional<z.ZodBoolean>;
+    default: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+        allow: "allow";
+        deny: "deny";
+    }>>>;
     excludedCommands: z.ZodOptional<z.ZodArray<z.ZodString>>;
     allowManagedExcludedCommandsOnly: z.ZodOptional<z.ZodBoolean>;
     ripgrep: z.ZodOptional<z.ZodObject<{
@@ -3977,6 +4102,7 @@ export declare type ResolveSettingsOptions = {
      * @alpha
      */
     managedSettingsOverride?: Record<string, unknown>;
+
 };
 
 /**
@@ -4075,6 +4201,10 @@ declare const SandboxFilesystemConfigSchema: () => z.ZodOptional<z.ZodObject<{
     denyRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
     allowRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
     allowManagedReadPathsOnly: z.ZodOptional<z.ZodBoolean>;
+    default: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+        allow: "allow";
+        deny: "deny";
+    }>>>;
     disabled: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>>;
 
@@ -4086,19 +4216,129 @@ export declare type SandboxNetworkConfig = NonNullable<z.infer<ReturnType<typeof
  * Network configuration schema for sandbox.
  */
 declare const SandboxNetworkConfigSchema: () => z.ZodOptional<z.ZodObject<{
+    default: z.ZodCatch<z.ZodOptional<z.ZodLiteral<"deny">>>;
+    appliesTo: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+        commands: "commands";
+        everything: "everything";
+    }>>>;
     allowedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
     deniedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    allowRead: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        when: z.ZodOptional<z.ZodString>;
+        platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+            linux: "linux";
+            macos: "macos";
+            windows: "windows";
+            wsl: "wsl";
+        }>>>;
+    }, z.core.$strict>]>, unknown>>>;
+    allowWrite: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        when: z.ZodOptional<z.ZodString>;
+        platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+            linux: "linux";
+            macos: "macos";
+            windows: "windows";
+            wsl: "wsl";
+        }>>>;
+    }, z.core.$strict>]>, unknown>>>;
+    askRead: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        when: z.ZodOptional<z.ZodString>;
+        platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+            linux: "linux";
+            macos: "macos";
+            windows: "windows";
+            wsl: "wsl";
+        }>>>;
+        unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            when: z.ZodOptional<z.ZodString>;
+            path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+            mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        }, z.core.$strict>]>>>;
+        reason: z.ZodOptional<z.ZodString>;
+        yesLasts: z.ZodOptional<z.ZodEnum<{
+            request: "request";
+            session: "session";
+        }>>;
+    }, z.core.$strict>]>, unknown>>>;
+    askWrite: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        when: z.ZodOptional<z.ZodString>;
+        platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+            linux: "linux";
+            macos: "macos";
+            windows: "windows";
+            wsl: "wsl";
+        }>>>;
+        unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            when: z.ZodOptional<z.ZodString>;
+            path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+            mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        }, z.core.$strict>]>>>;
+        reason: z.ZodOptional<z.ZodString>;
+        yesLasts: z.ZodOptional<z.ZodEnum<{
+            request: "request";
+            session: "session";
+        }>>;
+    }, z.core.$strict>]>, unknown>>>;
+    denyRead: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        when: z.ZodOptional<z.ZodString>;
+        platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+            linux: "linux";
+            macos: "macos";
+            windows: "windows";
+            wsl: "wsl";
+        }>>>;
+        unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            when: z.ZodOptional<z.ZodString>;
+            path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+            mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        }, z.core.$strict>]>>>;
+        reason: z.ZodOptional<z.ZodString>;
+        yesLasts: z.ZodOptional<z.ZodEnum<{
+            request: "request";
+            session: "session";
+        }>>;
+    }, z.core.$strict>]>, unknown>>>;
+    denyWrite: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        when: z.ZodOptional<z.ZodString>;
+        platforms: z.ZodOptional<z.ZodArray<z.ZodEnum<{
+            linux: "linux";
+            macos: "macos";
+            windows: "windows";
+            wsl: "wsl";
+        }>>>;
+        unless: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            when: z.ZodOptional<z.ZodString>;
+            path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
+            mutations: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        }, z.core.$strict>]>>>;
+        reason: z.ZodOptional<z.ZodString>;
+        yesLasts: z.ZodOptional<z.ZodEnum<{
+            request: "request";
+            session: "session";
+        }>>;
+    }, z.core.$strict>]>, unknown>>>;
+    trustGitOverSsh: z.ZodOptional<z.ZodArray<z.ZodString>>;
     strictAllowlist: z.ZodOptional<z.ZodBoolean>;
     allowManagedDomainsOnly: z.ZodOptional<z.ZodBoolean>;
     allowUnixSockets: z.ZodOptional<z.ZodArray<z.ZodString>>;
     allowAllUnixSockets: z.ZodOptional<z.ZodBoolean>;
     allowLocalBinding: z.ZodOptional<z.ZodBoolean>;
+    allowLocalPorts: z.ZodOptional<z.ZodArray<z.ZodNumber>>;
     allowMachLookup: z.ZodOptional<z.ZodArray<z.ZodString>>;
     httpProxyPort: z.ZodOptional<z.ZodNumber>;
     socksProxyPort: z.ZodOptional<z.ZodNumber>;
     tlsTerminate: z.ZodOptional<z.ZodObject<{
         caCertPath: z.ZodOptional<z.ZodString>;
         caKeyPath: z.ZodOptional<z.ZodString>;
+        excludeDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        onlyWhereNeeded: z.ZodOptional<z.ZodBoolean>;
+        extraCaCertPaths: z.ZodOptional<z.ZodArray<z.ZodString>>;
     }, z.core.$strip>>;
 }, z.core.$strip>>;
 
@@ -4249,6 +4489,7 @@ export declare type SDKAssistantMessage = {
 
 
 
+
 };
 
 export declare type SDKAssistantMessageError = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'rate_limit' | 'overloaded' | 'invalid_request' | 'model_not_found' | 'server_error' | 'unknown' | 'max_output_tokens' | 'cloud_credential_error';
@@ -4280,6 +4521,7 @@ export declare type SDKBackgroundTasksChangedMessage = {
          */
         run_id?: string;
         task_type: string;
+
         /**
          * Agent type of a local_agent task, such as "general-purpose" or a custom agent's name; "main-session" for a backgrounded main session. Not set on other tasks.
          */
@@ -4431,6 +4673,10 @@ export declare type SDKContextUsage = {
  * One row of the /context usage-by-category breakdown. Rows may carry zero tokens; renderers typically hide those.
  */
 export declare type SDKContextUsageCategory = {
+    /**
+     * Which row this is. Stable where the English name is not: match a particular row on this. Absent from a CLI that predates it. A later CLI may add values: treat an unknown value as absent.
+     */
+    id?: 'system_prompt' | 'system_tools' | 'mcp_tools' | 'mcp_instructions' | 'mcp_tools_deferred' | 'system_tools_deferred' | 'custom_agents' | 'memory_files' | 'skills' | 'messages' | 'autocompact_buffer' | 'compact_buffer' | 'free_space';
     /**
      * Display name of the row as the CLI renders it, e.g. "Messages" or "MCP tools (deferred)". Use `kind` (not this name) to classify the row.
      */
@@ -5351,6 +5597,7 @@ export declare type SDKControlInitializeResponse = {
 
 
 
+
     /**
      * True when a turn for a tool call that a PreToolUse hook deferred will start with no prompt, and a result follows it. The call's hook callbacks answer over stdin, so a host with nothing to write keeps stdin open until that result. Absent otherwise, and from CLIs that predate this field.
      */
@@ -5691,6 +5938,7 @@ declare type SDKControlPermissionRequest = {
 
 
 
+
     /**
      * True when the dialog must not offer the persistent "don't ask again" row for this ask: accepting it would write a whole-tool allow rule broader than the ask's own verb (PermissionAskDecision.suppressAlwaysAllowRule), or the ask comes from a run a plugin started, where Claude Code saves no rule from the answer, not even for the session. Hosts rendering approve options should omit any persistent-rule affordance when set.
      */
@@ -5754,6 +6002,7 @@ export declare type SDKControlPermissionRulesState = {
 
 
 
+
     /**
      * Settings parse and validation errors, as get_settings reports them. When non-empty, the listed files were skipped — their rules are not in the session and not listed above.
      */
@@ -5765,7 +6014,7 @@ export declare type SDKControlPermissionRulesState = {
 };
 
 /**
- * Read a file from the session filesystem for the remote sidebar viewer. Path is resolved against cwd by default and gated by the same read-permission rules as the Read tool.
+ * Read a file from the session filesystem for the remote sidebar viewer. Path is resolved against cwd by default and gated by the same read-permission rules as the Read tool. Over Remote Control, a relative path with no readable file under cwd is then tried against the session folder and the project root.
  */
 declare type SDKControlReadFileRequest = {
     subtype: 'read_file';
@@ -5912,6 +6161,7 @@ declare type SDKControlRenameSessionRequest = {
      * The session the title is for. When given and this process has since moved to another session (/clear, an in-session resume), the request is refused instead of naming the new session.
      */
     session_id?: string;
+
 
 };
 
@@ -6248,6 +6498,8 @@ export declare type SDKInformationalMessage = {
      * Opaque feature tag on a line a host may treat specially; absent on ordinary lines. Hosts ignore values they do not know.
      */
     tag?: string;
+
+
 
 
 
@@ -6698,6 +6950,7 @@ export declare type SDKRateLimitInfo = {
     overageDisabledReason?: 'overage_not_provisioned' | 'org_level_disabled' | 'org_level_disabled_until' | 'out_of_credits' | 'seat_tier_level_disabled' | 'member_level_disabled' | 'seat_tier_zero_credit_limit' | 'group_zero_credit_limit' | 'member_zero_credit_limit' | 'org_service_level_disabled' | 'no_limits_configured' | 'fetch_error' | 'unknown';
     isUsingOverage?: boolean;
     overageInUse?: boolean;
+
     overageEnabled?: boolean;
     surpassedThreshold?: number;
 
@@ -6747,10 +7000,13 @@ export declare type SDKResultError = {
     errors: string[];
 
 
+
     /**
      * Set on the zeroed error_during_execution result a stream-json run writes before exiting on a known startup failure; errors carries the failure message. Failures that otherwise end with stderr alone write that result only when the host sets CLAUDE_CODE_STARTUP_FAILURE_RESULTS, except org_config_required_unavailable, org_config_refused, config_file_invalid and org_signin_ended, which every stream-json run writes. Absent on every other result, on startup failures without a known cause, and from older producers.
      */
     startup_failure_reason?: SDKStartupFailureReason;
+
+
 
 
 
@@ -6904,6 +7160,7 @@ export declare type SDKResultSuccess = {
     is_error: boolean;
 
     api_error_status?: number | null;
+
 
 
 
@@ -7321,6 +7578,7 @@ export declare type SDKTaskStartedMessage = {
      */
     parent_task_id?: string;
     task_type?: string;
+
     /**
      * meta.name from the workflow script (e.g. 'spec'). Only set when task_type is 'local_workflow'.
      */
@@ -7364,6 +7622,7 @@ export declare type SDKTaskUpdatedMessage = {
         total_paused_ms?: number;
         error?: string;
         is_backgrounded?: boolean;
+
 
 
     };
@@ -7560,10 +7819,13 @@ export declare type SDKUserMessage = {
     timestamp?: string;
 
 
+
     /**
-     * The client composed this turn from content the user did not type; the CLI delivers its text as written, with no `@path` file-mention expansion and no slash-command dispatch. On current CLIs the turn-start attachment pass is skipped as a whole: `@server:resource` MCP mentions are not expanded either, and the prompt is sent without the context the CLI normally attaches alongside it (nested `CLAUDE.md` and rules files, skill and tool listings, reminders); the pass the CLI runs between tool calls is unaffected.
+     * The client composed this turn from content the user did not type; the CLI delivers its text as written, with no `@path` file-mention expansion and no slash-command dispatch. On current CLIs the turn-start attachment pass is skipped as a whole: `@server:resource` MCP mentions are not expanded either, and the prompt is sent without the context the CLI normally attaches alongside it (nested `CLAUDE.md` and rules files, skill and tool listings, reminders); the pass the CLI runs between tool calls is unaffected. A `/name` in the text does not count as the user typing it, so Claude cannot run a skill set to `disable-model-invocation` or `user-invocable-only` on the strength of it. `claude -p --cloud` does not pass this field on.
      */
     client_composed?: true;
+
+
 
 
 
@@ -7684,10 +7946,13 @@ export declare type SDKUserMessageReplay = {
     timestamp?: string;
 
 
+
     /**
-     * The client composed this turn from content the user did not type; the CLI delivers its text as written, with no `@path` file-mention expansion and no slash-command dispatch. On current CLIs the turn-start attachment pass is skipped as a whole: `@server:resource` MCP mentions are not expanded either, and the prompt is sent without the context the CLI normally attaches alongside it (nested `CLAUDE.md` and rules files, skill and tool listings, reminders); the pass the CLI runs between tool calls is unaffected.
+     * The client composed this turn from content the user did not type; the CLI delivers its text as written, with no `@path` file-mention expansion and no slash-command dispatch. On current CLIs the turn-start attachment pass is skipped as a whole: `@server:resource` MCP mentions are not expanded either, and the prompt is sent without the context the CLI normally attaches alongside it (nested `CLAUDE.md` and rules files, skill and tool listings, reminders); the pass the CLI runs between tool calls is unaffected. A `/name` in the text does not count as the user typing it, so Claude cannot run a skill set to `disable-model-invocation` or `user-invocable-only` on the strength of it. `claude -p --cloud` does not pass this field on.
      */
     client_composed?: true;
+
+
 
 
 
@@ -8173,7 +8438,7 @@ export declare interface Settings {
          */
         disableBypassPermissionsMode?: 'disable';
         /**
-         * Refuse file-tool reads (Read, Grep, Glob, LSP) outside the working directories in every permission mode; true in any settings source wins. No allow rule lifts it. Also binds shell commands: one that names a path outside them is asked about in every mode, and the sandbox, where it is on, denies such reads.
+         * Refuse file-tool reads (Read, Grep, Glob, LSP) outside the working directories in every permission mode; true in any settings source wins. No allow rule lifts it. Also binds shell commands: one that names a path outside them is asked about (in auto mode, the classifier may decide instead), and the sandbox, where it is on, denies such reads.
          */
         blockReadsOutsideWorkingDirectories?: boolean;
 
@@ -10047,6 +10312,12 @@ export declare interface Settings {
      */
     pluginSuggestionMarketplaces?: string[];
     /**
+     * Moves users from one plugin id to another: { "<plugin>\@<old-marketplace>": "<plugin>\@<new-marketplace>" }. A user who has the old id enabled (or turned off) is treated as having done so to the new one: the enabledPlugins entry and plugin options in the user's own settings files move to the new id once it is on this machine (a repository's files are left alone), the old copy is no longer loaded, and, where the user's own or managed settings enabled the old id, the new id is fetched and the move made at the next session start, by the next full plugin load (/reload-plugins), or, in a running session whose old copy no longer loads, by that session's next plugin reload; until then the old id keeps loading where its marketplace is still allowed and still lists it (a full load whose fetch of the new id fails loads neither id that time, every start under CLAUDE_CODE_SYNC_PLUGIN_INSTALL too while it keeps failing; one where only a repository's settings turn the old id on keeps the old id until the user installs the new one, unless the new marketplace is a folder on this machine that holds it). The new marketplace must be registered from the source managed settings declare under that name in extraKnownMarketplaces (or be an official Anthropic marketplace), be allowed by strictKnownMarketplaces and blockedMarketplaces when those are set, and list the plugin; until then the entry is left as it is. Where both ids are set, the one set at the higher scope decides, so a user's false on the new id does not undo a managed true on the old one (a managed false on the old id stays there, as a block). Set the new id in managed enabledPlugins too. Until then, in a session where only managed plugins' hooks may run (allowManagedHooksOnly, --safe-mode, --bare, a disableAllHooks set outside managed settings, or a host that runs hooks elsewhere), a plugin that managed enabledPlugins enables keeps its old id, loading and updating from its old marketplace as before with its hooks running, while its old copy is on this machine and that marketplace is one managed settings declare, allow and that still lists it. Other plugins redirected out of that marketplace whose old copies are on this machine stay with it, and where a user also enabled the new id both ids load and what its hooks save meanwhile stays under the old id. If any of these is not so, the plugin is moved and its hooks do not run in such a session, since they count as the user's own. Blocking the old marketplace makes it move. Without the new id in managed enabledPlugins the plugin also would not stay on once the redirect is removed. Managed pluginConfigs are not rewritten: an entry under the old id also applies to the new id only while a settings file still names the old id, so set them for the new id too. An id listed in managed prependPlugins or appendPlugins is not redirected: to move such a plugin, put the new id in place of the old one in those keys and in enabledPlugins. Write the final id: an entry whose target is itself redirected is ignored. Redirect a plugin together with its dependencies and the plugins that depend on it; the new marketplace must list each dependency under the name the plugin declares. A plugin left depending on the old id does not load (a dependency error). Secrets and the plugin's data folder stay under the old id; what the plugin's hooks saved with $.store is copied to the new id the first time a load serves the new id, unless the new id already has saved data. Only honored from managed settings (server-managed, MDM / OS policy, or managed-settings.json); ignored in user, project and local settings and in a settings document a launching application passes with --managed-settings.
+     */
+    pluginRedirects?: {
+        [k: string]: string;
+    };
+    /**
      * Force a specific login method: "claudeai" for a Claude subscription (individual, Team, or Enterprise plans), "console" for Console billing, "gateway" for the Cloud gateway OIDC device flow
      */
     forceLoginMethod?: 'claudeai' | 'console' | 'gateway';
@@ -10127,6 +10398,14 @@ export declare interface Settings {
         allowUnsandboxedCommands?: boolean;
         network?: {
             /**
+             * A host that no list names is never allowed by default. Needed beside sandbox.default: "allow".
+             */
+            default?: 'deny';
+            /**
+             * macOS only. "everything" turns the sandbox on unless enabled is false. It holds sandboxed commands, WebFetch, Claude in Chrome, language servers and plugin programs to network.allowedDomains. Hook commands, MCP servers and sign-in helpers are not held. Anything else is refused at once, and you are asked on a prompt that does not block. A yes has Claude try again. Computer use is off. Cloud sessions and Claude Desktop's own tools are not held. A program has to use the proxy in HTTPS_PROXY (Node 22.21 or later, or 24.5 or later). Takes effect at the next start. Only honored from managed, --settings or user settings. Default: "commands"
+             */
+            appliesTo?: 'commands' | 'everything';
+            /**
              * Domains sandboxed commands may reach without a prompt (wildcards such as *.example.com supported). Merged with WebFetch(domain:…) allow rules and across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings supply it.
              */
             allowedDomains?: string[];
@@ -10134,6 +10413,212 @@ export declare interface Settings {
              * Domains that are always blocked, even if matched by allowedDomains. Supports the same wildcard syntax as allowedDomains. Merged from all settings sources regardless of allowManagedDomainsOnly.
              */
             deniedDomains?: string[];
+            /**
+             * Where sandboxed commands may read without a prompt. Other requests to a host named here are asked about, whatever allowedDomains says. It opens nothing on this computer. A read is a GET or HEAD request with no body, and anything else is a write. Each entry is a pattern, or an object with one: a host as in allowedDomains, then an optional path, such as "example.com/api/**". In the ask and deny lists a host takes * anywhere. The globs are those of the filesystem lists. An entry covers what is under it, but a glob in an allow list or in unless matches exactly. The path is read decoded, in any letter case and without the query. A deny beats an ask, and an ask beats an allow. The rules need network.tlsTerminate from the start of the session: a site that a rule has to look into is refused without it, and where tlsTerminate.excludeDomains covers it. A connection to such a site that can't be read, such as SSH, is asked about, or refused where a deny rule names the site. For git, see network.trustGitOverSsh. Values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings supply it.
+             */
+            allowRead?: (string | {
+                /**
+                 * One pattern or several.
+                 */
+                path: string | [string, ...string[]];
+                /**
+                 * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                 */
+                when?: string;
+                /**
+                 * Where the rule applies. Default: everywhere.
+                 */
+                platforms?: ('macos' | 'linux' | 'wsl' | 'windows')[];
+            })[];
+            /**
+             * Where sandboxed commands may read and write without a prompt. Other requests to a host named here are asked about, whatever allowedDomains says. It opens nothing on this computer. A read is a GET or HEAD request with no body, and anything else is a write. Each entry is a pattern, or an object with one: a host as in allowedDomains, then an optional path, such as "example.com/api/**". In the ask and deny lists a host takes * anywhere. The globs are those of the filesystem lists. An entry covers what is under it, but a glob in an allow list or in unless matches exactly. The path is read decoded, in any letter case and without the query. A deny beats an ask, and an ask beats an allow. The rules need network.tlsTerminate from the start of the session: a site that a rule has to look into is refused without it, and where tlsTerminate.excludeDomains covers it. A connection to such a site that can't be read, such as SSH, is asked about, or refused where a deny rule names the site. For git, see network.trustGitOverSsh. Values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings supply it.
+             */
+            allowWrite?: (string | {
+                /**
+                 * One pattern or several.
+                 */
+                path: string | [string, ...string[]];
+                /**
+                 * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                 */
+                when?: string;
+                /**
+                 * Where the rule applies. Default: everywhere.
+                 */
+                platforms?: ('macos' | 'linux' | 'wsl' | 'windows')[];
+            })[];
+            /**
+             * Where reads and writes are refused until you allow them on a prompt. With strictAllowlist or allowManagedDomainsOnly, or where nobody can be asked, they stay refused. Written as network.allowRead is. Merged from all settings sources.
+             */
+            askRead?: (string | {
+                /**
+                 * One pattern or several.
+                 */
+                path: string | [string, ...string[]];
+                /**
+                 * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                 */
+                when?: string;
+                /**
+                 * Where the rule applies. Default: everywhere.
+                 */
+                platforms?: ('macos' | 'linux' | 'wsl' | 'windows')[];
+                /**
+                 * What the rule leaves alone.
+                 */
+                unless?: (string | {
+                    /**
+                     * One pattern or several.
+                     */
+                    path?: string | [string, ...string[]];
+                    /**
+                     * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                     */
+                    when?: string;
+                    /**
+                     * Matches a plain GraphQL POST whose mutations are all on this list, so [] matches queries. The prompt names the mutations, and a request that could hide one is refused.
+                     */
+                    mutations?: string[];
+                })[];
+                /**
+                 * Why, for Claude and for the prompt, which shows the first sentence.
+                 */
+                reason?: string;
+                /**
+                 * askRead and askWrite only: a yes is never saved, and covers one request or this session. A yes to a whole address lasts the session.
+                 */
+                yesLasts?: 'request' | 'session';
+            })[];
+            /**
+             * Where writes are refused until you allow them on a prompt. With strictAllowlist or allowManagedDomainsOnly, or where nobody can be asked, they stay refused. Written as network.allowRead is. Merged from all settings sources.
+             */
+            askWrite?: (string | {
+                /**
+                 * One pattern or several.
+                 */
+                path: string | [string, ...string[]];
+                /**
+                 * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                 */
+                when?: string;
+                /**
+                 * Where the rule applies. Default: everywhere.
+                 */
+                platforms?: ('macos' | 'linux' | 'wsl' | 'windows')[];
+                /**
+                 * What the rule leaves alone.
+                 */
+                unless?: (string | {
+                    /**
+                     * One pattern or several.
+                     */
+                    path?: string | [string, ...string[]];
+                    /**
+                     * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                     */
+                    when?: string;
+                    /**
+                     * Matches a plain GraphQL POST whose mutations are all on this list, so [] matches queries. The prompt names the mutations, and a request that could hide one is refused.
+                     */
+                    mutations?: string[];
+                })[];
+                /**
+                 * Why, for Claude and for the prompt, which shows the first sentence.
+                 */
+                reason?: string;
+                /**
+                 * askRead and askWrite only: a yes is never saved, and covers one request or this session. A yes to a whole address lasts the session.
+                 */
+                yesLasts?: 'request' | 'session';
+            })[];
+            /**
+             * Where reads and writes are always refused. Written as network.allowRead is. Merged from all settings sources.
+             */
+            denyRead?: (string | {
+                /**
+                 * One pattern or several.
+                 */
+                path: string | [string, ...string[]];
+                /**
+                 * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                 */
+                when?: string;
+                /**
+                 * Where the rule applies. Default: everywhere.
+                 */
+                platforms?: ('macos' | 'linux' | 'wsl' | 'windows')[];
+                /**
+                 * What the rule leaves alone.
+                 */
+                unless?: (string | {
+                    /**
+                     * One pattern or several.
+                     */
+                    path?: string | [string, ...string[]];
+                    /**
+                     * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                     */
+                    when?: string;
+                    /**
+                     * Matches a plain GraphQL POST whose mutations are all on this list, so [] matches queries. The prompt names the mutations, and a request that could hide one is refused.
+                     */
+                    mutations?: string[];
+                })[];
+                /**
+                 * Why, for Claude and for the prompt, which shows the first sentence.
+                 */
+                reason?: string;
+                /**
+                 * askRead and askWrite only: a yes is never saved, and covers one request or this session. A yes to a whole address lasts the session.
+                 */
+                yesLasts?: 'request' | 'session';
+            })[];
+            /**
+             * Where writes are always refused. Written as network.allowRead is. Merged from all settings sources.
+             */
+            denyWrite?: (string | {
+                /**
+                 * One pattern or several.
+                 */
+                path: string | [string, ...string[]];
+                /**
+                 * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                 */
+                when?: string;
+                /**
+                 * Where the rule applies. Default: everywhere.
+                 */
+                platforms?: ('macos' | 'linux' | 'wsl' | 'windows')[];
+                /**
+                 * What the rule leaves alone.
+                 */
+                unless?: (string | {
+                    /**
+                     * One pattern or several.
+                     */
+                    path?: string | [string, ...string[]];
+                    /**
+                     * A condition in a subset of CEL over request_method, request_host, request_port, request_path, request_query and request_headers, such as request_path.matches('^/v[0-9]+/'). One that fails to run refuses the request.
+                     */
+                    when?: string;
+                    /**
+                     * Matches a plain GraphQL POST whose mutations are all on this list, so [] matches queries. The prompt names the mutations, and a request that could hide one is refused.
+                     */
+                    mutations?: string[];
+                })[];
+                /**
+                 * Why, for Claude and for the prompt, which shows the first sentence.
+                 */
+                reason?: string;
+                /**
+                 * askRead and askWrite only: a yes is never saved, and covers one request or this session. A yes to a whole address lasts the session.
+                 */
+                yesLasts?: 'request' | 'session';
+            })[];
+            /**
+             * macOS only: git hosts, each an exact host and port such as "github.com:22", where the network rules judge git over SSH by repository. It allows no host by itself. A fetch counts as one POST to git-upload-pack under the repository's path, and a push or a Git LFS upload as one to git-receive-pack. The sandbox runs ssh itself, with only the git command that it checked. Where it cannot, such as behind another proxy or for a rule that reads headers, the connection is asked about. A deny rule on the host and port still refuses all SSH there. List only a host where a repository has the same path over SSH, with or without a leading slash, as over HTTPS: GitHub and GitLab.com do, and Bitbucket Data Center and a plain SSH server don't. An entry counts only if each settings source with rules on that host lists it too, or is overridden by one that does. Values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
+             */
+            trustGitOverSsh?: string[];
             /**
              * When true, the sandbox runtime deterministically denies hosts not in allowedDomains instead of prompting. Enforced for sandboxed commands only — in-process tools such as WebFetch are not gated by this setting. Only honored from user, managed/policy, or CLI (--settings) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored, and while it is on their allowedDomains and WebFetch(domain:…) allow rules are left out of the allowlist.
              */
@@ -10143,7 +10628,7 @@ export declare interface Settings {
              */
             allowManagedDomainsOnly?: boolean;
             /**
-             * macOS only: Unix socket paths to allow. Ignored on Linux (seccomp cannot filter by path). Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
+             * macOS only: Unix socket paths to allow. Ignored on Linux (seccomp cannot filter by path). Where the sandbox limits only the network, the path of Listeners in the folder "/var/run/com.apple.launchd.*" (under /tmp on older macOS) names the system SSH agent. Commands can then use its keys and, where /usr/local/lib is writable, have it run code outside the sandbox. Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
              */
             allowUnixSockets?: string[];
             /**
@@ -10155,15 +10640,19 @@ export declare interface Settings {
              */
             allowLocalBinding?: boolean;
             /**
+             * macOS only: localhost TCP ports that sandboxed commands can connect to directly. The sandbox does not filter what the program on that port does for them. A local address in network.deniedDomains closes the port. Read from user, managed/policy or --settings settings only, and from managed settings alone under strictAllowlist, allowManagedDomainsOnly or a managed allowLocalBinding of false; a value in project settings (.claude/settings.json and .claude/settings.local.json) is ignored.
+             */
+            allowLocalPorts?: number[];
+            /**
              * macOS only: Additional XPC/Mach service names to allow looking up. Supports trailing-wildcard prefix matching (e.g., "com.apple.CoreSimulator.*"). Needed for tools that communicate via XPC such as the iOS Simulator or Playwright. Each entry lets sandboxed commands reach services outside the sandbox, and the sandbox does not confine what those services do for them. Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored.
              */
             allowMachLookup?: string[];
             /**
-             * Local TCP port of your own HTTP proxy for sandboxed traffic, used instead of the proxy Claude Code runs. When managed settings or a --settings file set allowUnsandboxedCommands: false, network.deniedDomains or a WebFetch(domain:…) deny rule, when managed settings set network.allowManagedDomainsOnly: true, or when managed, --settings or user settings set network.strictAllowlist: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings may set it.
+             * Local TCP port of your own HTTP proxy for sandboxed traffic, used instead of the proxy Claude Code runs. When managed settings or a --settings file set allowUnsandboxedCommands: false, network.deniedDomains, a network request rule or a WebFetch(domain:…) deny rule, when managed settings set network.allowManagedDomainsOnly: true, or when managed, --settings or user settings set network.strictAllowlist: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings may set it.
              */
             httpProxyPort?: number;
             /**
-             * Local TCP port of your own SOCKS5 proxy for sandboxed traffic, used instead of the proxy Claude Code runs. When managed settings or a --settings file set allowUnsandboxedCommands: false, network.deniedDomains or a WebFetch(domain:…) deny rule, when managed settings set network.allowManagedDomainsOnly: true, or when managed, --settings or user settings set network.strictAllowlist: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings may set it.
+             * Local TCP port of your own SOCKS5 proxy for sandboxed traffic, used instead of the proxy Claude Code runs. When managed settings or a --settings file set allowUnsandboxedCommands: false, network.deniedDomains, a network request rule or a WebFetch(domain:…) deny rule, when managed settings set network.allowManagedDomainsOnly: true, or when managed, --settings or user settings set network.strictAllowlist: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With network.allowManagedDomainsOnly, only managed settings may set it.
              */
             socksProxyPort?: number;
             /**
@@ -10172,6 +10661,18 @@ export declare interface Settings {
             tlsTerminate?: {
                 caCertPath?: string;
                 caKeyPath?: string;
+                /**
+                 * Hosts whose HTTPS is left as it is, for programs that pin certificates or present their own. Ignored on native Windows.
+                 */
+                excludeDomains?: string[];
+                /**
+                 * Inspect HTTPS only where a network rule has to read or ask about requests (denyWrite on a whole host too), or a masked credential can be sent (with no injectHosts, all of allowedDomains). Other allowed hosts pass through, so WebSockets and programs with their own certificate authorities work there. Their Host header is not checked, so a command can reach another host on the same servers, even one with rules. Programs that use the sandbox certificate bundle need any private certificate authority of those hosts in extraCaCertPaths. On macOS this setting has programs built with Go 1.27 or later use that bundle in place of the keychain. Where managed settings set sandbox.network, only they can turn this on. Default: false. Ignored on native Windows.
+                 */
+                onlyWhereNeeded?: boolean;
+                /**
+                 * PEM files of certificate authorities that sandboxed commands trust too. Ignored on native Windows.
+                 */
+                extraCaCertPaths?: string[];
             };
         };
         filesystem?: {
@@ -10195,6 +10696,10 @@ export declare interface Settings {
              * When true (set in managed settings), only allowRead paths from policySettings are used.
              */
             allowManagedReadPathsOnly?: boolean;
+            /**
+             * macOS and Linux/WSL only: whether sandboxed commands can write a path that no list names. Falls back to sandbox.default. Under "allow", denyRead, denyWrite and Read and Edit deny rules still hold. Files stay closed where any settings say "deny", list credentials.files, set credentials.preset or blockReadsOutsideWorkingDirectories, or where --settings sets enabled without it. "allow" is read from the same settings as for sandbox.default.
+             */
+            default?: 'allow' | 'deny';
             /**
              * macOS and Linux/WSL only: skip filesystem isolation entirely while keeping network and seccomp isolation. Ignored on native Windows, where the sandboxed process runs as a separate user with no inherent rights, so skipping the filesystem rules would withhold every access grant rather than loosen them — filesystem isolation stays on there. Sandboxed commands get unrestricted read/write access to the host filesystem; network egress is still confined to network.allowedDomains. Intended for deployments whose goal is egress control rather than filesystem containment. Does not change Bash prompting: sandbox.autoAllowBashIfSandboxed is independent and still defaults to false, so sandboxed commands keep going through the permission flow unless it is set to true. Drops the read protection from filesystem.denyRead and credentials.files deny entries for sandboxed commands, since both are enforced by the filesystem layer this turns off; credentials.files mask entries (sentinel binds) and credentials.envVars deny/mask are unaffected. Only honored from user, managed/policy, or CLI (`--settings`) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored. If managed settings configure sandbox.filesystem at all, list any sandbox.credentials.files deny entry, or set sandbox.credentials.preset to "standard", only managed settings can set this: an admin who deployed filesystem restrictions must not have them switched off by a user-writable file. (sandbox.credentials.envVars and credentials.files mask entries do not pin it — env scrubbing and sentinel binds are independent of the filesystem layer and survive this setting.) When unset, filesystem isolation stays on.
              */
@@ -10342,7 +10847,11 @@ export declare interface Settings {
          */
         allowAppleEvents?: boolean;
         /**
-         * Command patterns (Bash permission-rule syntax) for commands to run outside the sandbox. An entry takes a call out of the sandbox only when every command in the call matches an entry: in a Bash pipe or a chain such as `a && b`, each part needs its own match. Some calls stay sandboxed whatever the entries, such as one with a `cd`, a command substitution, or a redirect other than a file-descriptor duplication like `2>&1`, a heredoc included. A convenience, not a security boundary: excluded commands still go through the permission flow. Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With allowManagedExcludedCommandsOnly, only managed settings supply it.
+         * What the sandbox does with whatever no list names. "deny" is the full sandbox. "allow" is macOS only and needs network.default: "deny": sandboxed commands are held in what could reach the network, and files are open. Where there are managed settings, only they can set "allow". Otherwise it is read from --settings if that sets it, else from user settings. "deny" in any other settings keeps files closed. Default: "deny"
+         */
+        default?: 'allow' | 'deny';
+        /**
+         * Command patterns (Bash permission-rule syntax) for commands to run outside the sandbox. An entry takes a call out of the sandbox only when every command in the call matches an entry: in a Bash pipe or a chain such as `a && b`, each part needs its own match. Some calls stay sandboxed whatever the entries, such as one with a `cd`, a command substitution, or a redirect other than a file-descriptor duplication like `2>&1`, a heredoc included. A convenience, not a security boundary: excluded commands still go through the permission flow. Merged across settings sources. When managed settings or a --settings file set allowUnsandboxedCommands: false, or managed settings set network.allowManagedDomainsOnly: true, values from project settings (.claude/settings.json and .claude/settings.local.json) are ignored. With allowManagedExcludedCommandsOnly, only managed settings supply it. With network.appliesTo: "everything", an entry lifts only the file and credential limits of a Bash command, which stays behind the network filter.
          */
         excludedCommands?: string[];
         /**
@@ -10497,7 +11006,7 @@ export declare interface Settings {
      */
     advisorModel?: string;
     /**
-     * When true, fast mode is enabled. When absent or false, fast mode is off. On Vertex a saved value is ignored: use /fast each session.
+     * When true, fast mode is enabled. When absent or false, fast mode is off. On Google Cloud a saved value is ignored: use /fast each session.
      */
     fastMode?: boolean;
     /**
@@ -10909,6 +11418,8 @@ export declare type SlashCommand = {
      * True when the command is Claude Code's own; absent for a command defined by a user, project, plugin or MCP server. The `skills` rows of reload_skills can share a name, and there a row is marked only when /name runs Claude Code's own command. The marker describes the row's name, not its aliases: a typed alias runs a command that has it as its name, when one exists, whatever this marker says.
      */
     builtin?: boolean;
+
+
 
 
 
@@ -11407,7 +11918,7 @@ export declare function unarchiveSession(_sessionId: string, _options?: SessionM
 
 /**
  * Messages meaning "a usage limit was genuinely reached" — the error-path
- * outputs of getLimitReachedText (rateLimitMessages.ts) and
+ * outputs of getReachedLimit (rateLimitMessages.ts) and
  * getUsageCreditsOnlyModelRejectionContent (api/errors.ts).
  *
  * @alpha

@@ -823,9 +823,33 @@ pub struct MCPStatusResponse {
     pub mcp_servers: Vec<MCPServerStatus>,
 }
 
+open_string_enum! {
+    /// `SDKContextUsageCategory.id`. A later CLI may add values; TS says to
+    /// treat an unknown one ([`ContextUsageCategoryId::Other`]) as absent.
+    pub enum ContextUsageCategoryId {
+        SystemPrompt => "system_prompt",
+        SystemTools => "system_tools",
+        McpTools => "mcp_tools",
+        McpInstructions => "mcp_instructions",
+        McpToolsDeferred => "mcp_tools_deferred",
+        SystemToolsDeferred => "system_tools_deferred",
+        CustomAgents => "custom_agents",
+        MemoryFiles => "memory_files",
+        Skills => "skills",
+        Messages => "messages",
+        AutocompactBuffer => "autocompact_buffer",
+        CompactBuffer => "compact_buffer",
+        FreeSpace => "free_space",
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextUsageCategory {
+    /// Which row this is; stable where `name` is not. `None` from a CLI that
+    /// predates it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<ContextUsageCategoryId>,
     pub name: String,
     pub tokens: i32,
     pub color: String,

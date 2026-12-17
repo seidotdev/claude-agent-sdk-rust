@@ -131,3 +131,13 @@
 **Outcome:** applied
 **Ref:** (pending)
 **Supersedes:** Q7 — only the default for settings and plugin delivery
+
+## Q14 — sync/ts-0.3.352 — tradeoff
+
+**Question:** TS 0.3.352 adds `code: 'SESSION_NOT_FOUND'` to the errors of `renameSession`, `tagSession`, `deleteSession` (and the archive pair). How does a Rust caller see it?
+**Options considered:** new `ClaudeSDKError::SessionNotFound` variant (breaks callers matching `IO(NotFound)`) / keep `IO(NotFound)` and expose the code through `ClaudeSDKError::error_code()` / no change (`io::ErrorKind::NotFound` only)
+**Chosen:** Keep `ClaudeSDKError::IO` with `io::ErrorKind::NotFound` and the same message, wrap a private `SessionNotFound` marker inside it, and make `error_code()` return `Some("SESSION_NOT_FOUND")` for it.
+**Decided-by:** agent
+**Justification:** No source settles the Rust form. This keeps every existing match and message, adds no variant, and gives one machine-readable accessor beside the control-request `error_code` (TS `errorCode`), although TS names this one `code`. The marker is set only in `sessions_fs::not_found`, whose callers are exactly the TS set (the sdk.mjs `Object.assign(e,{code:"SESSION_NOT_FOUND"})` call sites).
+**Outcome:** assumed
+**Ref:** (pending)

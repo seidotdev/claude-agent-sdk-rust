@@ -4,9 +4,10 @@
 mod support;
 
 use sei_claude_agent_sdk::{
-    ClaudeAgentClient, ClaudeAgentOptions, ContextUsageDetail, McpPermissionModeOverride,
-    PermissionMode, PermissionResult, ReadFileEncoding, ReloadPluginsOptions, SDKPluginConfig,
-    SettingsUpdateSource, ThinkingDisplayOverride, UserDialogResult,
+    ClaudeAgentClient, ClaudeAgentOptions, ContextUsageCategoryId, ContextUsageDetail,
+    McpPermissionModeOverride, PermissionMode, PermissionResult, ReadFileEncoding,
+    ReloadPluginsOptions, SDKPluginConfig, SettingsUpdateSource, ThinkingDisplayOverride,
+    UserDialogResult,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -229,7 +230,12 @@ async fn get_context_usage_sends_detail() {
     let (client, transport) = connected(
         "get_context_usage",
         json!({
-            "categories": [], "totalTokens": 10, "maxTokens": 100, "rawMaxTokens": 100,
+            "categories": [
+                {"id": "free_space", "name": "Free space", "tokens": 90, "color": "gray", "kind": "free"},
+                {"id": "future_row", "name": "New", "tokens": 1, "color": "red", "kind": "used"},
+                {"name": "Messages", "tokens": 9, "color": "blue", "kind": "used"}
+            ],
+            "totalTokens": 10, "maxTokens": 100, "rawMaxTokens": 100,
             "percentage": 10.0, "model": "m", "isAutoCompactEnabled": true,
             "memoryFiles": [], "mcpTools": [], "agents": [], "gridRows": []
         }),
@@ -244,6 +250,15 @@ async fn get_context_usage_sends_detail() {
         json!({"subtype": "get_context_usage", "detail": "summary"})
     );
     assert_eq!(usage.total_tokens, 10);
+    let ids: Vec<_> = usage.categories.iter().map(|c| c.id.clone()).collect();
+    assert_eq!(
+        ids,
+        [
+            Some(ContextUsageCategoryId::FreeSpace),
+            Some(ContextUsageCategoryId::Other("future_row".to_string())),
+            None
+        ]
+    );
     client.get_context_usage(None).await.unwrap();
     assert_eq!(
         last_request(&transport),

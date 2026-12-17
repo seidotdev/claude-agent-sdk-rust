@@ -461,6 +461,56 @@ fn sandbox_settings_round_trip_the_full_ts_shape() {
 }
 
 #[test]
+fn sandbox_request_rules_and_defaults_use_the_ts_keys() {
+    use sei_claude_agent_sdk::{
+        SandboxDefault, SandboxFilesystemConfig, SandboxNetworkAppliesTo, SandboxNetworkConfig,
+        SandboxNetworkDefault, SandboxSettings, SandboxTlsTerminate,
+    };
+
+    // Key names and shapes from sdk.d.ts 0.3.352 (`PublishedSandboxSettingsSchema`).
+    let wire = serde_json::json!({
+        "default": "allow",
+        "filesystem": {"default": "deny", "allowManagedReadPathsOnly": true},
+        "network": {
+            "default": "deny",
+            "appliesTo": "everything",
+            "allowRead": ["example.com/api/**"],
+            "askWrite": [{"path": ["api.github.com/graphql"], "unless": [{"mutations": []}],
+                          "reason": "Writes to GitHub.", "yesLasts": "session"}],
+            "trustGitOverSsh": ["github.com:22"],
+            "allowLocalPorts": [5432],
+            "tlsTerminate": {"excludeDomains": ["pinned.example"], "onlyWhereNeeded": true,
+                             "extraCaCertPaths": ["/etc/ca.pem"]}
+        }
+    });
+    let sandbox = SandboxSettings {
+        default: Some(SandboxDefault::Allow),
+        filesystem: Some(SandboxFilesystemConfig {
+            default: Some(SandboxDefault::Deny),
+            allow_managed_read_paths_only: Some(true),
+            ..Default::default()
+        }),
+        network: Some(SandboxNetworkConfig {
+            default: Some(SandboxNetworkDefault::Deny),
+            applies_to: Some(SandboxNetworkAppliesTo::Everything),
+            allow_read: Some(vec![wire["network"]["allowRead"][0].clone()]),
+            ask_write: Some(vec![wire["network"]["askWrite"][0].clone()]),
+            trust_git_over_ssh: Some(vec!["github.com:22".to_string()]),
+            allow_local_ports: Some(vec![5432]),
+            tls_terminate: Some(SandboxTlsTerminate {
+                exclude_domains: Some(vec!["pinned.example".to_string()]),
+                only_where_needed: Some(true),
+                extra_ca_cert_paths: Some(vec!["/etc/ca.pem".to_string()]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_eq!(serde_json::to_value(&sandbox).unwrap(), wire);
+}
+
+#[test]
 fn thinking_config_matches_ts_shape() {
     use sei_claude_agent_sdk::{ThinkingConfig, ThinkingDisplay};
 
