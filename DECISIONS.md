@@ -202,3 +202,33 @@
 **Justification:** Older gaps are carried forward and implemented, not hidden.
 **Outcome:** applied
 **Ref:** fe832ce, f2e7322
+
+## Q21 — sdk/05-startup — deviation
+
+**Question:** TS's `startup` timeout pauses for sign-in. Does Rust pause too?
+**Options considered:** pause during sign-in / count sign-in time
+**Chosen:** Count sign-in time. Only SessionStart and Setup hook time is excluded, up to 600000 ms.
+**Decided-by:** assumed
+**Justification:** The TS bundle stops the clock for sign-in only through `onStartupAuthStatus`, which is not in `sdk.d.ts`. The public contract has no sign-in pause to match.
+**Outcome:** applied
+**Ref:** a3db835
+
+## Q22 — sdk/05-startup — compatibility
+
+**Question:** `claim` and `WarmQuery::query` now take `impl Into<QueryPrompt>`. What happens to content-block callers?
+**Options considered:** drop content blocks / send them as a one-message stream
+**Chosen:** Content blocks convert to a one-message stream, so existing multimodal callers keep working.
+**Decided-by:** assumed
+**Justification:** No breakage for a shape TS also accepts as an `SDKUserMessage` stream.
+**Outcome:** applied
+**Ref:** a3db835
+
+## Q23 — sdk/06-prompt — parity
+
+**Question:** TS 0.3.352 writes a string prompt as `[{type: "text", text}]`; Rust wrote a plain string. Match it?
+**Options considered:** keep plain string / match TS
+**Chosen:** Match TS in `query`, `stream_query`, `SpareProcess::claim` and `WarmQuery::query`. `ClaudeAgentClient::query(text)` is Rust-only and keeps the plain string.
+**Decided-by:** assumed
+**Justification:** Verified in `sdk.mjs` 0.3.352 (`DU`). All 16 live tests pass against CLI 2.1.352. The client method has no TS counterpart to match.
+**Outcome:** applied
+**Ref:** 65ecee0
