@@ -50,3 +50,73 @@
 **Justification:** Slightly newer types are harmless and the daily routine moves the pin forward; the CLI-to-SDK version mapping is unproven.
 **Outcome:** applied
 **Ref:** (pending)
+
+## Q6 — sdk/03-parity — deviation
+
+**Question:** TS replaces the child environment when `env` is given; the fork merged it into the parent's. Keep the merge?
+**Options considered:** keep merge and document a parity exception (worker's pick) / match TS
+**Chosen:** Match TS: an omitted `env` inherits the parent; an explicit `env` replaces it (an optional map keeps the distinction). Document starting from `std::env::vars()` plus overrides. Verify CLI resolution with explicit empty and custom environments.
+**Decided-by:** advisor
+**Justification:** No existing users; partial-env convenience is not a reason for a parity exception, and merging would leak parent secrets into an explicit environment.
+**Outcome:** applied
+**Ref:** (pending)
+
+## Q7 — sdk/03-parity — tradeoff
+
+**Question:** TS sends MCP servers and settings in `initialize` by default, which older CLIs reject. What should the Rust default be?
+**Options considered:** argv default until a version gate exists (worker's pick) / version gate now
+**Chosen:** Implement the CLI-version gate now: default to `initialize` on CLI versions that support each delivery mode, fall back to argv on older or unrecognized versions, keep both explicit modes, and fail clearly when an explicitly requested mode is unsupported. Verify each feature's cutoff; never infer the TS-to-CLI mapping from patch numbers.
+**Decided-by:** advisor
+**Justification:** The warn-only old-CLI policy is not permission to send unsupported defaults, and deferring the gate leaves the default off-parity.
+**Outcome:** applied
+**Ref:** (pending)
+
+## Q8 — sdk/03-parity — gate-resolution
+
+**Question:** Do alpha exports (`resolveSettings` and its dependents, `startup`/`prewarm`) count toward full parity?
+**Options considered:** defer and list as known gaps (worker's pick) / implement
+**Chosen:** Implement them with Rust equivalents, marked alpha. A concrete platform blocker is reported as such, never replaced by a no-op.
+**Decided-by:** advisor
+**Justification:** Full `sdk.d.ts` parity (decision 6 of the grilling session) excludes only TS-only items, not alpha ones; parity is not defined by current sei usage.
+**Outcome:** applied
+**Ref:** (pending)
+
+## Q9 — sdk/03-parity — tradeoff
+
+**Question:** How to make the in-process MCP server table replaceable for `set_mcp_servers`, and how to stop `reinitialize` replays from calling `can_use_tool` twice?
+**Options considered:** fixed table / `RwLock` table; no dedupe / connection-scoped in-flight request-id dedupe
+**Chosen:** `RwLock` table: clone handler `Arc`s under a short read lock, never hold it across `await`, keep routing correct during replacement and the registry usable if the control request fails. Bounded, connection-scoped request-id dedupe: a replay gets the response without a second callback; entries are cleared on completion, cancellation and disconnect.
+**Decided-by:** advisor
+**Justification:** Both preserve correctness under concurrency without leaving requests waiting forever.
+**Outcome:** applied
+**Ref:** (pending)
+
+## Q10 — sdk/03-parity — deviation
+
+**Question:** Remove the Python-style JSON writer (`py_json`), which changes mirrored transcript bytes?
+**Options considered:** keep / remove
+**Chosen:** Remove it; new writes use standard JSON serialization. Readers keep accepting existing escaped and new UTF-8 transcripts, including non-ASCII at byte-window boundaries. Existing user transcripts are never rewritten or deleted.
+**Decided-by:** advisor
+**Justification:** Within the agreed removal of Python behavior; matches TS `JSON.stringify`.
+**Outcome:** applied
+**Ref:** (pending)
+
+## Q11 — sdk/03-parity — gate-resolution
+
+**Question:** `claude-codes` requires `UserMessage.session_id` to be a UUID. Is that acceptable at our boundary?
+**Options considered:** accept and file upstream / adapt at our boundary
+**Chosen:** Check the pinned TS declaration for absent or empty session ids and support every form valid under it with a minimal adapter at our parser boundary. No upstream issue or PR is required to finish the fork.
+**Decided-by:** advisor
+**Justification:** One observed CLI stream does not prove other forms impossible.
+**Outcome:** applied
+**Ref:** (pending)
+
+## Q12 — sdk/03-parity — gate-resolution
+
+**Question:** Where does the parity checklist live, and what language do repo artifacts use?
+**Options considered:** keep the checklist outside the repo / in the repo
+**Chosen:** Keep the full parity checklist in the repo with explicit mappings and verification status, so the daily skill can detect missing members. All code, comments, docs, commit messages and maintenance prompts are in English.
+**Decided-by:** advisor (checklist); user (English: "all docs and code should be in English")
+**Justification:** The daily sync needs a machine-checkable inventory; the user set the language rule.
+**Outcome:** applied
+**Ref:** (pending)
