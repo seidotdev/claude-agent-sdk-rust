@@ -107,8 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restrictions, and the policy tier (server-managed settings, macOS MDM
   profile, Windows registry, managed file and drop-ins, `managed_settings`,
   `managed_settings_override`, `read_registry_policy`), with
-  `machine_policy.did_not_load`. Schema validation and
-  `managedSourcesBehavior: "merge"` are not ported yet.
+  `machine_policy.did_not_load`. Settings files are checked against the
+  CLI's settings schema (extracted statically from the TS bundle; a file
+  that fails does not load); `managedSourcesBehavior: "merge"`, WSL's
+  inherited Windows policy, the cloud cowork session's held managed files
+  and TS's 30-minute process-wide MDM read cache are ported. Managed
+  documents are not yet checked with the CLI's policy-tolerant schema.
+  New dependencies: `sha2` (checkout markers), `url` (schema URL checks).
 - `ClaudeAgentClient::set_mcp_servers` (TS `setMcpServers`): sends
   `mcp_set_servers` and returns `McpSetServersResult`. The in-process server
   table is now behind an `RwLock` (DECISIONS Q9); as TS it changes before the

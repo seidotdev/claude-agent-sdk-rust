@@ -153,12 +153,14 @@ pub struct ResolveSettingsOptions {
 /// host's `managedSettings`; Windows HKCU last). As in TS, the
 /// admin-configured `policyHelper` is never executed and the remote-settings
 /// cache file is not read (only `server_managed_settings` feeds `remote`).
-/// MDM is read again at each call (TS keeps a read for up to 30 minutes).
+/// MDM is read once per process and again as TS re-reads it (every 30
+/// minutes, sooner after a read that got no answer). Files are checked
+/// against the CLI's settings schema (a file that fails does not load).
 ///
-/// shortcut: a file is dropped only when it is not a JSON object; the CLI's
-/// full schema check, `managedSourcesBehavior: "merge"`, and the WSL,
-/// cloud-session and host-provider branches are not ported; port them when
-/// a caller needs them.
+/// shortcut: in a cloud cowork session the per-file warnings, sign-in pin
+/// loss and WSL held registry documents are not ported, and the CLI's
+/// policy-tolerant schema for managed documents is not applied; port them
+/// when a caller needs them.
 pub async fn resolve_settings(options: ResolveSettingsOptions) -> Result<ResolvedSettings> {
     let roots = Roots {
         config_home: crate::sessions::paths::claude_config_home_dir(),
@@ -358,6 +360,10 @@ fn read_tier_file(path: &Path, source: ResolvedSettingSource) -> Option<JsonMap>
         "availableModelsMatch",
     ] {
         settings.remove(key);
+    }
+    // TS `Qi`: the CLI's settings schema; a file that fails it does not load.
+    if !settings.is_empty() {
+        settings = super::schema::parse_settings_document(settings)?;
     }
     if source == ResolvedSettingSource::User {
         settings = move_top_level_default_mode(settings);
@@ -791,6 +797,25 @@ mod tests {
         let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
         assert_eq!(resolved.effective["model"], "user");
         assert_eq!(resolved.sources.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_fails_the_settings_schema_does_not_load() {
+        let fx = Fixture::new();
+        fx.write("home/.claude/settings.json", r#"{"model":"user"}"#);
+        fx.write("repo/.claude/settings.json", r#"{"model":5}"#);
+        fx.write(
+            "repo/.claude/settings.local.json",
+            r#"{"effortLevel":"huge","attribution":true,"custom":1}"#,
+        );
+        let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(resolved.effective["model"], "user");
+        // A field the schema catches is dropped; transforms apply; unknown
+        // keys pass.
+        assert_eq!(
+            Value::Object(resolved.sources[1].settings.clone()),
+            json!({"attribution": {}, "custom": 1})
+        );
     }
 
     #[tokio::test]
