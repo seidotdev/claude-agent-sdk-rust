@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An allow `PermissionResult` without `updated_input` leaves `updatedInput` out of the
+  `can_use_tool` answer on Claude Code 2.1.207 or newer, as TS does; older or unknown
+  versions still get the original input, which they require. Sessions with `can_use_tool`
+  now probe `claude --version` before spawn.
 - Alpha `alpha::startup` / `WarmQuery` and `alpha::prewarm` /
   `SpareProcess::claim` (TS `startup`, `prewarm`).
 - Alpha `alpha::match_denied_models` and `alpha::filter_escalating_default_mode`.

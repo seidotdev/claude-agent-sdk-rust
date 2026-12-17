@@ -104,9 +104,17 @@ pub(crate) struct RuntimeConfig {
 impl RuntimeConfig {
     /// `default_transport` enables the version check the subprocess
     /// transport performs (it does not apply to custom transports).
-    pub(crate) fn from_options(options: &ClaudeAgentOptions, default_transport: bool) -> Self {
+    /// `cli_version`: from [`resolve_deliveries`](crate::internal::delivery::resolve_deliveries).
+    pub(crate) fn from_options(
+        options: &ClaudeAgentOptions,
+        default_transport: bool,
+        cli_version: Option<crate::internal::delivery::Version>,
+    ) -> Self {
+        let mut callbacks = ControlCallbacks::from_options(options);
+        callbacks.allow_without_updated_input = cli_version
+            .is_some_and(|v| v >= crate::internal::delivery::ALLOW_WITHOUT_UPDATED_INPUT_MIN);
         Self {
-            callbacks: ControlCallbacks::from_options(options),
+            callbacks,
             transcript_mirror: TranscriptMirrorBatcher::from_options(options),
             version_check: default_transport.then(|| ClaudeVersionCheck::from_options(options)),
             run_end_ceiling_ms: run_end_ceiling_ms(options.env.as_ref()),

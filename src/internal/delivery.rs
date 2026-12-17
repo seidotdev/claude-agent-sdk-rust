@@ -23,6 +23,11 @@ pub(crate) const SETTINGS_MIN: Version = (2, 1, 327);
 /// `pluginDelivery`: "Requires Claude Code 2.1.261 or newer").
 pub(crate) const PLUGINS_MIN: Version = (2, 1, 261);
 
+/// First CLI that accepts a `can_use_tool` allow without `updatedInput` and
+/// then runs the tool with the original input. 2.1.206 rejects it (its answer
+/// schema requires the key) and treats the tool as denied.
+pub(crate) const ALLOW_WITHOUT_UPDATED_INPUT_MIN: Version = (2, 1, 207);
+
 /// What goes in the initialize request instead of on argv. A field is
 /// `Some` only when its delivery is `Initialize` and it has something to send.
 #[derive(Debug, Default)]
@@ -185,9 +190,12 @@ pub(crate) fn gate(
 }
 
 /// Replace `Auto` (and check `Initialize`) for each delivery option that has
-/// something to send, probing `claude --version` only when one needs it.
-/// For the subprocess transport, before spawn.
-pub(crate) async fn resolve_deliveries(options: &mut ClaudeAgentOptions) -> Result<()> {
+/// something to send, probing `claude --version` only when one needs it or
+/// `can_use_tool` is set (for [`ALLOW_WITHOUT_UPDATED_INPUT_MIN`]). Returns
+/// the probed version. For the subprocess transport, before spawn.
+pub(crate) async fn resolve_deliveries(
+    options: &mut ClaudeAgentOptions,
+) -> Result<Option<Version>> {
     let mut all_initialize = TransportOptions::from(&*options);
     all_initialize.mcp_servers_delivery = Delivery::Initialize;
     all_initialize.settings_delivery = Delivery::Initialize;
@@ -203,12 +211,13 @@ pub(crate) async fn resolve_deliveries(options: &mut ClaudeAgentOptions) -> Resu
         options.settings_delivery,
         options.plugin_delivery,
     ];
-    if !needs
-        .iter()
-        .zip(modes)
-        .any(|(needed, mode)| *needed && mode != Delivery::Argv)
+    if options.can_use_tool.is_none()
+        && !needs
+            .iter()
+            .zip(modes)
+            .any(|(needed, mode)| *needed && mode != Delivery::Argv)
     {
-        return Ok(());
+        return Ok(None);
     }
 
     let cli_path = find_cli_path(options.cli_path.as_deref())?;
@@ -241,7 +250,7 @@ pub(crate) async fn resolve_deliveries(options: &mut ClaudeAgentOptions) -> Resu
         PLUGINS_MIN,
         &cli_path,
     )?;
-    Ok(())
+    Ok(version)
 }
 
 #[cfg(test)]

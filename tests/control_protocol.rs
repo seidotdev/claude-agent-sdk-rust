@@ -219,47 +219,54 @@ async fn can_use_tool_control_request_can_allow() {
             assert!(!context.signal.is_aborted());
             Ok(PermissionResult::allow())
         });
-    let callbacks = ControlCallbacks {
-        can_use_tool: Some(callback),
-        ..ControlCallbacks::default()
-    };
-    let mut transport = MockTransport::with_reads(vec![serde_json::json!({
-        "type": "control_request",
-        "request_id": "permission_1",
-        "request": {
-            "subtype": "can_use_tool",
-            "tool_name": "Bash",
-            "input": {"command": "pwd"},
-            "permission_suggestions": null,
-            "blocked_path": null,
-            "tool_use_id": "toolu_1",
-            "mcp_server": {"name": "srv", "source": "sdk"},
-            "default_to_no": true,
-            "auto_mode_unchecked": true,
-            "suppress_always_allow_rule": false,
-            "matched_ask_rule": {"source": "userSettings", "tool_name": "Bash"}
-        }
-    })]);
+    // Old or unknown CLIs need `updatedInput`; 2.1.207+ runs the original
+    // input when it is left out, as TS leaves it out.
+    for (allow_without_updated_input, sent) in [(false, Some("pwd")), (true, None)] {
+        let callbacks = ControlCallbacks {
+            can_use_tool: Some(callback.clone()),
+            allow_without_updated_input,
+            ..ControlCallbacks::default()
+        };
+        let mut transport = MockTransport::with_reads(vec![serde_json::json!({
+            "type": "control_request",
+            "request_id": "permission_1",
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": {"command": "pwd"},
+                "permission_suggestions": null,
+                "blocked_path": null,
+                "tool_use_id": "toolu_1",
+                "mcp_server": {"name": "srv", "source": "sdk"},
+                "default_to_no": true,
+                "auto_mode_unchecked": true,
+                "suppress_always_allow_rule": false,
+                "matched_ask_rule": {"source": "userSettings", "tool_name": "Bash"}
+            }
+        })]);
 
-    let _ = send_control_request_with_callbacks(
-        &mut transport,
-        serde_json::json!({"subtype": "initialize"}),
-        &callbacks,
-    )
-    .await
-    .unwrap();
+        let _ = send_control_request_with_callbacks(
+            &mut transport,
+            serde_json::json!({"subtype": "initialize"}),
+            &callbacks,
+        )
+        .await
+        .unwrap();
 
-    let response: serde_json::Value =
-        serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
-    assert_eq!(response["response"]["subtype"], "success");
-    // TS answers `{...result, toolUseID: request.tool_use_id}`.
-    assert_eq!(response["response"]["response"]["toolUseID"], "toolu_1");
-    assert_eq!(response["response"]["request_id"], "permission_1");
-    assert_eq!(response["response"]["response"]["behavior"], "allow");
-    assert_eq!(
-        response["response"]["response"]["updatedInput"]["command"],
-        "pwd"
-    );
+        let response: serde_json::Value =
+            serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
+        assert_eq!(response["response"]["subtype"], "success");
+        // TS answers `{...result, toolUseID: request.tool_use_id}`.
+        assert_eq!(response["response"]["response"]["toolUseID"], "toolu_1");
+        assert_eq!(response["response"]["request_id"], "permission_1");
+        assert_eq!(response["response"]["response"]["behavior"], "allow");
+        assert_eq!(
+            response["response"]["response"]
+                .get("updatedInput")
+                .map(|input| input["command"].as_str().unwrap()),
+            sent
+        );
+    }
 }
 
 #[tokio::test]

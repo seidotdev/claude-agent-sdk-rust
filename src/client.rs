@@ -248,8 +248,9 @@ impl ClaudeAgentClient {
 
     async fn connect_inner(&mut self) -> Result<()> {
         let mut options = self.options.clone();
+        let mut cli_version = None;
         if !self.custom_transport {
-            crate::internal::delivery::resolve_deliveries(&mut options).await?;
+            cli_version = crate::internal::delivery::resolve_deliveries(&mut options).await?;
             // A directory left by a connect that was cancelled midway.
             if let Some(stale) = self.materialized_resume.take() {
                 stale.cleanup().await;
@@ -271,7 +272,7 @@ impl ClaudeAgentClient {
             return Err(error);
         }
 
-        let config = RuntimeConfig::from_options(&options, !self.custom_transport);
+        let config = RuntimeConfig::from_options(&options, !self.custom_transport, cli_version);
         // The runtime is kept local until initialize succeeds: if this future
         // is dropped while waiting, dropping the runtime closes the session,
         // instead of leaving a half-initialized runtime that makes the next

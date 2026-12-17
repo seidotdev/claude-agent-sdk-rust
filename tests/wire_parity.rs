@@ -659,6 +659,48 @@ mod delivery_gate {
         )
     }
 
+    /// The `can_use_tool` answer to an allow without `updated_input`, from a
+    /// CLI that reports `version`.
+    async fn allow_answer(version: &str) -> serde_json::Value {
+        let (dir, script) = fake_cli_with_version(version);
+        let body = std::fs::read_to_string(&script).unwrap().replace(
+            "IFS= read -r _user\n",
+            r#"IFS= read -r _user
+printf '%s\n' '{"type":"control_request","request_id":"perm_1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"pwd"},"tool_use_id":"toolu_1"}}'
+IFS= read -r answer
+printf '%s\n' "$answer" > "$here/answer.json"
+"#,
+        );
+        std::fs::write(&script, body).unwrap();
+        let options = ClaudeAgentOptions::builder()
+            .cli_path(script.to_string_lossy().to_string())
+            .can_use_tool(|_, _, _| async { Ok(sei_claude_agent_sdk::PermissionResult::allow()) })
+            .build();
+        query_messages("hi", Some(options)).await.expect("query");
+        let answer =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("answer.json")).unwrap())
+                .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        answer
+    }
+
+    #[tokio::test]
+    async fn allow_omits_updated_input_from_cli_2_1_207() {
+        let answer = allow_answer("2.1.207 (Claude Code)").await;
+        let response = &answer["response"]["response"];
+        assert_eq!(response["behavior"], "allow", "{answer}");
+        assert!(response.get("updatedInput").is_none(), "{answer}");
+        // 2.1.206 requires the key; an unknown version gets it too.
+        for version in ["2.1.206 (Claude Code)", "unknown"] {
+            let answer = allow_answer(version).await;
+            assert_eq!(
+                answer["response"]["response"]["updatedInput"],
+                json!({"command": "pwd"}),
+                "{version}: {answer}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn auto_uses_initialize_on_a_new_enough_cli() {
         let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
