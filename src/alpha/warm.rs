@@ -1,13 +1,17 @@
 //! `startup` (a warm query) and `prewarm` (a parked spare process).
 
-use crate::client::ClaudeAgentClient;
+use crate::client::{user_message, ClaudeAgentClient};
 use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
+use crate::internal::runtime::Shared;
 use crate::internal::transport::Transport;
 use crate::types::{ClaudeAgentOptions, PermissionMode, UserMessageInput};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::watch;
 
 type JsonMap = serde_json::Map<String, Value>;
 
@@ -49,8 +53,17 @@ impl WarmQuery {
     /// Send the first prompt and return the connected client, the TS `Query`
     /// (read its messages with `receive_response()` / `receive_messages()`).
     /// Consumes the warm query, so it runs once, as TS.
+    /// The prompt is one user turn: stdin closes once the run ends, as TS
+    /// does for a string prompt.
     pub async fn query(mut self, prompt: impl Into<UserMessageInput>) -> Result<ClaudeAgentClient> {
-        if let Err(error) = self.client.query(prompt).await {
+        let sent = match self.client.shared() {
+            Ok(shared) => {
+                let prompt = shared.stamp(user_message(&prompt.into(), ""));
+                send_single_turn(&shared, prompt).await
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = sent {
             let _ = self.client.disconnect().await;
             return Err(error);
         }
@@ -137,21 +150,78 @@ pub struct ClaimInfo {
     pub sdk_mcp_settled: bool,
 }
 
-/// A claimed spare: the running session and what the claim did not apply.
-pub struct ClaimedSession {
-    /// The session, with its first prompt sent (the TS `Query`).
-    pub client: ClaudeAgentClient,
-    pub claim: ClaimInfo,
-    /// `"model: ..."` / `"maxThinkingTokens: ..."` for options the CLI
-    /// refused; the session runs without them (TS `option_not_applied`).
-    pub options_not_applied: Vec<String>,
+/// Why [`SpareProcess::claimed`] did not resolve (the TS rejection).
+///
+/// `message` starts with the reason as in TS: the CLI's refusal
+/// (`not_a_spare`, `cwd_not_found`, `permission_mode_not_claimable`,
+/// `claim_failed`, ...), `spare_exited`, `spare_closed`,
+/// `settings_not_applied` or `option_not_applied`. Only after
+/// `option_not_applied` does the prompt run. `claim` is set, as TS `.claim`,
+/// for `option_not_applied` and for a `settings_not_applied` that came after
+/// the claim was accepted.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[error("{message}")]
+pub struct ClaimError {
+    pub message: String,
+    pub claim: Option<ClaimInfo>,
+}
+
+impl ClaimError {
+    fn new(message: impl Into<String>, claim: Option<ClaimInfo>) -> Self {
+        Self {
+            message: message.into(),
+            claim,
+        }
+    }
+}
+
+type Claimed = std::result::Result<ClaimInfo, ClaimError>;
+
+/// TS `m`, `h`, `S`: claim called, closed, exited before a claim.
+#[derive(Default)]
+struct Flags {
+    claim_started: bool,
+    closed: bool,
+    exited: bool,
+}
+
+/// What the spare's background tasks share with it.
+struct SpareState {
+    flags: Mutex<Flags>,
+    claimed: watch::Sender<Option<Claimed>>,
+    /// The parking directory `prewarm` created, removed when it is empty.
+    park_dir: Option<PathBuf>,
+}
+
+impl SpareState {
+    fn flags(&self) -> MutexGuard<'_, Flags> {
+        self.flags.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Settle `claimed` once; later outcomes are ignored, as for a promise.
+    fn settle(&self, outcome: Claimed) {
+        self.claimed.send_if_modified(|slot| {
+            if slot.is_some() {
+                return false;
+            }
+            *slot = Some(outcome);
+            true
+        });
+    }
+
+    fn remove_park_dir(&self) {
+        remove_park_dir(self.park_dir.as_ref());
+    }
 }
 
 /// A parked CLI waiting to be bound to a session (TS `SpareProcess`).
+///
+/// Dropping it before a claim ends the process like [`Self::close`]; the
+/// parking directory goes once the process has exited.
 pub struct SpareProcess {
     client: Option<ClaudeAgentClient>,
-    /// The parking directory `prewarm` created, removed when it is empty.
-    park_dir: Option<PathBuf>,
+    shared: Arc<Shared>,
+    state: Arc<SpareState>,
     sdk_mcp_servers: Vec<String>,
 }
 
@@ -209,17 +279,44 @@ async fn prewarm_inner(
         Ok(client) => warm(client, initialize_timeout_ms.or(Some(60_000))).await,
         Err(error) => Err(error),
     };
-    match warmed {
-        Ok(warm) => Ok(SpareProcess {
-            client: Some(warm.client),
-            park_dir,
-            sdk_mcp_servers,
-        }),
+    let client = match warmed {
+        Ok(warm) => warm.client,
         Err(error) => {
             remove_park_dir(park_dir.as_ref());
-            Err(error)
+            return Err(error);
         }
-    }
+    };
+    let shared = client.shared()?;
+    let state = Arc::new(SpareState {
+        flags: Mutex::new(Flags::default()),
+        claimed: watch::Sender::new(None),
+        park_dir,
+    });
+    // TS `exited.then(...)`: an unclaimed spare that dies rejects `claimed`;
+    // the parking directory goes once the process is gone (TS `g()`).
+    let exited = shared.exited();
+    let watcher = Arc::clone(&state);
+    tokio::spawn(async move {
+        exited.await;
+        let unclaimed = {
+            let mut flags = watcher.flags();
+            flags.exited |= !flags.claim_started;
+            !flags.claim_started
+        };
+        if unclaimed {
+            watcher.settle(Err(ClaimError::new(
+                "spare_exited: the spare process exited before it was claimed",
+                None,
+            )));
+        }
+        watcher.remove_park_dir();
+    });
+    Ok(SpareProcess {
+        client: Some(client),
+        shared,
+        state,
+        sdk_mcp_servers,
+    })
 }
 
 fn make_park_dir(options: &ClaudeAgentOptions) -> Result<PathBuf> {
@@ -266,48 +363,68 @@ fn remove_park_dir(dir: Option<&PathBuf>) {
 
 impl SpareProcess {
     /// Bind the spare to a session and send its first message (TS
-    /// `SpareProcess.claim` plus `claimed`).
+    /// `SpareProcess.claim`); returns the session (the TS `Query`) without
+    /// waiting for the claim's answer. Await [`Self::claimed`] for that.
     ///
     /// Writes, in TS order, the overlay keys that do not follow the claim,
     /// `claim_session`, `set_model`, `set_max_thinking_tokens` and the
-    /// following overlay keys, then waits for their answers and sends
-    /// `prompt`. A refused claim (`not_a_spare`, `cwd_not_found`, ...) or a
-    /// refused overlay (`settings_not_applied: ...`) is an error and the
-    /// process is let go; the prompt was not sent, so start the session with
-    /// `query()`. Refused `model` / `max_thinking_tokens` are reported in
-    /// [`ClaimedSession::options_not_applied`] and the session runs.
+    /// following overlay keys, then the prompt. With a `settings` overlay the
+    /// prompt waits until the claim and the overlay are accepted, and is not
+    /// sent if either is refused. The prompt is one user turn: stdin closes
+    /// once the run ends, so the process then exits (TS string prompt).
     ///
-    /// Deviation: TS writes the prompt before the claim's answer (a refused
-    /// claim then ends its Query with a `not_claimed` result); here it is
-    /// written after, one round trip later.
+    /// If the process refuses the claim, the prompt (when sent) is answered
+    /// with an error result whose text starts with `not_claimed`, stdin is
+    /// closed and the process exits; `claimed` gives the reason. Start the
+    /// session with `query()` instead.
     ///
-    /// Fails without sending anything, leaving the spare claimable, when
-    /// `settings` has a key that governs hooks; a second call fails too.
+    /// The session's [`ClaudeAgentClient::initialization_result`] describes
+    /// the claimed session once `claimed` has settled with the claim
+    /// accepted; before that it describes the parked process.
+    ///
+    /// Fails when called a second time, when the spare was closed or has
+    /// exited, or when `settings` has a key that governs hooks; in that
+    /// last case nothing is sent and the spare can still be claimed.
     pub async fn claim(
         &mut self,
         prompt: impl Into<UserMessageInput>,
         options: ClaimOptions,
-    ) -> Result<ClaimedSession> {
-        let hook_keys: Vec<&str> = HOOK_SETTINGS
-            .into_iter()
-            .filter(|key| {
-                options
-                    .settings
-                    .as_ref()
-                    .is_some_and(|s| s.contains_key(*key))
-            })
-            .collect();
-        if !hook_keys.is_empty() {
-            return Err(ClaudeSDKError::Other(format!(
-                "SpareProcess.claim(): hook settings ({}) cannot be applied at claim; pass them to prewarm() in Options.settings, where they are in force before any hook, as on a cold start. Nothing was sent: this spare can still be claimed without them.",
-                hook_keys.join(", ")
-            )));
+    ) -> Result<ClaudeAgentClient> {
+        {
+            let mut flags = self.state.flags();
+            if flags.claim_started {
+                return Err(ClaudeSDKError::Other(
+                    "SpareProcess.claim() can only be called once".to_string(),
+                ));
+            }
+            if flags.closed || flags.exited {
+                return Err(ClaudeSDKError::Other(
+                    "SpareProcess.claim(): the spare was closed or has exited; start the session with query()".to_string(),
+                ));
+            }
+            let hook_keys: Vec<&str> = HOOK_SETTINGS
+                .into_iter()
+                .filter(|key| {
+                    options
+                        .settings
+                        .as_ref()
+                        .is_some_and(|s| s.contains_key(*key))
+                })
+                .collect();
+            if !hook_keys.is_empty() {
+                return Err(ClaudeSDKError::Other(format!(
+                    "SpareProcess.claim(): hook settings ({}) cannot be applied at claim; pass them to prewarm() in Options.settings, where they are in force before any hook, as on a cold start. Nothing was sent: this spare can still be claimed without them.",
+                    hook_keys.join(", ")
+                )));
+            }
+            flags.claim_started = true;
         }
-        let mut client = self.client.take().ok_or_else(|| {
+        let client = self.client.take().ok_or_else(|| {
             ClaudeSDKError::Other(
-                "SpareProcess.claim() can only be called once, and not after close()".to_string(),
+                "SpareProcess.claim(): the spare was closed or has exited; start the session with query()".to_string(),
             )
         })?;
+        let shared = Arc::clone(&self.shared);
         let cwd = resolve_claim_cwd(&options.cwd);
 
         let (before, after): (JsonMap, JsonMap) = options
@@ -345,104 +462,194 @@ impl SpareProcess {
             }
         }
 
-        // Each request is written on its first poll; `join!` polls in order.
+        // Each request is written here, in order; the answers are awaited
+        // by the task below.
         let flag =
             |settings: JsonMap| json!({"subtype": "apply_flag_settings", "settings": settings});
-        let (overlay_before, claimed, model, thinking, overlay_after) = futures::join!(
-            optional(
-                &client,
-                options.settings.is_some() && !before.is_empty(),
-                flag(before)
-            ),
-            client.control(claim),
-            optional(
-                &client,
-                options.model.is_some(),
-                json!({"subtype": "set_model", "model": options.model}),
-            ),
-            optional(
-                &client,
-                options.max_thinking_tokens.is_some(),
-                json!({"subtype": "set_max_thinking_tokens", "max_thinking_tokens": options.max_thinking_tokens.flatten()}),
-            ),
-            optional(&client, !after.is_empty(), flag(after)),
+        let start =
+            |send: bool, request: Value| send.then(|| shared.start_control_request(request));
+        let overlay_before = start(
+            options.settings.is_some() && !before.is_empty(),
+            flag(before),
         );
+        let claimed = shared.start_control_request(claim);
+        let model = start(
+            options.model.is_some(),
+            json!({"subtype": "set_model", "model": options.model}),
+        );
+        let thinking = start(
+            options.max_thinking_tokens.is_some(),
+            json!({"subtype": "set_max_thinking_tokens", "max_thinking_tokens": options.max_thinking_tokens.flatten()}),
+        );
+        let overlay_after = start(!after.is_empty(), flag(after));
+        let prompt = shared.stamp(user_message(&prompt.into(), ""));
+        let held = options.settings.is_some();
+        // Without an overlay the prompt goes now, before any answer (TS).
+        let sent = if held {
+            Ok(())
+        } else {
+            send_single_turn(&shared, prompt.clone()).await
+        };
 
-        let response = match claimed {
-            Ok(response) => response,
-            Err(error) => {
-                let _ = client.disconnect().await;
-                remove_park_dir(self.park_dir.as_ref());
-                return Err(error);
-            }
-        };
-        remove_park_dir(self.park_dir.as_ref());
-        let info = ClaimInfo {
-            cwd: response
-                .get("cwd")
-                .and_then(Value::as_str)
-                .unwrap_or(&cwd)
-                .to_string(),
-            session_id: response
-                .get("session_id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            parked_ms: response.get("parked_ms").and_then(Value::as_u64),
-            sdk_mcp_settled: response
-                .get("sdk_mcp_settled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        };
-        if let Some(Value::Object(mut claimed_init)) = response.get("initialize").cloned() {
-            let stored = client.initialization_map();
-            for key in APPLIED_KEYS {
-                if claimed_init.get(key).is_none_or(Value::is_null) {
-                    if let Some(value) = stored.as_ref().and_then(|init| init.get(key)) {
-                        claimed_init.insert(key.to_string(), value.clone());
+        let state = Arc::clone(&self.state);
+        let init = client.initialization_map();
+        tokio::spawn(async move {
+            let response = match claimed.await {
+                Ok(response) => response,
+                Err(error) => {
+                    // TS `zn()`: the CLI answers the prompt and exits.
+                    let _ = shared.end_input().await;
+                    state.settle(Err(ClaimError::new(reason(&error), None)));
+                    return;
+                }
+            };
+            state.remove_park_dir();
+            let info = ClaimInfo {
+                cwd: response
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&cwd)
+                    .to_string(),
+                session_id: response
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                parked_ms: response.get("parked_ms").and_then(Value::as_u64),
+                sdk_mcp_settled: response
+                    .get("sdk_mcp_settled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            };
+            if let Some(Value::Object(mut claimed_init)) = response.get("initialize").cloned() {
+                let mut stored = init.lock().unwrap_or_else(|e| e.into_inner());
+                for key in APPLIED_KEYS {
+                    if claimed_init.get(key).is_none_or(Value::is_null) {
+                        if let Some(value) = stored.as_ref().and_then(|init| init.get(key)) {
+                            claimed_init.insert(key.to_string(), value.clone());
+                        }
                     }
                 }
+                *stored = Some(claimed_init);
             }
-            *stored = Some(claimed_init);
-        }
-        if let Err(error) = overlay_before.and(overlay_after) {
-            let _ = client.disconnect().await;
-            return Err(ClaudeSDKError::Other(format!(
-                "settings_not_applied: {error} — the prompt was not sent and the process was closed; start the session with query() (claimed session {})",
-                info.session_id
-            )));
-        }
-        let options_not_applied = [("model", model), ("maxThinkingTokens", thinking)]
-            .into_iter()
-            .filter_map(|(name, result)| result.err().map(|error| format!("{name}: {error}")))
-            .collect();
-        if let Err(error) = client.query(prompt).await {
-            let _ = client.disconnect().await;
-            return Err(error);
-        }
-        Ok(ClaimedSession {
-            client,
-            claim: info,
-            options_not_applied,
-        })
+            let settings = if held {
+                let (before, after) = futures::join!(answer(overlay_before), answer(overlay_after));
+                Some(before.and(after))
+            } else {
+                None
+            };
+            if let Some(Err(error)) = &settings {
+                state.flags().closed = true;
+                let _ = shared.close_transport().await;
+                state.settle(Err(ClaimError::new(
+                    format!("settings_not_applied: {} — the prompt was not sent and the process was closed; start the session with query()", reason(error)),
+                    Some(info),
+                )));
+                return;
+            }
+            if held && !state.flags().closed {
+                let _ = send_single_turn(&shared, prompt).await;
+            }
+            let (model, thinking) = futures::join!(answer(model), answer(thinking));
+            let not_applied: Vec<String> = [("model", model), ("maxThinkingTokens", thinking)]
+                .into_iter()
+                .filter_map(|(name, result)| {
+                    result
+                        .err()
+                        .map(|error| format!("{name}: {}", reason(&error)))
+                })
+                .collect();
+            state.settle(if not_applied.is_empty() {
+                Ok(info)
+            } else {
+                Err(ClaimError::new(
+                    format!("option_not_applied: {} — the prompt was sent and the session runs without these options", not_applied.join("; ")),
+                    Some(info),
+                ))
+            });
+        });
+        // A failed write drops the client, which also ends the claim task.
+        sent?;
+        Ok(client)
     }
 
-    /// Terminate the spare without claiming it (TS `close()` before a claim).
-    pub async fn close(mut self) -> Result<()> {
-        let result = match self.client.take() {
-            Some(mut client) => client.disconnect().await,
-            None => Ok(()),
+    /// Settles once the process has answered the claim and the per-session
+    /// settings sent with it (TS `claimed`); see [`ClaimError`] for the
+    /// failures. Can be awaited any number of times, before or after
+    /// [`Self::claim`].
+    pub fn claimed(&self) -> impl Future<Output = Claimed> + Send + 'static {
+        let mut claimed = self.state.claimed.subscribe();
+        async move {
+            match claimed.wait_for(Option::is_some).await {
+                Ok(outcome) => outcome.clone().expect("waited for Some"),
+                Err(_) => Err(ClaimError::new(
+                    "spare_closed: the spare was closed before it was claimed",
+                    None,
+                )),
+            }
+        }
+    }
+
+    /// Resolves when the spare's process exits, claimed or not (TS
+    /// `exited`); a parked spare that dies should be replaced.
+    pub fn exited(&self) -> impl Future<Output = ()> + Send + 'static {
+        self.shared.exited()
+    }
+
+    /// Terminate the process (TS `close()`), and wait for it to exit. Before
+    /// a claim this discards the spare and settles `claimed` with
+    /// `spare_closed`; after one it closes the claimed session's process.
+    pub async fn close(&mut self) -> Result<()> {
+        let claim_started = {
+            let mut flags = self.state.flags();
+            if flags.closed {
+                return Ok(());
+            }
+            flags.closed = true;
+            flags.claim_started
         };
-        remove_park_dir(self.park_dir.as_ref());
+        let result = match self.client.take() {
+            Some(mut client) if !claim_started => {
+                self.state.settle(Err(ClaimError::new(
+                    "spare_closed: the spare was closed before it was claimed",
+                    None,
+                )));
+                client.disconnect().await
+            }
+            _ => self.shared.close_transport().await,
+        };
+        self.state.remove_park_dir();
         result
     }
 }
 
-async fn optional(client: &ClaudeAgentClient, send: bool, request: Value) -> Result<()> {
-    if send {
-        client.control(request).await?;
+/// Write the prompt, then close stdin once the run ends, as TS does for a
+/// string prompt (a single user turn).
+async fn send_single_turn(shared: &Arc<Shared>, prompt: Value) -> Result<()> {
+    shared.write_json(&prompt).await?;
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        if let Err(error) = shared.wait_for_result_and_end_input().await {
+            tracing::debug!("Error closing input stream: {error}");
+        }
+    });
+    Ok(())
+}
+
+/// The answer to an optional request; `Ok` when it was not sent.
+async fn answer(request: Option<impl Future<Output = Result<JsonMap>>>) -> Result<()> {
+    if let Some(request) = request {
+        request.await?;
     }
     Ok(())
+}
+
+/// The CLI's own text for a refused request, as TS reports it.
+fn reason(error: &ClaudeSDKError) -> String {
+    match error {
+        ClaudeSDKError::ControlRequest { message, .. } => message.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// A relative `cwd` resolves against this process; `~` forms and absolute

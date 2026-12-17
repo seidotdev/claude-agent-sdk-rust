@@ -2,51 +2,16 @@
 //! through the real subprocess transport (`cli_path`).
 #![cfg(unix)]
 
+mod support;
+
 use futures::StreamExt;
 use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::{
     query_messages, ClaudeAgentClient, ClaudeAgentOptions, ClaudeSDKError, Message,
     PermissionResult,
 };
-use std::path::PathBuf;
 use std::time::Duration;
-
-/// Write an executable `/bin/sh` script. The file handle is closed before
-/// the script can be executed (avoids ETXTBSY).
-fn fake_cli(body: &str) -> (PathBuf, PathBuf) {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let dir =
-        std::env::temp_dir().join(format!("claude-rust-runtime-cli-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let script = dir.join("claude");
-    {
-        let mut file = std::fs::File::create(&script).unwrap();
-        write!(file, "#!/bin/sh\n{PRELUDE}{body}").unwrap();
-        file.sync_all().unwrap();
-    }
-    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&script, permissions).unwrap();
-    (dir, script)
-}
-
-/// Shell helpers: `answer_init` reads the initialize request and answers it.
-const PRELUDE: &str = r#"
-request_id() { printf '%s' "$1" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p'; }
-answer_init() {
-  read -r line
-  id=$(request_id "$line")
-  printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "$id"
-}
-assistant() {
-  printf '{"type":"assistant","message":{"id":"msg_1","role":"assistant","model":"m","content":[{"type":"text","text":"%s"}]},"session_id":"s"}\n' "$1"
-}
-result() {
-  printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}\n'
-}
-drain_stdin() { while read -r line; do :; done; }
-"#;
+use support::{fake_cli, pid_alive};
 
 fn options_for(script: &std::path::Path) -> sei_claude_agent_sdk::ClaudeAgentOptionsBuilder {
     ClaudeAgentOptions::builder().cli_path(script.to_string_lossy().to_string())
@@ -244,15 +209,6 @@ drain_stdin
     assert_eq!(usage.input_tokens, 12);
     assert_eq!(usage.output_tokens, 30);
     assert_eq!(usage.total_tokens, 42);
-}
-
-fn pid_alive(pid: &str) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", pid.trim()])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success()
 }
 
 /// Dropping a supervised stream's receiver while the CLI is idle (no output

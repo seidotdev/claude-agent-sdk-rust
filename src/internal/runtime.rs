@@ -345,6 +345,8 @@ pub(crate) struct Shared {
     latest_commands: Mutex<Option<Value>>,
     run: Mutex<RunState>,
     closed: AtomicBool,
+    /// Set once the CLI process has exited (or the transport is closed).
+    exited: Arc<Event>,
     request_counter: AtomicU64,
     bidirectional: bool,
     ceiling_ms: u64,
@@ -484,6 +486,41 @@ impl Shared {
     ) -> Result<JsonMap> {
         let call = self.begin_control_request(request)?;
         self.finish_control_request(call, timeout).await
+    }
+
+    /// Write a control request now; the returned future waits for its
+    /// response without borrowing the runtime. Dropped unpolled, it leaves
+    /// the request unanswered and sends no cancel.
+    pub(crate) fn start_control_request(
+        self: &Arc<Self>,
+        request: Value,
+    ) -> impl Future<Output = Result<JsonMap>> + Send + 'static {
+        let call = self.begin_control_request(request);
+        let shared = Arc::clone(self);
+        async move { shared.finish_control_request(call?, None).await }
+    }
+
+    /// Resolves once the CLI process has exited, or the transport is closed.
+    pub(crate) fn exited(&self) -> impl Future<Output = ()> + Send + 'static {
+        let exited = Arc::clone(&self.exited);
+        async move { exited.wait().await }
+    }
+
+    /// Close the transport (stdin EOF, then SIGTERM/SIGKILL) from a holder
+    /// that does not own the runtime; a later runtime close is a no-op.
+    pub(crate) async fn close_transport(&self) -> Result<()> {
+        let (reply, rx) = oneshot::channel();
+        if self
+            .cmd_tx
+            .send(IoCommand::Close {
+                graceful: true,
+                reply,
+            })
+            .is_err()
+        {
+            return Ok(());
+        }
+        rx.await.unwrap_or(Ok(()))
     }
 
     /// Restart the run-end ceiling.
@@ -748,6 +785,7 @@ impl Runtime {
             latest_commands: Mutex::new(None),
             run: Mutex::new(RunState::new()),
             closed: AtomicBool::new(false),
+            exited: Arc::new(Event::default()),
             request_counter: AtomicU64::new(0),
             bidirectional,
             ceiling_ms: run_end_ceiling_ms,
@@ -756,7 +794,12 @@ impl Runtime {
         let init = InitCall {
             call: shared.begin_control_request(init_request),
         };
-        let io = tokio::spawn(io_loop(transport, cmd_rx, frame_tx));
+        let io = tokio::spawn(io_loop(
+            transport,
+            cmd_rx,
+            frame_tx,
+            Arc::clone(&shared.exited),
+        ));
         let router = tokio::spawn(router_loop(
             Arc::clone(&shared),
             frame_rx,
@@ -984,11 +1027,22 @@ fn message_stream(
     .boxed()
 }
 
+/// Sets the exit event when the I/O task ends, however it ends.
+struct SetOnDrop(Arc<Event>);
+
+impl Drop for SetOnDrop {
+    fn drop(&mut self) {
+        self.0.set();
+    }
+}
+
 async fn io_loop(
     mut transport: Box<dyn Transport>,
     mut commands: mpsc::UnboundedReceiver<IoCommand>,
     frames: mpsc::UnboundedSender<ReadEvent>,
+    exited: Arc<Event>,
 ) -> Box<dyn Transport> {
+    let exited = SetOnDrop(exited);
     let mut reading = true;
     loop {
         let command = if reading {
@@ -1001,6 +1055,14 @@ async fn io_loop(
                         Ok(None) => ReadEvent::Eof,
                         Err(error) => ReadEvent::Error(error),
                     };
+                    // The subprocess transport reports end of output and a
+                    // failed exit only after reaping the CLI.
+                    if matches!(
+                        event,
+                        ReadEvent::Eof | ReadEvent::Error(ClaudeSDKError::Process(_))
+                    ) {
+                        exited.0.set();
+                    }
                     let keep_reading = matches!(event, ReadEvent::Frame(_));
                     if frames.send(event).is_err() || !keep_reading {
                         reading = false;
