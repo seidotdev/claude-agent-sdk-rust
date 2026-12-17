@@ -123,6 +123,11 @@ fn initialize_request_includes_agents_dynamic_prompt_and_skill_filter() {
                 background: Some(false),
                 effort: Some(sei_claude_agent_sdk::EffortLevel::High.into()),
                 permission_mode: Some(PermissionMode::Plan),
+                critical_system_reminder_experimental: None,
+                auto_compact_window: None,
+                omit_claude_md: None,
+                observer: None,
+                observer_message: None,
             },
         )
         .build();

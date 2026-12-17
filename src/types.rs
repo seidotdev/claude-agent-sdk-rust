@@ -596,6 +596,10 @@ impl StderrCallback {
 pub struct SDKPluginConfig {
     pub r#type: String,
     pub path: String,
+    /// Load skills, hooks, agents and commands from the plugin, but not its
+    /// MCP servers (`--plugin-dir-no-mcp`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_mcp_discovery: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

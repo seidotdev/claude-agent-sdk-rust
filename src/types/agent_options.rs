@@ -88,6 +88,32 @@ pub struct ClaudeAgentOptions {
     /// in an HTTP header: a character above U+00FF stops every request.
     /// `Some("")` sends no identifier (opt-out) and wins over `env`.
     pub client_app: Option<String>,
+    /// The trusted checkout `cwd` is a worktree of (`--project-config-root`).
+    /// Project settings, `.mcp.json` and the `.claude` config trees come from
+    /// here instead of `cwd`. Absolute path.
+    pub project_config_root: Option<String>,
+    /// Agent for the main thread (`--agent <name>`). The agent must be
+    /// defined in `agents` or in settings.
+    pub agent: Option<String>,
+    /// Verbose debug logging (`--debug`). Ignored when `debug_file` is set.
+    pub debug: bool,
+    /// Write debug logs to this file (`--debug-file <path>`); implies debug.
+    pub debug_file: Option<String>,
+    /// `false` keeps the session off disk (`--no-session-persistence`): it
+    /// cannot be resumed later. Cannot be combined with `session_store`.
+    /// Default `true`.
+    pub persist_session: bool,
+    /// Must be `true` to use `PermissionMode::BypassPermissions`
+    /// (`--allow-dangerously-skip-permissions`).
+    pub allow_dangerously_skip_permissions: bool,
+    /// Who answers permission prompts (`--permission-prompts`).
+    pub permission_prompts: Option<PermissionPrompts>,
+    /// Policy-tier settings from the embedding app (`--managed-settings
+    /// <json>`). A JSON object in the settings schema.
+    pub managed_settings: Option<serde_json::Value>,
+    /// Per-tool configuration for built-in tools (sent as environment
+    /// variables).
+    pub tool_config: Option<ToolConfig>,
 }
 
 impl Default for ClaudeAgentOptions {
@@ -149,6 +175,70 @@ impl Default for ClaudeAgentOptions {
             session_store_flush: SessionStoreFlushMode::Batched,
             load_timeout_ms: 60_000,
             client_app: None,
+            project_config_root: None,
+            agent: None,
+            debug: false,
+            debug_file: None,
+            persist_session: true,
+            allow_dangerously_skip_permissions: false,
+            permission_prompts: None,
+            managed_settings: None,
+            tool_config: None,
+        }
+    }
+}
+
+/// Who answers permission prompts (TS `permissionPrompts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PermissionPrompts {
+    /// This process answers, through `can_use_tool` or
+    /// `permission_prompt_tool_name` (the CLI default).
+    Host,
+    /// Nobody answers: anything that would prompt is denied at once, and
+    /// `can_use_tool` is never called.
+    None,
+}
+
+impl PermissionPrompts {
+    pub(crate) fn as_cli(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::None => "none",
+        }
+    }
+}
+
+/// Per-tool configuration for built-in tools (TS `ToolConfig`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_user_question: Option<AskUserQuestionConfig>,
+}
+
+/// `ToolConfig.askUserQuestion`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskUserQuestionConfig {
+    /// Content format for the `preview` field on question options
+    /// (`CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`). The CLI default is markdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_format: Option<QuestionPreviewFormat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QuestionPreviewFormat {
+    Markdown,
+    Html,
+}
+
+impl QuestionPreviewFormat {
+    pub(crate) fn as_env(self) -> &'static str {
+        match self {
+            Self::Markdown => "markdown",
+            Self::Html => "html",
         }
     }
 }

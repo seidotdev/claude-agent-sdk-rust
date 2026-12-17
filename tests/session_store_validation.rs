@@ -182,3 +182,34 @@ async fn list_sessions_from_store_degrades_rows_when_load_fails() {
     assert_eq!(bad.summary, "");
     assert_eq!(bad.last_modified, 10);
 }
+
+#[test]
+fn options_guards_match_ts() {
+    let same_fallback = ClaudeAgentOptions::builder()
+        .model("opus")
+        .fallback_model("opus")
+        .build();
+    let err = validate_session_store_options(&same_fallback).expect_err("same model");
+    assert!(err
+        .to_string()
+        .contains("Fallback model cannot be the same"));
+
+    let no_persist = ClaudeAgentOptions::builder()
+        .session_store(InMemorySessionStore::new())
+        .persist_session(false)
+        .build();
+    let err = validate_session_store_options(&no_persist).expect_err("store needs local writes");
+    assert!(err.to_string().contains("persist_session"));
+
+    let bad_managed = ClaudeAgentOptions::builder()
+        .managed_settings(serde_json::json!("x"))
+        .build();
+    assert!(validate_session_store_options(&bad_managed).is_err());
+
+    let fine = ClaudeAgentOptions::builder()
+        .model("opus")
+        .fallback_model("sonnet")
+        .persist_session(false)
+        .build();
+    validate_session_store_options(&fine).expect("valid");
+}

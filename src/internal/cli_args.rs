@@ -246,6 +246,16 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
         push_flag(&mut args, "--model", model);
     }
 
+    if let Some(agent) = options.agent.as_deref().filter(|v| !v.is_empty()) {
+        args.push(format!("--agent={agent}"));
+    }
+
+    if let Some(file) = options.debug_file.as_deref().filter(|v| !v.is_empty()) {
+        args.push(format!("--debug-file={file}"));
+    } else if options.debug {
+        args.push("--debug".to_string());
+    }
+
     if let Some(fallback) = options.fallback_model.as_deref().filter(|v| !v.is_empty()) {
         push_flag(&mut args, "--fallback-model", fallback);
     }
@@ -271,6 +281,14 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
         push_flag(&mut args, "--permission-mode", serialize_cli_value(&mode)?);
     }
 
+    if options.allow_dangerously_skip_permissions {
+        args.push("--allow-dangerously-skip-permissions".to_string());
+    }
+
+    if let Some(prompts) = options.permission_prompts {
+        args.push(format!("--permission-prompts={}", prompts.as_cli()));
+    }
+
     if options.continue_conversation {
         args.push("--continue".to_string());
     }
@@ -294,6 +312,10 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
 
     for dir in &options.add_dirs {
         push_flag(&mut args, "--add-dir", dir.clone());
+    }
+
+    if let Some(root) = &options.project_config_root {
+        args.push(format!("--project-config-root={root}"));
     }
 
     // In-process servers always reach the CLI, whichever way the external
@@ -375,7 +397,19 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
                 plugin.r#type
             )));
         }
-        push_flag(&mut args, "--plugin-dir", plugin.path.clone());
+        if plugin.skip_mcp_discovery == Some(true) {
+            args.push(format!("--plugin-dir-no-mcp={}", plugin.path));
+        } else {
+            push_flag(&mut args, "--plugin-dir", plugin.path.clone());
+        }
+    }
+
+    if !options.persist_session {
+        args.push("--no-session-persistence".to_string());
+    }
+
+    if let Some(managed) = &options.managed_settings {
+        push_flag(&mut args, "--managed-settings", managed.to_string());
     }
 
     for (flag, value) in &options.extra_args {
@@ -393,11 +427,11 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
             crate::types::ThinkingConfigType::Adaptive => {
                 push_flag(&mut args, "--thinking", "adaptive");
             }
-            crate::types::ThinkingConfigType::Enabled => {
-                if let Some(tokens) = thinking.budget_tokens {
-                    push_flag(&mut args, "--max-thinking-tokens", tokens.to_string());
-                }
-            }
+            crate::types::ThinkingConfigType::Enabled => match thinking.budget_tokens {
+                Some(tokens) => push_flag(&mut args, "--max-thinking-tokens", tokens.to_string()),
+                // As TS: `enabled` without a budget lets the model decide.
+                None => push_flag(&mut args, "--thinking", "adaptive"),
+            },
             crate::types::ThinkingConfigType::Disabled => {
                 push_flag(&mut args, "--thinking", "disabled");
             }
@@ -411,6 +445,8 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
                 );
             }
         }
+    } else if options.max_thinking_tokens == Some(0) {
+        push_flag(&mut args, "--thinking", "disabled");
     } else if let Some(tokens) = options.max_thinking_tokens {
         push_flag(&mut args, "--max-thinking-tokens", tokens.to_string());
     }

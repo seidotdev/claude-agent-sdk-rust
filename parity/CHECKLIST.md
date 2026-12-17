@@ -69,9 +69,9 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 |---|---|---|---|---|---|
 | `abortController` | 1731 | `client::ClaudeAgentClient::abort` | skip-ts-only | - | Rust cancellation: drop the client or stream, `disconnect()`, or `abort()`. No `AbortController` in Rust. |
 | `additionalDirectories` | 1736 | `types::agent_options::ClaudeAgentOptions::add_dirs` | done | argv_order_is_stable | `--add-dir` per entry. |
-| `projectConfigRoot` | 1746 | - | missing | - | `--project-config-root <abs>`. |
-| `agent` | 1765 | - | missing | - | `--agent <name>`. |
-| `agents` | 1781 | `types::agent_options::ClaudeAgentOptions::agents` | partial | initialize_request_includes_agents_dynamic_prompt_and_skill_filter | `types::config::AgentDefinition` lacks `autoCompactWindow`, `omitClaudeMd`, `observer`, `observerMessage`. |
+| `projectConfigRoot` | 1746 | `types::agent_options::ClaudeAgentOptions::project_config_root` | done | cli_flag_options_use_the_ts_flags | `--project-config-root=<path>`. |
+| `agent` | 1765 | `types::agent_options::ClaudeAgentOptions::agent` | done | cli_flag_options_use_the_ts_flags | Builder `main_agent` (`agent` adds a definition). `--agent=<name>`. |
+| `agents` | 1781 | `types::agent_options::ClaudeAgentOptions::agents` | done | initialize_request_includes_agents_dynamic_prompt_and_skill_filter, agent_definition_serializes_with_cli_camelcase_keys | `types::config::AgentDefinition` has every TS field. |
 | `allowedTools` | 1789 | `types::agent_options::ClaudeAgentOptions::allowed_tools` | done | argv_order_is_stable | none |
 | `canUseTool` | 1794 | `types::agent_options::ClaudeAgentOptions::can_use_tool` | partial | can_use_tool_control_request_can_allow | Rejects `permission_prompt_tool_name` like TS (can_use_tool_rejects_explicit_permission_prompt_tool_name). Context lacks fields; see section 4. |
 | `continue` | 1799 | `types::agent_options::ClaudeAgentOptions::continue_conversation` | done | argv_order_is_stable | none |
@@ -83,9 +83,9 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `executable` | 1877 | - | skip-ts-only | - | JS runtime choice (`bun`/`deno`/`node`); Rust spawns the native `claude` binary. |
 | `executableArgs` | 1881 | - | skip-ts-only | - | Same reason as `executable`. |
 | `extraArgs` | 1887 | `types::agent_options::ClaudeAgentOptions::extra_args` | done | extra_args_keep_insertion_order_position_and_equals_for_dash_values | none |
-| `fallbackModel` | 1894 | `types::agent_options::ClaudeAgentOptions::fallback_model` | partial | empty_values_are_not_sent | No error when it equals `model` (TS throws). |
+| `fallbackModel` | 1894 | `types::agent_options::ClaudeAgentOptions::fallback_model` | done | options_guards_match_ts | Equal to `model` fails before spawn, as TS. |
 | `enableFileCheckpointing` | 1905 | `types::agent_options::ClaudeAgentOptions::enable_file_checkpointing` | done | session_store_rejects_file_checkpointing_combo | Env `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`. |
-| `toolConfig` | 1916 | - | missing | - | Env `CLAUDE_CODE_QUESTION_*`. |
+| `toolConfig` | 1916 | `types::agent_options::ClaudeAgentOptions::tool_config` | done | tool_config_preview_format_goes_in_env | `types::ToolConfig`; `previewFormat` sets `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`. |
 | `forkSession` | 1921 | `types::agent_options::ClaudeAgentOptions::fork_session` | done | argv_order_is_stable | none |
 | `betas` | 1928 | `types::agent_options::ClaudeAgentOptions::betas` | done | serializes_permission_mode_and_betas_as_cli_wire_values | none |
 | `hooks` | 1942 | `types::agent_options::ClaudeAgentOptions::hooks` | done | hook_callback_request_invokes_registered_callback | Wire works for every event; typed gaps in section 3. |
@@ -94,7 +94,7 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `supportedDialogKinds` | 1999 | - | missing | - | Initialize `supportedDialogKinds`. |
 | `perTaskStopAffordance` | 2019 | - | missing | - | Initialize key. |
 | `askWhenAutoModeCannotCheck` | 2027 | - | missing | - | Initialize key. |
-| `persistSession` | 2037 | - | missing | - | `--no-session-persistence` when false; TS throws with `sessionStore`. |
+| `persistSession` | 2037 | `types::agent_options::ClaudeAgentOptions::persist_session` | done | cli_flag_options_use_the_ts_flags, options_guards_match_ts | `false` sends `--no-session-persistence`; with `session_store` fails before spawn. |
 | `sessionStore` | 2049 | `types::agent_options::ClaudeAgentOptions::session_store` | done | session_store_enables_session_mirror_flag | none |
 | `sessionStoreFlush` | 2057 | `types::agent_options::ClaudeAgentOptions::session_store_flush` | done | eager_enqueue_hands_off_without_waiting_and_keeps_append_order | none |
 | `loadTimeoutMs` | 2067 | `types::agent_options::ClaudeAgentOptions::load_timeout_ms` | done | - | none |
@@ -102,9 +102,9 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `includePartialMessages` | 2082 | `types::agent_options::ClaudeAgentOptions::include_partial_messages` | done | argv_order_is_stable | none |
 | `forwardSubagentText` | 2089 | `types::agent_options::ClaudeAgentOptions::forward_subagent_text` | done | initialize_request_sends_snapshot_forward_subagent_text_and_on_failure | none |
 | `verbatimPrompts` | 2113 | `types::agent_options::ClaudeAgentOptions::verbatim_prompts` | done | verbatim_prompts_stamps_every_outgoing_user_message | none |
-| `thinking` | 2126 | `types::agent_options::ClaudeAgentOptions::thinking` | partial | serializes_thinking_and_json_schema | `enabled` without a budget sends nothing; TS sends `--thinking=adaptive`. |
+| `thinking` | 2126 | `types::agent_options::ClaudeAgentOptions::thinking` | done | serializes_thinking_and_json_schema, thinking_edge_cases_match_ts | `enabled` without a budget sends `--thinking adaptive`, as TS. |
 | `effort` | 2133 | `types::agent_options::ClaudeAgentOptions::effort` | done | serializes_effort_level_as_cli_wire_value | none |
-| `maxThinkingTokens` | 2142 | `types::agent_options::ClaudeAgentOptions::max_thinking_tokens` | partial | - | `0` sends `--max-thinking-tokens 0`; TS sends `--thinking=disabled`. |
+| `maxThinkingTokens` | 2142 | `types::agent_options::ClaudeAgentOptions::max_thinking_tokens` | done | thinking_edge_cases_match_ts | `0` sends `--thinking disabled`, as TS. |
 | `maxTurns` | 2147 | `types::agent_options::ClaudeAgentOptions::max_turns` | done | empty_values_are_not_sent | none |
 | `maxBudgetUsd` | 2152 | `types::agent_options::ClaudeAgentOptions::max_budget_usd` | done | argv_order_is_stable | JS number formatting (`1`, not `1.0`). |
 | `taskBudget` | 2160 | `types::agent_options::ClaudeAgentOptions::task_budget` | done | serializes_session_and_control_flags | none |
@@ -115,10 +115,10 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `pathToClaudeCodeExecutable` | 2231 | `types::agent_options::ClaudeAgentOptions::cli_path` | done | fallback_locations_order | none |
 | `permissionMode` | 2246 | `types::agent_options::ClaudeAgentOptions::permission_mode` | done | serializes_permission_mode_and_betas_as_cli_wire_values | none |
 | `planModeInstructions` | 2253 | - | missing | - | Initialize key. |
-| `allowDangerouslySkipPermissions` | 2258 | - | missing | - | `--allow-dangerously-skip-permissions`. |
+| `allowDangerouslySkipPermissions` | 2258 | `types::agent_options::ClaudeAgentOptions::allow_dangerously_skip_permissions` | done | cli_flag_options_use_the_ts_flags | none |
 | `permissionPromptToolName` | 2263 | `types::agent_options::ClaudeAgentOptions::permission_prompt_tool_name` | done | empty_values_are_not_sent | none |
-| `permissionPrompts` | 2272 | - | missing | - | `--permission-prompts host\|none`. |
-| `plugins` | 2287 | `types::agent_options::ClaudeAgentOptions::plugins` | partial | any_tools_preset_maps_to_default_and_empty_plugin_path_is_forwarded | `types::SDKPluginConfig` lacks `skipMcpDiscovery` (`--plugin-dir-no-mcp`). |
+| `permissionPrompts` | 2272 | `types::agent_options::ClaudeAgentOptions::permission_prompts` | done | cli_flag_options_use_the_ts_flags | `types::PermissionPrompts`; `--permission-prompts=host\|none`. |
+| `plugins` | 2287 | `types::agent_options::ClaudeAgentOptions::plugins` | done | any_tools_preset_maps_to_default_and_empty_plugin_path_is_forwarded, cli_flag_options_use_the_ts_flags | `skip_mcp_discovery` sends `--plugin-dir-no-mcp=<path>`. |
 | `pluginDelivery` | 2302 | - | missing | - | `argv` is the TS default. |
 | `promptSuggestions` | 2328 | - | missing | - | Initialize key. |
 | `agentProgressSummaries` | 2346 | - | missing | - | Initialize key. |
@@ -128,12 +128,12 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `resumeDropsTurn` | 2416 | `types::agent_options::ClaudeAgentOptions::resume_drops_turn` | done | resume_session_at_and_drops_turn_flags | none |
 | `sandbox` | 2485 | `types::agent_options::ClaudeAgentOptions::sandbox` | done | sandbox_settings_are_merged_into_settings_json | Merged into `--settings`. |
 | `settings` | 2503 | `types::agent_options::ClaudeAgentOptions::settings` | partial | empty_values_are_not_sent | Path/JSON string only; no object form, no initialize delivery. |
-| `managedSettings` | 2544 | - | missing | - | `--managed-settings <json>`. |
+| `managedSettings` | 2544 | `types::agent_options::ClaudeAgentOptions::managed_settings` | done | cli_flag_options_use_the_ts_flags, options_guards_match_ts | `serde_json::Value` object; `--managed-settings <json>` (TS hides `managedSettingsDelivery`). |
 | `settingsDelivery` | 2574 | - | missing | - | Needs the CLI-version gate (DECISIONS Q7). |
 | `settingSources` | 2592 | `types::agent_options::ClaudeAgentOptions::setting_sources` | done | serializes_session_and_control_flags, skills_config_adds_skill_tool_without_setting_sources | Sent only when set, as TS (`skills` no longer implies it). |
 | `skills` | 2615 | `types::agent_options::ClaudeAgentOptions::skills` | done | skills_all_deduplicates_skill_tool_and_respects_explicit_setting_sources | none |
-| `debug` | 2623 | - | missing | - | `--debug`. |
-| `debugFile` | 2628 | - | missing | - | `--debug-file <path>`. |
+| `debug` | 2623 | `types::agent_options::ClaudeAgentOptions::debug` | done | cli_flag_options_use_the_ts_flags | none |
+| `debugFile` | 2628 | `types::agent_options::ClaudeAgentOptions::debug_file` | done | cli_flag_options_use_the_ts_flags | `--debug-file=<path>`; wins over `debug`. |
 | `stderr` | 2633 | `types::agent_options::ClaudeAgentOptions::stderr` | done | subprocess_stderr_callback_receives_lines | none |
 | `strictMcpConfig` | 2641 | `types::agent_options::ClaudeAgentOptions::strict_mcp_config` | done | serializes_session_and_control_flags | none |
 | `systemPrompt` | 2743 | `types::agent_options::ClaudeAgentOptions::system_prompt` | partial | custom_system_prompt_uses_system_prompt_flag_and_setters_are_exclusive | argv, not initialize; no `string[]` form. Also `system_prompt_preset`, `system_prompt_custom`, `system_prompt_file` (Rust extension). |

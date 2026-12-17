@@ -102,6 +102,27 @@ pub struct AgentDefinition {
     pub effort: Option<AgentEffort>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<PermissionMode>,
+    /// Experimental: critical reminder added to the system prompt.
+    #[serde(
+        rename = "criticalSystemReminder_EXPERIMENTAL",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub critical_system_reminder_experimental: Option<String>,
+    /// Token count at which this agent compacts its own conversation when it
+    /// runs as a subagent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_compact_window: Option<u64>,
+    /// Run without the user, project and local CLAUDE.md files when it runs as
+    /// a subagent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub omit_claude_md: Option<bool>,
+    /// Agent type (or comma-separated list of up to four) spawned as a
+    /// background observer whenever this agent runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observer: Option<String>,
+    /// Postamble appended to each activity digest sent to the observer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observer_message: Option<String>,
 }
 
 impl AgentDefinition {

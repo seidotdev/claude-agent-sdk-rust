@@ -140,8 +140,21 @@ fn agent_definition_serializes_with_cli_camelcase_keys() {
         background: None,
         effort: None,
         permission_mode: None,
+        critical_system_reminder_experimental: Some("stay focused".to_string()),
+        auto_compact_window: Some(50_000),
+        omit_claude_md: Some(true),
+        observer: Some("watcher".to_string()),
+        observer_message: Some("be brief".to_string()),
     };
     let payload = serde_json::to_value(agent).unwrap();
+    assert_eq!(
+        payload["criticalSystemReminder_EXPERIMENTAL"],
+        "stay focused"
+    );
+    assert_eq!(payload["autoCompactWindow"], 50_000);
+    assert_eq!(payload["omitClaudeMd"], true);
+    assert_eq!(payload["observer"], "watcher");
+    assert_eq!(payload["observerMessage"], "be brief");
 
     assert_eq!(
         payload["disallowedTools"],

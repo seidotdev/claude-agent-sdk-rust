@@ -266,6 +266,7 @@ fn unsupported_plugin_type_is_rejected() {
         .plugin(crate::types::SDKPluginConfig {
             r#type: "remote".to_string(),
             path: "/tmp/plugin".to_string(),
+            skip_mcp_discovery: None,
         })
         .build();
 
@@ -386,6 +387,7 @@ fn extra_args_keep_insertion_order_position_and_equals_for_dash_values() {
             .plugin(crate::types::SDKPluginConfig {
                 r#type: "local".to_string(),
                 path: "/p".to_string(),
+                skip_mcp_discovery: None,
             })
             .extra_arg("zeta", None)
             .extra_arg("alpha", Some("value".to_string()))
@@ -509,6 +511,7 @@ fn any_tools_preset_maps_to_default_and_empty_plugin_path_is_forwarded() {
             .plugin(crate::types::SDKPluginConfig {
                 r#type: "local".to_string(),
                 path: String::new(),
+                skip_mcp_discovery: None,
             })
             .build(),
     );
@@ -775,4 +778,93 @@ fn external_mcp_server_with_same_name_replaces_sdk_server() {
     let configs = mcp_config_values(&args_for(options));
     let value: serde_json::Value = serde_json::from_str(&configs[0]).unwrap();
     assert_eq!(value["mcpServers"]["local"]["command"], "docs-server");
+}
+
+#[test]
+fn cli_flag_options_use_the_ts_flags() {
+    let options = ClaudeAgentOptions::builder()
+        .model("opus")
+        .main_agent("reviewer")
+        .project_config_root("/repo")
+        .debug(true)
+        .persist_session(false)
+        .allow_dangerously_skip_permissions(true)
+        .permission_prompts(crate::types::PermissionPrompts::None)
+        .managed_settings(serde_json::json!({"permissions": {"deny": ["Bash"]}}))
+        .plugins(vec![
+            crate::types::SDKPluginConfig {
+                r#type: "local".to_string(),
+                path: "/no-mcp".to_string(),
+                skip_mcp_discovery: Some(true),
+            },
+            crate::types::SDKPluginConfig {
+                r#type: "local".to_string(),
+                path: "/with-mcp".to_string(),
+                skip_mcp_discovery: Some(false),
+            },
+        ])
+        .build();
+    let args = args_for(options);
+    for flag in [
+        "--agent=reviewer",
+        "--project-config-root=/repo",
+        "--debug",
+        "--no-session-persistence",
+        "--allow-dangerously-skip-permissions",
+        "--permission-prompts=none",
+        "--plugin-dir-no-mcp=/no-mcp",
+    ] {
+        assert!(args.iter().any(|arg| arg == flag), "{flag} in {args:?}");
+    }
+    assert_eq!(flag_value(&args, "--plugin-dir"), Some("/with-mcp"));
+    assert_eq!(
+        flag_value(&args, "--managed-settings"),
+        Some(r#"{"permissions":{"deny":["Bash"]}}"#)
+    );
+
+    // `debug_file` wins over `debug`; defaults send none of these flags.
+    let args = args_for(
+        ClaudeAgentOptions::builder()
+            .debug(true)
+            .debug_file("/tmp/d.log")
+            .build(),
+    );
+    assert!(args.iter().any(|arg| arg == "--debug-file=/tmp/d.log"));
+    assert!(!args.iter().any(|arg| arg == "--debug"));
+    let args = args_for(ClaudeAgentOptions::default());
+    for flag in [
+        "--no-session-persistence",
+        "--debug",
+        "--permission-prompts",
+    ] {
+        assert!(!args.iter().any(|arg| arg.starts_with(flag)), "{flag}");
+    }
+}
+
+#[test]
+fn thinking_edge_cases_match_ts() {
+    let enabled_without_budget = args_for(
+        ClaudeAgentOptions::builder()
+            .thinking(ThinkingConfig {
+                r#type: ThinkingConfigType::Enabled,
+                budget_tokens: None,
+                display: None,
+            })
+            .build(),
+    );
+    assert_eq!(
+        flag_value(&enabled_without_budget, "--thinking"),
+        Some("adaptive")
+    );
+    assert_eq!(
+        flag_value(&enabled_without_budget, "--max-thinking-tokens"),
+        None
+    );
+
+    let zero = args_for(ClaudeAgentOptions::builder().max_thinking_tokens(0).build());
+    assert_eq!(flag_value(&zero, "--thinking"), Some("disabled"));
+    assert_eq!(flag_value(&zero, "--max-thinking-tokens"), None);
+
+    let budget = args_for(ClaudeAgentOptions::builder().max_thinking_tokens(8).build());
+    assert_eq!(flag_value(&budget, "--max-thinking-tokens"), Some("8"));
 }

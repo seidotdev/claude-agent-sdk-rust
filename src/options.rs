@@ -478,6 +478,63 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
+    /// The trusted checkout `cwd` is a worktree of
+    /// (`--project-config-root`). Absolute path.
+    pub fn project_config_root(mut self, root: impl Into<String>) -> Self {
+        self.options.project_config_root = Some(root.into());
+        self
+    }
+
+    /// Run the main thread as this agent (TS `agent`, `--agent <name>`).
+    /// Define it with [`agent`](Self::agent) or in settings.
+    pub fn main_agent(mut self, name: impl Into<String>) -> Self {
+        self.options.agent = Some(name.into());
+        self
+    }
+
+    /// Verbose debug logging (`--debug`).
+    pub fn debug(mut self, debug: bool) -> Self {
+        self.options.debug = debug;
+        self
+    }
+
+    /// Write debug logs to `path` (`--debug-file`); implies debug.
+    pub fn debug_file(mut self, path: impl Into<String>) -> Self {
+        self.options.debug_file = Some(path.into());
+        self
+    }
+
+    /// `false` keeps the session off disk (`--no-session-persistence`).
+    pub fn persist_session(mut self, persist: bool) -> Self {
+        self.options.persist_session = persist;
+        self
+    }
+
+    /// Required for `PermissionMode::BypassPermissions`.
+    pub fn allow_dangerously_skip_permissions(mut self, allow: bool) -> Self {
+        self.options.allow_dangerously_skip_permissions = allow;
+        self
+    }
+
+    /// Who answers permission prompts (`--permission-prompts`).
+    pub fn permission_prompts(mut self, prompts: PermissionPrompts) -> Self {
+        self.options.permission_prompts = Some(prompts);
+        self
+    }
+
+    /// Policy-tier settings from the embedding app (`--managed-settings`).
+    /// Must be a JSON object.
+    pub fn managed_settings(mut self, settings: serde_json::Value) -> Self {
+        self.options.managed_settings = Some(settings);
+        self
+    }
+
+    /// Per-tool configuration for built-in tools.
+    pub fn tool_config(mut self, config: ToolConfig) -> Self {
+        self.options.tool_config = Some(config);
+        self
+    }
+
     pub fn build(self) -> ClaudeAgentOptions {
         self.options
     }

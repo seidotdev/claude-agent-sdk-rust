@@ -154,6 +154,15 @@ pub struct TransportOptions {
     pub session_store_enabled: bool,
     pub client_app: Option<String>,
     pub verbatim_prompts: bool,
+    pub project_config_root: Option<String>,
+    pub agent: Option<String>,
+    pub debug: bool,
+    pub debug_file: Option<String>,
+    pub persist_session: bool,
+    pub allow_dangerously_skip_permissions: bool,
+    pub permission_prompts: Option<crate::types::PermissionPrompts>,
+    pub managed_settings: Option<serde_json::Value>,
+    pub tool_config: Option<crate::types::ToolConfig>,
 }
 
 impl From<&ClaudeAgentOptions> for TransportOptions {
@@ -213,6 +222,15 @@ impl From<&ClaudeAgentOptions> for TransportOptions {
             session_store_enabled: opts.session_store.is_some(),
             client_app: opts.client_app.clone(),
             verbatim_prompts: opts.verbatim_prompts,
+            project_config_root: opts.project_config_root.clone(),
+            agent: opts.agent.clone(),
+            debug: opts.debug,
+            debug_file: opts.debug_file.clone(),
+            persist_session: opts.persist_session,
+            allow_dangerously_skip_permissions: opts.allow_dangerously_skip_permissions,
+            permission_prompts: opts.permission_prompts,
+            managed_settings: opts.managed_settings.clone(),
+            tool_config: opts.tool_config.clone(),
         }
     }
 }
@@ -545,6 +563,18 @@ where
         env.insert(
             "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING".to_string(),
             "true".to_string(),
+        );
+    }
+
+    if let Some(format) = options
+        .tool_config
+        .as_ref()
+        .and_then(|config| config.ask_user_question.as_ref())
+        .and_then(|question| question.preview_format)
+    {
+        env.insert(
+            "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT".to_string(),
+            format.as_env().to_string(),
         );
     }
 
@@ -911,6 +941,23 @@ mod tests {
         assert_eq!(
             env.get("TRACEPARENT").map(String::as_str),
             Some("explicit-trace")
+        );
+    }
+
+    #[test]
+    fn tool_config_preview_format_goes_in_env() {
+        let options = crate::types::ClaudeAgentOptions::builder()
+            .tool_config(crate::types::ToolConfig {
+                ask_user_question: Some(crate::types::AskUserQuestionConfig {
+                    preview_format: Some(crate::types::QuestionPreviewFormat::Html),
+                }),
+            })
+            .build();
+        let env = build_process_env(Vec::new(), &TransportOptions::from(&options));
+        assert_eq!(
+            env.get("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT")
+                .map(String::as_str),
+            Some("html")
         );
     }
 

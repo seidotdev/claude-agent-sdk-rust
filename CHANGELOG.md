@@ -64,6 +64,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request, top-level export and `SDKMessage` member, with its Rust mapping,
   status and verifying test.
 - GitHub Actions CI: fmt, clippy `-D warnings`, tests, MSRV check.
+- CLI-flag options from TS: `project_config_root` (`--project-config-root`),
+  `agent` (builder `main_agent`, `--agent`), `debug` / `debug_file`,
+  `persist_session` (`false` sends `--no-session-persistence`),
+  `allow_dangerously_skip_permissions`, `permission_prompts` (`Host`/`None`),
+  `managed_settings` (`--managed-settings <json>`), `tool_config`
+  (`askUserQuestion.previewFormat`, sent as
+  `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`), `SDKPluginConfig::skip_mcp_discovery`
+  (`--plugin-dir-no-mcp`), and the `AgentDefinition` fields
+  `critical_system_reminder_experimental`, `auto_compact_window`,
+  `omit_claude_md`, `observer`, `observer_message`.
+- TS validation guards: `fallback_model` equal to `model`, `persist_session =
+  false` with `session_store`, and a non-object `managed_settings` fail before
+  spawn.
+
+### Fixed
+
+- `thinking` `enabled` without a budget now sends `--thinking adaptive` (it sent
+  nothing), and `max_thinking_tokens = 0` sends `--thinking disabled` (it sent
+  `--max-thinking-tokens 0`), as TS does.
 
 ## [0.5.1] - 2026-11-26
 
