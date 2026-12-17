@@ -939,6 +939,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn managed_sources_merge_when_the_top_source_says_so() {
+        let fx = Fixture::new();
+        fx.write(
+            "managed/managed-settings.json",
+            r#"{"model":"file","permissions":{"deny":["B"],"defaultMode":"plan"},
+                "allowManagedHooksOnly":true,"disableAllHooks":false,
+                "apiKeyHelper":"/bin/key","modelOverrides":{"a":"b"}}"#,
+        );
+        let top = map(json!({
+            "managedSourcesBehavior": "merge",
+            "model": "remote",
+            "permissions": {"deny": ["A"]}
+        }));
+        let merged = fx
+            .resolve(ResolveSettingsOptions {
+                server_managed_settings: Some(top.clone()),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            Value::Object(merged.effective.clone()),
+            json!({
+                "model": "remote",
+                "permissions": {"deny": ["A", "B"]},
+                "allowManagedHooksOnly": true,
+                "modelOverrides": {"a": "b"}
+            })
+        );
+        assert_eq!(
+            merged.provenance["model"].policy_origin.as_deref(),
+            Some("remote")
+        );
+
+        // Without the switch the top source wins whole.
+        let mut first_wins = top;
+        first_wins.remove("managedSourcesBehavior");
+        let alone = fx
+            .resolve(ResolveSettingsOptions {
+                server_managed_settings: Some(first_wins),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(alone.effective["permissions"], json!({"deny": ["A"]}));
+        assert!(!alone.effective.contains_key("allowManagedHooksOnly"));
+    }
+
+    #[tokio::test]
     async fn host_managed_settings_yield_to_an_admin_unless_it_merges() {
         let fx = Fixture::new();
         let host = map(json!({"model": "host", "permissions": {"deny": ["Bash"]}}));

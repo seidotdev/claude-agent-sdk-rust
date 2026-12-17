@@ -219,6 +219,7 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
     };
     let (mdm_rank, file_rank) = (rank(&mdm.settings), rank(&file.settings));
     let remote_wins = remote.is_some() && remote_rank >= mdm_rank.max(file_rank);
+    let remote_doc = remote.clone();
     let remote_lost = remote.clone().filter(|_| !remote_wins);
     let remote_tier = remote.filter(|_| remote_wins).map(|mut settings| {
         // Server-managed settings cannot turn Remote Control on.
@@ -267,10 +268,24 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         .filter(|(origin, _)| *origin != "remote")
         .map(|(_, settings)| settings.clone())
         .collect();
+    // TS `rn`: the mode of the highest document that sets one or wins.
+    let mdm_wins = mdm.settings.is_some() && mdm_rank >= file_rank;
+    let mode = [
+        (remote_doc.as_ref(), remote_wins),
+        (mdm.settings.as_ref(), mdm_wins),
+        (file.settings.as_ref(), true),
+    ]
+    .into_iter()
+    .find_map(|(doc, wins)| doc.filter(|doc| wins || doc.contains_key("managedSourcesBehavior")))
+    .and_then(|doc| doc.get("managedSourcesBehavior"))
+    .and_then(Value::as_str);
     let admin = tiers.first().map(|(_, winner)| {
         let mut admin = winner.clone();
         admin.remove("managedSourcesBehavior");
-        if !losing_docs.is_empty() {
+        if mode == Some("merge") && tiers.len() >= 2 {
+            let lower: Vec<JsonMap> = tiers[1..].iter().map(|(_, doc)| doc.clone()).collect();
+            admin = merge_tiers(admin, winner, &lower);
+        } else if !losing_docs.is_empty() {
             bind_losing_tiers(&mut admin, winner, &losing_docs);
         }
         admin
@@ -968,10 +983,53 @@ fn restrictive_sandbox_values(settings: &JsonMap) -> JsonMap {
         .unwrap_or_default()
 }
 
-/// TS `Hi` / `lO` under first-wins: a server-managed or MDM document that
-/// lost to a lower source still binds with the strictest value any of them
-/// sets for each restrictive key.
-fn bind_losing_tiers(admin: &mut JsonMap, winner: &JsonMap, losing: &[JsonMap]) {
+/// Keys a lower tier never contributes under `managedSourcesBehavior`
+/// (TS `yR`): credential and sign-in helpers, `env`, the picker and the
+/// composition keys.
+const TOP_TIER_ONLY: [&str; 22] = [
+    "apiKeyHelper",
+    "awsAuthRefresh",
+    "awsCredentialExport",
+    "gcpAuthRefresh",
+    "customHeadersHelper",
+    "otelHeadersHelper",
+    "proxyAuthHelper",
+    "forceLoginOrgUUID",
+    "forceLoginMethod",
+    "forceLoginGatewayUrl",
+    "gatewayInternalNetworks",
+    "inferenceIdpOidc",
+    "allowNestedModelAccessUnderForceLogin",
+    "parentSettingsBehavior",
+    "env",
+    "modelPicker",
+    "policyHelper",
+    "policyHelpers",
+    "managedSourcesBehavior",
+    "wslInheritsWindowsSettings",
+    "modelCatalogUrl",
+    "modelCatalogPublicKey",
+];
+/// Nested keys a lower tier never contributes (TS `Wk`).
+const TOP_TIER_ONLY_PATHS: [&[&str]; 3] = [
+    &["permissions", "defaultMode"],
+    &["modelPicker", "replaceBuiltInOptions"],
+    &["sandbox", "network", "tlsTerminate", "onlyWhereNeeded"],
+];
+/// Lists a higher tier replaces whole when merging tiers (TS `QO`, `nv`).
+const REPLACED_LISTS: [&str; 7] = [
+    "allowedMcpServers",
+    "availableModels",
+    "strictKnownMarketplaces",
+    "allowedChannelPlugins",
+    "allowedProviders",
+    "awsPairs",
+    "ripgrep",
+];
+
+/// TS `ea`'s view of a lower tier: a sandbox block scoped to other
+/// platforms is dropped (one scoped to this one loses the scope).
+fn scope_sandbox(mut doc: JsonMap) -> JsonMap {
     let platform = if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(windows) {
@@ -979,28 +1037,120 @@ fn bind_losing_tiers(admin: &mut JsonMap, winner: &JsonMap, losing: &[JsonMap]) 
     } else {
         "linux"
     };
-    let losing: Vec<JsonMap> = losing
-        .iter()
-        .cloned()
-        .map(|mut doc| {
-            // A sandbox block scoped to other platforms does not bind here.
-            let scoped = path(&doc, &["sandbox", "enabledPlatforms"]).cloned();
-            if let Some(platforms) = scoped {
-                let here = platforms
-                    .as_array()
-                    .is_some_and(|list| list.contains(&json!(platform)));
-                match doc.get_mut("sandbox").and_then(Value::as_object_mut) {
-                    Some(sandbox) if here => {
-                        sandbox.remove("enabledPlatforms");
-                    }
-                    _ => {
-                        doc.remove("sandbox");
-                    }
-                }
+    if let Some(platforms) = path(&doc, &["sandbox", "enabledPlatforms"]).cloned() {
+        let here = platforms
+            .as_array()
+            .is_some_and(|list| list.contains(&json!(platform)));
+        match doc.get_mut("sandbox").and_then(Value::as_object_mut) {
+            Some(sandbox) if here => {
+                sandbox.remove("enabledPlatforms");
             }
-            doc
+            _ => {
+                doc.remove("sandbox");
+            }
+        }
+    }
+    doc
+}
+
+/// TS `ea` under `managedSourcesBehavior: "merge"`: every admin tier
+/// merges, lowest first, the top one last; lower tiers give no
+/// [`TOP_TIER_ONLY`] key and only restrictive values of restrictive keys.
+fn merge_tiers(top: JsonMap, winner: &JsonMap, lower: &[JsonMap]) -> JsonMap {
+    let lower: Vec<JsonMap> = lower
+        .iter()
+        .map(|doc| {
+            let mut doc: JsonMap = doc
+                .iter()
+                .filter(|(key, _)| !TOP_TIER_ONLY.contains(&key.as_str()))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            for keys in TOP_TIER_ONLY_PATHS {
+                remove_path(&mut doc, keys);
+            }
+            scope_sandbox(doc)
         })
         .collect();
+    let mut merged = JsonMap::new();
+    for doc in lower.iter().rev() {
+        merge_admin(&mut merged, doc);
+    }
+    merge_admin(&mut merged, &top);
+    bind_tiers(&mut merged, winner, &lower);
+    // TS `ev`: `modelOverrides` comes whole from the highest tier that sets
+    // it, unless a higher tier sets `availableModels`.
+    let docs: Vec<&JsonMap> = std::iter::once(winner).chain(lower.iter()).collect();
+    let models = docs.iter().position(|d| d.contains_key("availableModels"));
+    let overrides = docs.iter().position(|d| d.contains_key("modelOverrides"));
+    match overrides.filter(|o| models.is_none_or(|m| o <= &m)) {
+        Some(index) => {
+            merged.insert(
+                "modelOverrides".into(),
+                docs[index]["modelOverrides"].clone(),
+            );
+        }
+        None => {
+            merged.remove("modelOverrides");
+        }
+    }
+    merged
+}
+
+/// lodash `mergeWith` with TS `mp`: [`REPLACED_LISTS`] are replaced, other
+/// lists put the newer items first without repeated scalars
+/// (`fallbackModel` is replaced), then as [`merge`].
+fn merge_admin(target: &mut JsonMap, source: &JsonMap) {
+    for (key, value) in source {
+        let replaced = REPLACED_LISTS.contains(&key.as_str());
+        match (target.get_mut(key), value) {
+            (Some(Value::Array(old)), Value::Array(new)) if !replaced && key != "fallbackModel" => {
+                // shortcut: `awsPairs` is replaced, not re-paired as TS `VO`
+                // does; port that when a caller merges credential pairs.
+                let mut items = new.clone();
+                for item in old.iter() {
+                    if item.is_object() || item.is_array() || !items.contains(item) {
+                        items.push(item.clone());
+                    }
+                }
+                *old = items;
+            }
+            (Some(Value::Object(old)), Value::Object(new)) if !replaced && key != "modelPicker" => {
+                if key == "extraKnownMarketplaces" || key == "managedMcpServers" {
+                    old.extend(new.clone());
+                } else {
+                    merge_admin(old, new);
+                }
+            }
+            _ => {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+    }
+}
+
+fn remove_path(map: &mut JsonMap, keys: &[&str]) {
+    let (last, parents) = keys.split_last().expect("non-empty path");
+    let mut target = map;
+    for key in parents {
+        match target.get_mut(*key).and_then(Value::as_object_mut) {
+            Some(next) => target = next,
+            None => return,
+        }
+    }
+    target.remove(*last);
+}
+
+/// TS `Hi` / `lO` under first-wins: a server-managed or MDM document that
+/// lost to a lower source still binds with the strictest value any of them
+/// sets for each restrictive key.
+fn bind_losing_tiers(admin: &mut JsonMap, winner: &JsonMap, losing: &[JsonMap]) {
+    let losing: Vec<JsonMap> = losing.iter().cloned().map(scope_sandbox).collect();
+    bind_tiers(admin, winner, &losing);
+}
+
+/// TS `LO`: each restrictive key takes the strictest value any tier sets;
+/// one no tier sets restrictively keeps only the top tier's value.
+fn bind_tiers(admin: &mut JsonMap, winner: &JsonMap, losing: &[JsonMap]) {
     let docs: Vec<&JsonMap> = std::iter::once(winner).chain(losing.iter()).collect();
     for (keys, values) in restrictive_keys() {
         let strictest = docs
@@ -1012,6 +1162,8 @@ fn bind_losing_tiers(admin: &mut JsonMap, winner: &JsonMap, losing: &[JsonMap]) 
             .min();
         if let Some(index) = strictest {
             set_path(admin, &keys, values[index].clone());
+        } else if path(winner, &keys).is_none() {
+            remove_path(admin, &keys);
         }
     }
     if admin.get("strictPluginOnlyCustomization") != Some(&Value::Bool(true)) {
@@ -1030,6 +1182,8 @@ fn bind_losing_tiers(admin: &mut JsonMap, winner: &JsonMap, losing: &[JsonMap]) 
         }
         if !union.is_empty() {
             admin.insert("strictPluginOnlyCustomization".into(), Value::Array(union));
+        } else if !winner.contains_key("strictPluginOnlyCustomization") {
+            admin.remove("strictPluginOnlyCustomization");
         }
     }
 }
