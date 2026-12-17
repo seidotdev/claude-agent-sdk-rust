@@ -474,7 +474,7 @@ fn js_regex(source: &str, flags: &str) -> regex::Regex {
         .unwrap_or_else(|err| panic!("schema regex {source}: {err}"))
 }
 
-pub(super) fn js_regex_source(source: &str, flags: &str) -> String {
+fn js_regex_source(source: &str, flags: &str) -> String {
     let mut out = String::new();
     if flags.contains('i') {
         out.push_str("(?i)");
@@ -1089,15 +1089,15 @@ fn credential_mask_ok(entry: Option<&JsonMap>) -> bool {
     true
 }
 
-/// The capturing groups of a JS pattern (TS `H_`: `new RegExp(p)`), or
-/// `None` when it does not compile. `fancy-regex` takes the lookaround and
-/// backreferences JS has. shortcut: JS's lenient corners differ (`(?i)` and
-/// `x{2,1}` pass here, a bare `\k<n>` or `\c` does not); port a JS regex
-/// parser if a mask pattern needs them.
-fn js_capture_groups(pattern: &str) -> Option<usize> {
-    fancy_regex::Regex::new(&js_regex_source(pattern, ""))
-        .ok()
-        .map(|re| re.captures_len() - 1)
+/// The capturing groups of `new RegExp(pattern)` (no flags), counted as TS
+/// `H_` does (`new RegExp(source + "|").exec("")`), or `None` when JS
+/// rejects the pattern. shortcut: `regress` still accepts a quantified `\b`
+/// or `\B` and a class range whose end is an astral character, both of
+/// which JS rejects without `u`; check upstream if a pattern needs them.
+pub(super) fn js_capture_groups(pattern: &str) -> Option<usize> {
+    regress::Regex::new(pattern).ok()?;
+    let either = regress::Regex::new(&format!("{pattern}|")).ok()?;
+    either.find("").map(|m| m.captures.len())
 }
 
 /// TS `Za`: a managed MCP server name.
@@ -2212,6 +2212,56 @@ mod tests {
         // No capturing group, or not a JS pattern: the file does not load.
         for extract in ["(?:x)", "["] {
             assert_eq!(parse_doc(mask(extract)), None, "{extract}");
+        }
+        // `new RegExp(p)` with no flags, then TS `H_`'s group count; values
+        // from node v26.15.0 (`None`: SyntaxError).
+        let node: &[(&str, Option<usize>)] = &[
+            (r"(?=a)a", Some(0)),
+            (r"(?<=a+)b", Some(0)),
+            (r"(?P<name>a)", None),
+            (r"(?<name>a)\k<name>", Some(1)),
+            (r"\k<name>", Some(0)),
+            (r"(?<n>a)\k<m>", None),
+            (r"(?i)a", None),
+            (r"(?i:a)", Some(0)),
+            (r"\q", Some(0)),
+            (r"\-", Some(0)),
+            (r"\/", Some(0)),
+            (r"\_", Some(0)),
+            (r"a{,2}", Some(0)),
+            (r"a{2", Some(0)),
+            (r"a{2,1}", None),
+            (r"a{1}{2}", None),
+            (r"]", Some(0)),
+            (r"{", Some(0)),
+            (r"\c", Some(0)),
+            (r"[\c]", Some(0)),
+            (r"[\w-z]", Some(0)),
+            (r"[a-\w]", Some(0)),
+            (r"[b-a]", None),
+            (r"[]", Some(0)),
+            (r"[^]", Some(0)),
+            (r"\p{L}", Some(0)),
+            (r"\1", Some(0)),
+            (r"(a)\1", Some(1)),
+            (r"(a)\2", Some(1)),
+            (r"\01", Some(0)),
+            (r"(?<a>x)(?<a>y)", None),
+            (r"(?<a>x)|(?<a>y)", Some(2)),
+            (r"(?<1a>x)", None),
+            (r"\ud800", Some(0)),
+            (r"[😀]", Some(0)),
+            ("\u{1F600}{2}", Some(0)),
+            (r"\u{1F600}", Some(0)),
+            (r"\x4", Some(0)),
+            (r"(?=a)*", Some(0)),
+            (r"(?<=a)*", None),
+            (r"^*", None),
+            (r"x{99999999999}", Some(0)),
+            (r"^(?:(a)|b)$", Some(1)),
+        ];
+        for &(pattern, groups) in node {
+            assert_eq!(js_capture_groups(pattern), groups, "{pattern}");
         }
     }
 
