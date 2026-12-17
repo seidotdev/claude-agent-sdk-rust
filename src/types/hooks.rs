@@ -10,8 +10,12 @@ use super::PermissionBehavior;
 pub type HookFuture = Pin<Box<dyn Future<Output = Result<serde_json::Value>> + Send>>;
 type HookFn = dyn Fn(serde_json::Value, Option<String>, HookContext) -> HookFuture + Send + Sync;
 
+/// The `options` TS passes to a hook callback.
 #[derive(Debug, Clone, Default)]
-pub struct HookContext {}
+pub struct HookContext {
+    /// Fires when the CLI withdraws the request or the session closes.
+    pub signal: super::AbortSignal,
+}
 
 #[derive(Clone)]
 pub struct HookCallback(Arc<HookFn>);

@@ -6,8 +6,8 @@ use sei_claude_agent_sdk::internal::control::{
 use sei_claude_agent_sdk::internal::transport::Transport;
 use sei_claude_agent_sdk::mcp::{MCPContent, MCPTool, SimpleMCPServer};
 use sei_claude_agent_sdk::{
-    AgentDefinition, HookCallback, HookMatcher, PermissionMode, PermissionResult, Result,
-    SettingSource, SkillsConfig, SystemPromptPreset,
+    AgentDefinition, HookCallback, HookMatcher, PermissionDecisionClassification, PermissionMode,
+    PermissionResult, Result, SettingSource, SkillsConfig, SystemPromptPreset,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -205,6 +205,17 @@ async fn can_use_tool_control_request_can_allow() {
             assert_eq!(tool_name, "Bash");
             assert_eq!(input.get("command").and_then(|v| v.as_str()), Some("pwd"));
             assert_eq!(context.tool_use_id.as_deref(), Some("toolu_1"));
+            assert_eq!(context.request_id, "permission_1");
+            assert_eq!(context.mcp_server.as_ref().unwrap().source, "sdk");
+            assert_eq!(context.default_to_no, Some(true));
+            assert!(context.auto_mode_unchecked);
+            assert_eq!(context.suppress_always_allow_rule, Some(false));
+            let rule = context.matched_ask_rule.unwrap();
+            assert_eq!(
+                (rule.source.as_str(), rule.tool_name.as_str()),
+                ("userSettings", "Bash")
+            );
+            assert!(!context.signal.is_aborted());
             Ok(PermissionResult::allow())
         });
     let callbacks = ControlCallbacks {
@@ -220,7 +231,12 @@ async fn can_use_tool_control_request_can_allow() {
             "input": {"command": "pwd"},
             "permission_suggestions": null,
             "blocked_path": null,
-            "tool_use_id": "toolu_1"
+            "tool_use_id": "toolu_1",
+            "mcp_server": {"name": "srv", "source": "sdk"},
+            "default_to_no": true,
+            "auto_mode_unchecked": true,
+            "suppress_always_allow_rule": false,
+            "matched_ask_rule": {"source": "userSettings", "tool_name": "Bash"}
         }
     })]);
 
@@ -235,6 +251,8 @@ async fn can_use_tool_control_request_can_allow() {
     let response: serde_json::Value =
         serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
     assert_eq!(response["response"]["subtype"], "success");
+    // TS answers `{...result, toolUseID: request.tool_use_id}`.
+    assert_eq!(response["response"]["response"]["toolUseID"], "toolu_1");
     assert_eq!(response["response"]["request_id"], "permission_1");
     assert_eq!(response["response"]["response"]["behavior"], "allow");
     assert_eq!(
@@ -249,6 +267,7 @@ async fn can_use_tool_control_request_can_deny() {
         Ok(PermissionResult::Deny {
             message: "no".to_string(),
             interrupt: true,
+            decision_classification: Some(PermissionDecisionClassification::UserReject),
         })
     });
     let callbacks = ControlCallbacks {
@@ -281,6 +300,35 @@ async fn can_use_tool_control_request_can_deny() {
     assert_eq!(response["response"]["response"]["behavior"], "deny");
     assert_eq!(response["response"]["response"]["message"], "no");
     assert_eq!(response["response"]["response"]["interrupt"], true);
+    assert_eq!(
+        response["response"]["response"]["decisionClassification"],
+        "user_reject"
+    );
+}
+
+#[tokio::test]
+async fn can_use_tool_no_response_writes_nothing() {
+    let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
+        Ok(PermissionResult::NoResponse)
+    });
+    let callbacks = ControlCallbacks {
+        can_use_tool: Some(callback),
+        ..ControlCallbacks::default()
+    };
+    let mut transport = MockTransport::with_reads(vec![serde_json::json!({
+        "type": "control_request",
+        "request_id": "permission_1",
+        "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}}
+    })]);
+    let _ = send_control_request_with_callbacks(
+        &mut transport,
+        serde_json::json!({"subtype": "initialize"}),
+        &callbacks,
+    )
+    .await
+    .unwrap();
+    // Only the initialize request was written.
+    assert_eq!(transport.state.lock().unwrap().writes.len(), 1);
 }
 
 #[tokio::test]
@@ -464,6 +512,7 @@ async fn can_use_tool_permission_updates_wire_shape() {
         Ok(PermissionResult::Allow {
             updated_input: None,
             updated_permissions: Some(context.suggestions),
+            decision_classification: None,
         })
     });
     let callbacks = ControlCallbacks {
@@ -517,6 +566,7 @@ async fn invalid_permission_update_drops_all_updates_but_still_allows() {
                 directories: None,
                 destination: None,
             }]),
+            decision_classification: None,
         })
     });
     let callbacks = ControlCallbacks {

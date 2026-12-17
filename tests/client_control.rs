@@ -451,7 +451,7 @@ async fn control_requests_are_answered_while_the_caller_is_not_reading() {
             "response": {
                 "subtype": "success",
                 "request_id": "permission_1",
-                "response": {"behavior": "allow", "updatedInput": {"command": "pwd"}}
+                "response": {"behavior": "allow", "updatedInput": {"command": "pwd"}, "toolUseID": "toolu_1"}
             }
         })
     );
@@ -529,10 +529,12 @@ async fn control_cancel_request_aborts_the_handler_without_a_response() {
     }
     let dropped = Arc::new(AtomicBool::new(false));
     let started = Arc::new(AtomicBool::new(false));
-    let (dropped_in, started_in) = (dropped.clone(), started.clone());
+    let signal = Arc::new(std::sync::Mutex::new(None));
+    let (dropped_in, started_in, signal_in) = (dropped.clone(), started.clone(), signal.clone());
     let options = ClaudeAgentOptions::builder()
-        .can_use_tool(move |_, _, _| {
+        .can_use_tool(move |_, _, context| {
             let flag = Flag(dropped_in.clone());
+            *signal_in.lock().unwrap() = Some(context.signal);
             started_in.store(true, Ordering::SeqCst);
             async move {
                 let _flag = flag;
@@ -562,6 +564,10 @@ async fn control_cancel_request_aborts_the_handler_without_a_response() {
         .await;
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(transport.lock().response_for("perm_cancel").is_none());
+    // The callback's TS-style signal fired too.
+    let signal = signal.lock().unwrap().take().unwrap();
+    assert!(signal.is_aborted());
+    signal.aborted().await;
 }
 
 #[tokio::test]
@@ -598,7 +604,7 @@ async fn control_handler_errors_send_error_text() {
         error("null_output"),
         "hook callback must return a JSON object"
     );
-    assert_eq!(error("no_callback"), "canUseTool callback is not provided");
+    assert_eq!(error("no_callback"), "canUseTool callback is not provided.");
 }
 
 #[tokio::test]

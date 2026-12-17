@@ -13,8 +13,9 @@ use crate::internal::transport::Transport;
 use crate::types::config::{permission_suggestions_from_values, permission_updates_to_wire};
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
 use crate::types::{
-    CanUseToolCallback, ClaudeAgentOptions, HookCallback, HookContext, PermissionResult,
-    SkillsConfig, SystemPrompt, SystemPromptCustom, SystemPromptText, ToolPermissionContext,
+    AbortSignal, CanUseToolCallback, ClaudeAgentOptions, HookCallback, HookContext,
+    PermissionResult, SkillsConfig, SystemPrompt, SystemPromptCustom, SystemPromptText,
+    ToolPermissionContext,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -377,7 +378,8 @@ pub(crate) async fn respond_to_control_request(
     value: &serde_json::Value,
     callbacks: &ControlCallbacks,
 ) -> Result<()> {
-    let Some(response) = control_request_response(callbacks, value).await else {
+    let Some(response) = control_request_response(callbacks, value, AbortSignal::default()).await
+    else {
         return Ok(());
     };
     let mut encoded = serde_json::to_vec(&response)?;
@@ -386,11 +388,13 @@ pub(crate) async fn respond_to_control_request(
 }
 
 /// Build the `control_response` frame for one incoming `control_request`.
-/// `None` when the frame carries
-/// no `request_id` to answer.
+/// `None` when the frame carries no `request_id` to answer, or when TS sends
+/// no answer either (a callback answered out-of-band). `signal` reaches the
+/// callback as TS `options.signal`.
 pub async fn control_request_response(
     callbacks: &ControlCallbacks,
     value: &serde_json::Value,
+    signal: AbortSignal,
 ) -> Option<serde_json::Value> {
     let request_id = value.get("request_id").and_then(|v| v.as_str())?;
     let request = value
@@ -403,20 +407,24 @@ pub async fn control_request_response(
         .and_then(|v| v.as_str())
         .unwrap_or("unknown");
 
-    let result: std::result::Result<serde_json::Value, String> = match subtype {
-        "can_use_tool" => answer_can_use_tool(&request, callbacks)
+    let result: std::result::Result<Option<serde_json::Value>, String> = match subtype {
+        "can_use_tool" => answer_can_use_tool(request_id, &request, callbacks, signal)
             .await
             .map_err(|error| control_error_text(&error)),
-        "hook_callback" => answer_hook_callback(&request, callbacks)
+        "hook_callback" => answer_hook_callback(&request, callbacks, signal)
             .await
+            .map(Some)
             .map_err(|error| control_error_text(&error)),
-        "mcp_message" => answer_mcp_control_request(&callbacks.sdk_mcp_servers, &request).await,
+        "mcp_message" => answer_mcp_control_request(&callbacks.sdk_mcp_servers, &request)
+            .await
+            .map(Some),
         other => Err(format!("Unsupported control request subtype: {other}")),
     };
-    Some(match result {
-        Ok(response) => control_success_response_payload(request_id, response),
-        Err(error) => control_error_response_payload(request_id, &error),
-    })
+    match result {
+        Ok(None) => None,
+        Ok(Some(response)) => Some(control_success_response_payload(request_id, response)),
+        Err(error) => Some(control_error_response_payload(request_id, &error)),
+    }
 }
 
 /// The text sent in a control error response: the error's own message,
@@ -474,6 +482,7 @@ fn build_hooks_config(
 async fn answer_hook_callback(
     request: &serde_json::Map<String, serde_json::Value>,
     callbacks: &ControlCallbacks,
+    signal: AbortSignal,
 ) -> Result<serde_json::Value> {
     let callback_id =
         string_field(request, "callback_id").ok_or_else(|| ClaudeSDKError::ControlRequest {
@@ -494,7 +503,7 @@ async fn answer_hook_callback(
         .unwrap_or(serde_json::Value::Null);
     let tool_use_id = string_field(request, "tool_use_id");
     let output = callback
-        .call(input, tool_use_id, HookContext::default())
+        .call(input, tool_use_id, HookContext { signal })
         .await?;
     hook_output_object(output)
 }
@@ -514,16 +523,18 @@ fn hook_output_object(output: serde_json::Value) -> Result<serde_json::Value> {
 }
 
 async fn answer_can_use_tool(
+    request_id: &str,
     request: &serde_json::Map<String, serde_json::Value>,
     callbacks: &ControlCallbacks,
-) -> Result<serde_json::Value> {
+    signal: AbortSignal,
+) -> Result<Option<serde_json::Value>> {
     let callback =
         callbacks
             .can_use_tool
             .as_ref()
             .ok_or_else(|| ClaudeSDKError::ControlRequest {
                 subtype: "can_use_tool".to_string(),
-                message: "canUseTool callback is not provided".to_string(),
+                message: "canUseTool callback is not provided.".to_string(),
                 error_code: None,
             })?;
     let suggestions = permission_suggestions_from_values(
@@ -547,18 +558,43 @@ async fn answer_can_use_tool(
         .and_then(|v| v.as_object())
         .cloned()
         .unwrap_or_default();
+    let tool_use_id = string_field(request, "tool_use_id");
     let context = ToolPermissionContext {
+        signal,
         suggestions,
-        tool_use_id: string_field(request, "tool_use_id"),
+        tool_use_id: tool_use_id.clone(),
         agent_id: string_field(request, "agent_id"),
         blocked_path: string_field(request, "blocked_path"),
+        mcp_server: typed_field(request, "mcp_server"),
         decision_reason: string_field(request, "decision_reason"),
         title: string_field(request, "title"),
         display_name: string_field(request, "display_name"),
         description: string_field(request, "description"),
+        default_to_no: request.get("default_to_no").and_then(|v| v.as_bool()),
+        auto_mode_unchecked: request.get("auto_mode_unchecked") == Some(&true.into()),
+        suppress_always_allow_rule: request
+            .get("suppress_always_allow_rule")
+            .and_then(|v| v.as_bool()),
+        request_id: request_id.to_string(),
+        matched_ask_rule: typed_field(request, "matched_ask_rule"),
     };
     let result = callback.call(tool_name, input.clone(), context).await?;
-    Ok(permission_result_response(result, input))
+    let Some(mut response) = permission_result_response(result, input) else {
+        return Ok(None);
+    };
+    // TS answers `{...result, toolUseID: request.tool_use_id}`.
+    if let Some(id) = tool_use_id {
+        response.insert("toolUseID".to_string(), id.into());
+    }
+    Ok(Some(serde_json::Value::Object(response)))
+}
+
+/// A field decoded into `T`; `None` when absent or of another shape.
+fn typed_field<T: serde::de::DeserializeOwned>(
+    request: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<T> {
+    T::deserialize(request.get(key)?).ok()
 }
 
 fn string_field(request: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {
@@ -568,11 +604,13 @@ fn string_field(request: &serde_json::Map<String, serde_json::Value>, key: &str)
 fn permission_result_response(
     result: PermissionResult,
     original_input: serde_json::Map<String, serde_json::Value>,
-) -> serde_json::Value {
-    match result {
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let (mut response, classification) = match result {
+        PermissionResult::NoResponse => return None,
         PermissionResult::Allow {
             updated_input,
             updated_permissions,
+            decision_classification,
         } => {
             let mut response = serde_json::Map::new();
             response.insert(
@@ -594,9 +632,13 @@ fn permission_result_response(
                     serde_json::Value::Array(updates),
                 );
             }
-            serde_json::Value::Object(response)
+            (response, decision_classification)
         }
-        PermissionResult::Deny { message, interrupt } => {
+        PermissionResult::Deny {
+            message,
+            interrupt,
+            decision_classification,
+        } => {
             let mut response = serde_json::Map::new();
             response.insert(
                 "behavior".to_string(),
@@ -606,9 +648,16 @@ fn permission_result_response(
             if interrupt {
                 response.insert("interrupt".to_string(), serde_json::Value::Bool(true));
             }
-            serde_json::Value::Object(response)
+            (response, decision_classification)
         }
+    };
+    if let Some(classification) = classification {
+        response.insert(
+            "decisionClassification".to_string(),
+            String::from(classification).into(),
+        );
     }
+    Some(response)
 }
 
 #[cfg(test)]

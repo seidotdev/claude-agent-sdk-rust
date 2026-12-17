@@ -483,28 +483,109 @@ impl PermissionUpdate {
     }
 }
 
+/// TS `AbortSignal` for a callback answering a CLI control request. It
+/// fires when the CLI withdraws the request (`control_cancel_request`) or the
+/// session closes. The handler's future is dropped at that point too, so
+/// this matters only for work the callback hands to other tasks. The
+/// `Default` signal never fires.
+#[derive(Debug, Clone)]
+pub struct AbortSignal(tokio::sync::watch::Receiver<bool>);
+
+impl Default for AbortSignal {
+    fn default() -> Self {
+        Self(tokio::sync::watch::channel(false).1)
+    }
+}
+
+impl AbortSignal {
+    /// A signal and the sender that fires it (`send(true)`).
+    pub(crate) fn new() -> (tokio::sync::watch::Sender<bool>, Self) {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        (tx, Self(rx))
+    }
+
+    /// Whether the signal has fired (TS `signal.aborted`).
+    pub fn is_aborted(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Resolves when the signal fires; never, once the request completed.
+    pub async fn aborted(&self) {
+        let mut rx = self.0.clone();
+        if rx.wait_for(|aborted| *aborted).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+/// The ask rule that forced a permission prompt (TS
+/// `ToolPermissionContext.matchedAskRule`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchedAskRule {
+    pub source: String,
+    pub tool_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_content: Option<String>,
+}
+
+/// The `options` TS passes to `canUseTool`.
 #[derive(Debug, Clone, Default)]
 pub struct ToolPermissionContext {
+    /// Fires when the CLI withdraws the request or the session closes.
+    pub signal: AbortSignal,
     pub suggestions: Vec<PermissionUpdate>,
     pub tool_use_id: Option<String>,
     pub agent_id: Option<String>,
     pub blocked_path: Option<String>,
+    /// For `mcp__*` tools: the serving MCP server and its source. Key trust
+    /// decisions on `source`, not on the name.
+    pub mcp_server: Option<McpServerProvenance>,
     pub decision_reason: Option<String>,
     pub title: Option<String>,
     pub display_name: Option<String>,
     pub description: Option<String>,
+    /// Open the prompt on its decline option, with no one-key approve.
+    pub default_to_no: Option<bool>,
+    /// Auto mode's safety check did not run for this call; an allow covers
+    /// this call only.
+    pub auto_mode_unchecked: bool,
+    /// Offer no persistent "don't ask again" choice.
+    pub suppress_always_allow_rule: Option<bool>,
+    /// The control request's `request_id`, for an answer sent out-of-band
+    /// (see [`PermissionResult::NoResponse`]).
+    pub request_id: String,
+    /// Set when a user ask rule forced this prompt.
+    pub matched_ask_rule: Option<MatchedAskRule>,
 }
 
+open_string_enum! {
+    /// Who decided a permission answer (TS `PermissionDecisionClassification`).
+    pub enum PermissionDecisionClassification {
+        UserTemporary => "user_temporary",
+        UserPermanent => "user_permanent",
+        UserReject => "user_reject",
+        Config => "config",
+    }
+}
+
+/// A `can_use_tool` answer (TS `PermissionResult | null`). The response
+/// always carries the request's `toolUseID`, as TS sends it.
 #[derive(Debug, Clone)]
 pub enum PermissionResult {
     Allow {
         updated_input: Option<serde_json::Map<String, serde_json::Value>>,
         updated_permissions: Option<Vec<PermissionUpdate>>,
+        decision_classification: Option<PermissionDecisionClassification>,
     },
     Deny {
         message: String,
         interrupt: bool,
+        decision_classification: Option<PermissionDecisionClassification>,
     },
+    /// TS `null`: the host already sent the control response out-of-band
+    /// (echoing [`ToolPermissionContext::request_id`]), so the SDK writes
+    /// nothing. The tool stays blocked if nobody answered.
+    NoResponse,
 }
 
 impl PermissionResult {
@@ -512,6 +593,7 @@ impl PermissionResult {
         Self::Allow {
             updated_input: None,
             updated_permissions: None,
+            decision_classification: None,
         }
     }
 
@@ -519,6 +601,7 @@ impl PermissionResult {
         Self::Deny {
             message: message.into(),
             interrupt: false,
+            decision_classification: None,
         }
     }
 }

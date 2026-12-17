@@ -50,7 +50,7 @@ use crate::internal::parser::parse_message_value;
 use crate::internal::transcript_mirror::TranscriptMirrorBatcher;
 use crate::internal::transport::Transport;
 use crate::types::hooks::check_initialize_response_hook_on_failure;
-use crate::types::{ClaudeAgentOptions, Message, TERMINAL_TASK_STATUSES};
+use crate::types::{AbortSignal, ClaudeAgentOptions, Message, TERMINAL_TASK_STATUSES};
 use claude_codes::ClaudeOutput;
 
 type JsonMap = Map<String, Value>;
@@ -308,9 +308,19 @@ struct PendingRequest {
 /// holds more than the requests in flight.
 struct InflightRequest {
     task: AbortHandle,
+    /// Fires the handler's [`AbortSignal`].
+    abort: watch::Sender<bool>,
     /// The response frame, set before it is written; the sender drops
     /// unset when the handler is cancelled or aborted.
     response: watch::Receiver<Option<Value>>,
+}
+
+impl InflightRequest {
+    /// Fire the handler's signal (TS `AbortController.abort()`), then stop it.
+    fn abort(self) {
+        self.abort.send_replace(true);
+        self.task.abort();
+    }
 }
 
 /// State shared by the runtime handle, the router and the handler tasks.
@@ -600,7 +610,7 @@ impl Shared {
 
     fn abort_children(&self) {
         for (_, request) in lock(&self.inflight_requests).drain() {
-            request.task.abort();
+            request.abort();
         }
         for task in lock(&self.background).drain(..) {
             task.abort();
@@ -1157,7 +1167,7 @@ async fn route_frame(
         Some("control_cancel_request") => {
             if let Some(id) = value.get("request_id").and_then(Value::as_str) {
                 if let Some(request) = lock(&shared.inflight_requests).remove(id) {
-                    request.task.abort();
+                    request.abort();
                 }
             }
             return;
@@ -1275,11 +1285,12 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
         return;
     }
     let (response_tx, response_rx) = watch::channel(None);
+    let (abort, signal) = AbortSignal::new();
     let task_shared = Arc::clone(shared);
     let id = request_id.clone();
     let task = tokio::spawn(async move {
         let callbacks = Arc::clone(&task_shared.callbacks);
-        let response = AssertUnwindSafe(control_request_response(&callbacks, &value))
+        let response = AssertUnwindSafe(control_request_response(&callbacks, &value, signal))
             .catch_unwind()
             .await
             .unwrap_or_else(|panic| {
@@ -1297,6 +1308,7 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
         request_id,
         InflightRequest {
             task: task.abort_handle(),
+            abort,
             response: response_rx,
         },
     );

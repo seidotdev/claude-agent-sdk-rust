@@ -163,6 +163,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PreSkillShellCommand` specific outputs; `PostToolUse` gains
   `classifier_context`; `SyncHookJSONOutput` gains `terminal_sequence`;
   `HookDecision` gains `Approve`.
+- **Breaking:** `can_use_tool` gets every public TS context field:
+  `ToolPermissionContext` gains `signal` (`AbortSignal`), `mcp_server`,
+  `default_to_no`, `auto_mode_unchecked`, `suppress_always_allow_rule`,
+  `request_id` and `matched_ask_rule`. `PermissionResult::Allow`/`Deny` gain
+  `decision_classification` (`PermissionDecisionClassification`), and
+  `PermissionResult::NoResponse` (TS `null`) writes no response. The
+  response now carries the request's `toolUseID`, as TS. The missing-callback
+  error text gains TS's final period.
+- `HookContext` gains `signal`. An `AbortSignal` fires when the CLI sends
+  `control_cancel_request` for the request or the session closes.
 
 ### Fixed
 
