@@ -2,13 +2,16 @@
 //! shape may change with the TS SDK.
 
 mod models;
+mod policy;
 mod settings;
 mod warm;
 
 pub use models::{match_denied_models, DeniedModelsMatch};
+pub use policy::{MachinePolicySource, ReadRegistryPolicy, RegistryPolicy};
 pub use settings::{
-    filter_escalating_default_mode, resolve_settings, ProvenanceEntry, ResolveSettingsOptions,
-    ResolvedSettingSource, ResolvedSettings, ResolvedSettingsSource,
+    filter_escalating_default_mode, resolve_settings, MachinePolicy, ManagedSettingsOverrideReport,
+    ProvenanceEntry, ResolveSettingsOptions, ResolvedSettingSource, ResolvedSettings,
+    ResolvedSettingsSource,
 };
 pub use warm::{
     prewarm, prewarm_with_transport, startup, startup_with_transport, ClaimError, ClaimInfo,

@@ -82,8 +82,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The prompt of `claim` and `WarmQuery::query` is a single user turn: stdin
   closes once the run ends, so the process exits.
 - Alpha `alpha::match_denied_models` and `alpha::filter_escalating_default_mode`.
-- Alpha `alpha::resolve_settings` (file cascade only; no MDM, registry or
-  remote cache).
+- Alpha `alpha::resolve_settings` (TS `resolveSettings`): file tiers with the
+  CLI's per-source filtering, a remembered checkout root's local
+  restrictions, and the policy tier (server-managed settings, macOS MDM
+  profile, Windows registry, managed file and drop-ins, `managed_settings`,
+  `managed_settings_override`, `read_registry_policy`), with
+  `machine_policy.did_not_load`. Schema validation and
+  `managedSourcesBehavior: "merge"` are not ported yet.
 - `ClaudeAgentClient::set_mcp_servers` (TS `setMcpServers`): sends
   `mcp_set_servers` and returns `McpSetServersResult`. The in-process server
   table is now behind an `RwLock` (DECISIONS Q9); as TS it changes before the

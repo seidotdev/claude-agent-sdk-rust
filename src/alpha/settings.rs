@@ -1,12 +1,16 @@
 //! `resolveSettings` and `filterEscalatingDefaultMode`.
 
+use super::policy::{
+    resolve_policy, restrictive_subset, MachinePolicySource, PolicyInputs, PolicyRoots,
+    ReadRegistryPolicy,
+};
 use crate::error::Result;
 use crate::types::SettingSource;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-type JsonMap = serde_json::Map<String, Value>;
+pub(crate) type JsonMap = serde_json::Map<String, Value>;
 
 /// Source of an effective setting (TS `ResolvedSettingSource`): the
 /// filesystem tiers, `managed` (the policy tier) or `flag`.
@@ -42,9 +46,9 @@ pub struct ResolvedSettingsSource {
     pub settings: JsonMap,
 }
 
-/// What [`resolve_settings`] returns (TS `ResolvedSettings`, without the
-/// optional `machinePolicy`, which an SDK that predates it leaves out).
+/// What [`resolve_settings`] returns (TS `ResolvedSettings`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResolvedSettings {
     /// Merged settings after applying every source in precedence order.
     pub effective: JsonMap,
@@ -52,6 +56,61 @@ pub struct ResolvedSettings {
     pub provenance: std::collections::HashMap<String, ProvenanceEntry>,
     /// Each source's raw settings, low to high precedence.
     pub sources: Vec<ResolvedSettingsSource>,
+    /// What became of this machine's own policy sources.
+    #[serde(default)]
+    pub machine_policy: MachinePolicy,
+    /// Set when [`ResolveSettingsOptions::managed_settings_override`] was
+    /// given: the keys it may not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_settings_override: Option<ManagedSettingsOverrideReport>,
+}
+
+/// TS `ResolvedSettings.machinePolicy`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachinePolicy {
+    /// The kinds of policy source that may be there and did not load; empty
+    /// is TS `false` (and, as in TS, no proof that none is there).
+    #[serde(with = "false_or_list")]
+    pub did_not_load: Vec<MachinePolicySource>,
+}
+
+/// TS `ResolvedSettings.managedSettingsOverride`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ManagedSettingsOverrideReport {
+    /// Keys such settings cannot set.
+    pub ignored: Vec<String>,
+    /// Keys that stop Claude Code from starting.
+    pub refused: Vec<String>,
+}
+
+mod false_or_list {
+    use super::MachinePolicySource;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(list: &[MachinePolicySource], s: S) -> Result<S::Ok, S::Error> {
+        if list.is_empty() {
+            s.serialize_bool(false)
+        } else {
+            list.serialize(s)
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Vec<MachinePolicySource>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Either {
+            #[allow(dead_code)]
+            Flag(bool),
+            List(Vec<MachinePolicySource>),
+        }
+        Ok(match Either::deserialize(d)? {
+            Either::Flag(_) => Vec::new(),
+            Either::List(list) => list,
+        })
+    }
 }
 
 /// Options for [`resolve_settings`] (TS `ResolveSettingsOptions`).
@@ -63,9 +122,21 @@ pub struct ResolveSettingsOptions {
     /// Filesystem sources to read; `None` reads all three. The managed tier
     /// is read either way.
     pub setting_sources: Option<Vec<SettingSource>>,
-    /// A server-managed settings payload: it takes the policy tier's place
-    /// (origin `remote`), as TS.
+    /// Restrictive policy-tier settings (TS `managedSettings`, as
+    /// `Options.managedSettings` on `query()`): only restrictive keys are
+    /// taken, and only where no administrator's managed settings shut them
+    /// out (`parentSettingsBehavior`).
+    pub managed_settings: Option<JsonMap>,
+    /// A server-managed settings payload: the policy tier's `remote`
+    /// sub-source, as TS.
     pub server_managed_settings: Option<JsonMap>,
+    /// Native Windows only: read the registry policy in place of `reg.exe`
+    /// (TS `readRegistryPolicy`). Ignored on other platforms.
+    pub read_registry_policy: Option<ReadRegistryPolicy>,
+    /// Managed settings an administrator wrote for this host's sessions
+    /// (TS `managedSettingsOverride`): they replace this machine's own and
+    /// `server_managed_settings`, and read as a managed file.
+    pub managed_settings_override: Option<JsonMap>,
 }
 
 /// Alpha (TS `@alpha`): resolve the effective Claude Code settings without
@@ -74,26 +145,59 @@ pub struct ResolveSettingsOptions {
 /// [`filter_escalating_default_mode`] before acting on
 /// `permissions.defaultMode`.
 ///
-/// shortcut: reads the files and merges them with the CLI's merge rule, but
-/// not MDM (plist, registry), the remote-settings cache, `policyHelper`,
-/// the `managedSettings` / `managedSettingsOverride` options, settings
-/// validation, git-root local settings or per-source key filtering; port the
-/// CLI engine when a caller needs those.
+/// Port of the CLI engine as the TS SDK runs it on a host: user, project
+/// and local files (managed-only keys dropped), the restrictive part of a
+/// remembered checkout root's local settings, and the policy tier
+/// (server-managed settings, then the macOS MDM profile or Windows HKLM
+/// value, then `managed-settings.json` and its drop-ins, first wins; the
+/// host's `managedSettings`; Windows HKCU last). As in TS, the
+/// admin-configured `policyHelper` is never executed and the remote-settings
+/// cache file is not read (only `server_managed_settings` feeds `remote`).
+/// MDM is read again at each call (TS keeps a read for up to 30 minutes).
+///
+/// shortcut: a file is dropped only when it is not a JSON object; the CLI's
+/// full schema check, `managedSourcesBehavior: "merge"`, and the WSL,
+/// cloud-session and host-provider branches are not ported; port them when
+/// a caller needs them.
 pub async fn resolve_settings(options: ResolveSettingsOptions) -> Result<ResolvedSettings> {
-    let cwd = std::path::absolute(options.cwd.as_deref().unwrap_or("."))?;
-    let sources = options.setting_sources.unwrap_or_else(|| {
+    let roots = Roots {
+        config_home: crate::sessions::paths::claude_config_home_dir(),
+        home: dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")),
+        policy: PolicyRoots::system(),
+    };
+    resolve_with(options, &roots).await
+}
+
+/// Where the settings documents live; tests point these at temp folders.
+pub(crate) struct Roots {
+    pub config_home: PathBuf,
+    /// The OS home folder, where the CLI remembers checkout roots.
+    pub home: PathBuf,
+    pub policy: PolicyRoots,
+}
+
+pub(crate) async fn resolve_with(
+    options: ResolveSettingsOptions,
+    roots: &Roots,
+) -> Result<ResolvedSettings> {
+    let cwd = normalize(&std::path::absolute(options.cwd.as_deref().unwrap_or("."))?);
+    let allowed = options.setting_sources.clone().unwrap_or_else(|| {
         vec![
             SettingSource::User,
             SettingSource::Project,
             SettingSource::Local,
         ]
     });
-    let mut found: Vec<ResolvedSettingsSource> = Vec::new();
+    let user_file = if env_flag("CLAUDE_CODE_USE_COWORK_PLUGINS") {
+        "cowork_settings.json"
+    } else {
+        "settings.json"
+    };
     let tiers = [
         (
             SettingSource::User,
             ResolvedSettingSource::User,
-            crate::sessions::paths::claude_config_home_dir().join("settings.json"),
+            roots.config_home.join(user_file),
         ),
         (
             SettingSource::Project,
@@ -106,11 +210,16 @@ pub async fn resolve_settings(options: ResolveSettingsOptions) -> Result<Resolve
             cwd.join(".claude").join("settings.local.json"),
         ),
     ];
+    let mut found: Vec<ResolvedSettingsSource> = Vec::new();
+    let mut effective = JsonMap::new();
+    let mut read_paths: Vec<PathBuf> = Vec::new();
     for (tier, source, path) in tiers {
-        if !sources.contains(&tier) {
+        if !allowed.contains(&tier) || read_paths.contains(&path) {
             continue;
         }
-        if let Some(settings) = read_settings(&path) {
+        read_paths.push(path.clone());
+        if let Some(settings) = read_tier_file(&path, source) {
+            merge(&mut effective, &settings);
             found.push(ResolvedSettingsSource {
                 entry: ProvenanceEntry {
                     source,
@@ -120,26 +229,70 @@ pub async fn resolve_settings(options: ResolveSettingsOptions) -> Result<Resolve
                 settings,
             });
         }
-    }
-    let policy = match options.server_managed_settings {
-        Some(settings) if !settings.is_empty() => Some((settings, "remote")),
-        _ => managed_file_settings(&managed_dir()).map(|settings| (settings, "file")),
-    };
-    if let Some((settings, origin)) = policy {
-        found.push(ResolvedSettingsSource {
-            entry: ProvenanceEntry {
-                source: ResolvedSettingSource::Managed,
-                path: None,
-                policy_origin: Some(origin.to_string()),
-            },
-            settings,
-        });
+        if tier == SettingSource::Local {
+            for path in remembered_checkout_local_files(&roots.home, &cwd) {
+                if let Some(restrictive) = read_tier_file(&path, ResolvedSettingSource::Local)
+                    .and_then(|settings| checkout_restrictions(&settings))
+                {
+                    merge_replacing_lists(&mut effective, &restrictive);
+                }
+            }
+        }
     }
 
-    let mut effective = JsonMap::new();
-    for source in &found {
-        merge(&mut effective, &source.settings);
+    let policy = resolve_policy(
+        PolicyInputs {
+            managed_settings: options.managed_settings.as_ref(),
+            server_managed_settings: options.server_managed_settings.as_ref(),
+            managed_settings_override: options.managed_settings_override.as_ref(),
+            read_registry_policy: options.read_registry_policy.as_ref(),
+        },
+        &roots.policy,
+    )
+    .await;
+    if let Some(raw) = &policy.settings {
+        let settings = move_top_level_default_mode(raw.clone());
+        merge(&mut effective, &settings);
+        if !settings.is_empty() {
+            found.push(ResolvedSettingsSource {
+                entry: ProvenanceEntry {
+                    source: ResolvedSettingSource::Managed,
+                    path: None,
+                    policy_origin: policy.origin.map(str::to_string),
+                },
+                settings,
+            });
+        }
     }
+    apply_policy_model_keys(&mut effective, policy.settings.as_ref());
+    // A lower machine policy source's longer retention applies (TS `LL`).
+    if policy
+        .settings
+        .as_ref()
+        .is_some_and(|p| !p.contains_key("cleanupPeriodDays"))
+    {
+        let floor = policy
+            .machine_tiers
+            .iter()
+            .find_map(|tier| tier.get("cleanupPeriodDays").and_then(Value::as_f64));
+        let unset_without_user =
+            !effective.contains_key("cleanupPeriodDays") && !allowed.contains(&SettingSource::User);
+        let current = effective
+            .get("cleanupPeriodDays")
+            .and_then(Value::as_f64)
+            .unwrap_or(30.0);
+        if let Some(floor) = floor.filter(|_| !unset_without_user) {
+            let kept = if current == 0.0 || floor == 0.0 {
+                0.0
+            } else {
+                current.max(floor)
+            };
+            if kept != current {
+                effective.insert("cleanupPeriodDays".into(), json_number(floor));
+            }
+        }
+    }
+
     let provenance = effective
         .keys()
         .filter_map(|key| {
@@ -151,7 +304,231 @@ pub async fn resolve_settings(options: ResolveSettingsOptions) -> Result<Resolve
         effective,
         provenance,
         sources: found,
+        machine_policy: MachinePolicy {
+            did_not_load: policy.did_not_load,
+        },
+        managed_settings_override: policy
+            .override_report
+            .map(|(ignored, refused)| ManagedSettingsOverrideReport { ignored, refused }),
     })
+}
+
+fn json_number(n: f64) -> Value {
+    if n.fract() == 0.0 && n.abs() < 9.0e15 {
+        Value::from(n as i64)
+    } else {
+        Value::from(n)
+    }
+}
+
+/// A boolean environment flag as the CLI parses one.
+pub(crate) fn env_flag(name: &str) -> bool {
+    std::env::var(name)
+        .is_ok_and(|v| ["1", "true", "yes", "on"].contains(&v.trim().to_lowercase().as_str()))
+}
+
+/// TS `path.resolve`'s lexical `..` handling.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// A user, project or local file's settings after the CLI's per-source
+/// filtering, or `None` when it adds nothing or does not load.
+fn read_tier_file(path: &Path, source: ResolvedSettingSource) -> Option<JsonMap> {
+    let FileRead::Loaded(mut settings) = read_settings_file(path) else {
+        return None;
+    };
+    // TS `SO`: keys honored only from managed settings.
+    for key in [
+        "managedMcpServers",
+        "isolation",
+        "attributionProjectPolicy",
+        "lockedEffortLevel",
+        "deniedModels",
+        "availableModelsMatch",
+    ] {
+        settings.remove(key);
+    }
+    if source == ResolvedSettingSource::User {
+        settings = move_top_level_default_mode(settings);
+    }
+    (!settings.is_empty()).then_some(settings)
+}
+
+/// TS `xi` / `Ay`: a top-level `defaultMode` of `default` or `manual`
+/// becomes `permissions.defaultMode: "default"` (user and policy tiers).
+fn move_top_level_default_mode(mut settings: JsonMap) -> JsonMap {
+    let has_nested = settings
+        .get("permissions")
+        .and_then(|p| p.get("defaultMode"))
+        .is_some();
+    let legacy = matches!(
+        settings.get("defaultMode").and_then(Value::as_str),
+        Some("default" | "manual")
+    );
+    if !has_nested && legacy {
+        settings.remove("defaultMode");
+        let mut permissions = settings
+            .get("permissions")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        permissions.insert("defaultMode".into(), Value::from("default"));
+        settings.insert("permissions".into(), Value::Object(permissions));
+    }
+    settings
+}
+
+/// TS `iv`: model allow-lists and the picker come from the policy tier
+/// whole, and `deniedModels` only from it.
+fn apply_policy_model_keys(effective: &mut JsonMap, policy: Option<&JsonMap>) {
+    if let Some(policy) = policy {
+        for key in ["availableModels", "enforceAvailableModels", "modelPicker"] {
+            if let Some(value) = policy.get(key) {
+                effective.insert(key.into(), value.clone());
+            }
+        }
+    }
+    match policy.and_then(|p| p.get("deniedModels")) {
+        Some(denied) => {
+            effective.insert("deniedModels".into(), denied.clone());
+        }
+        None => {
+            effective.remove("deniedModels");
+        }
+    }
+}
+
+/// The local settings files of the checkout roots the CLI remembered for
+/// `cwd` and its parents (TS `sL` / `Aw`): a marker
+/// `~/.claude/state/settings-checkout/<sha256(folder)>` holds how many
+/// levels up the folder's checkout root is.
+fn remembered_checkout_local_files(home: &Path, cwd: &Path) -> Vec<PathBuf> {
+    let store = home.join(".claude").join("state").join("settings-checkout");
+    let Ok(entries) = std::fs::read_dir(&store) else {
+        return Vec::new();
+    };
+    let names: std::collections::HashSet<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    let marker = |folder: &Path| sha256_hex(folder.to_string_lossy().as_bytes());
+    let has_git = |folder: &Path| std::fs::symlink_metadata(folder.join(".git")).is_ok();
+    let walk: Vec<&Path> = cwd.ancestors().collect();
+    let Some(last) = walk
+        .iter()
+        .rposition(|folder| names.contains(&marker(folder)))
+    else {
+        return Vec::new();
+    };
+    let mut reachable: Vec<PathBuf> = vec![cwd.to_path_buf()];
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for folder in &walk[..=last] {
+        if !reachable.iter().any(|r| r == folder) {
+            continue;
+        }
+        if names.contains(&marker(folder)) {
+            let levels = match std::fs::read_to_string(store.join(marker(folder))) {
+                Ok(text) => text.parse::<usize>().ok().filter(|_| {
+                    regex::Regex::new(r"^[1-9]\d{0,2}$")
+                        .expect("regex")
+                        .is_match(&text)
+                }),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                // TS gives up on the whole walk.
+                Err(_) => return Vec::new(),
+            };
+            if let Some(levels) = levels {
+                let root = (0..levels).fold(folder.to_path_buf(), |path, _| {
+                    path.parent().map(Path::to_path_buf).unwrap_or(path)
+                });
+                if has_git(&root) {
+                    reachable.push(root.clone());
+                    roots.push(root);
+                }
+            }
+        }
+        if !has_git(folder) {
+            if let Some(parent) = folder.parent() {
+                reachable.push(parent.to_path_buf());
+            }
+        }
+    }
+    let mut files: Vec<PathBuf> = Vec::new();
+    for root in roots.into_iter().filter(|root| root != cwd) {
+        let file = root.join(".claude").join("settings.local.json");
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
+}
+
+/// TS `iL`: the deny-side part of a checkout root's local settings.
+fn checkout_restrictions(settings: &JsonMap) -> Option<JsonMap> {
+    let mut picked: JsonMap = ["permissions", "sandbox"]
+        .iter()
+        .filter_map(|key| Some((key.to_string(), settings.get(*key)?.clone())))
+        .collect();
+    let allows_reads = super::policy::path(settings, &["sandbox", "filesystem", "allowRead"])
+        .and_then(Value::as_array)
+        .is_some_and(|reads| !reads.is_empty());
+    if allows_reads {
+        if let Some(Value::Object(fs)) = picked
+            .get_mut("sandbox")
+            .and_then(|s| s.get_mut("filesystem"))
+        {
+            fs.remove("denyRead");
+        }
+    }
+    let locks = serde_json::json!({
+        "allowManagedPermissionRulesOnly": true,
+        "sandbox": {"network": {"allowManagedDomainsOnly": true},
+                    "filesystem": {"allowManagedReadPathsOnly": true}}
+    });
+    let mut out = restrictive_subset(&picked, locks.as_object().expect("object"), None);
+    if super::policy::path(&out, &["sandbox", "enabled"]) == Some(&Value::Bool(true)) {
+        super::policy::set_path(
+            &mut out,
+            &["sandbox", "autoAllowBashIfSandboxed"],
+            Value::Bool(false),
+        );
+    }
+    fn hollow(value: &Value) -> bool {
+        match value {
+            Value::Object(map) => map.values().all(hollow),
+            Value::Array(items) => items.iter().all(hollow),
+            _ => false,
+        }
+    }
+    (!out.values().all(hollow)).then_some(out)
+}
+
+/// TS `op`'s merge: a list drops the items the newer list names, then
+/// appends it.
+fn merge_replacing_lists(target: &mut JsonMap, source: &JsonMap) {
+    for (key, value) in source {
+        match (target.get_mut(key), value) {
+            (Some(Value::Array(old)), Value::Array(new)) => {
+                old.retain(|item| item.is_object() || item.is_array() || !new.contains(item));
+                old.extend(new.iter().cloned());
+            }
+            (Some(Value::Object(old)), Value::Object(new)) => merge_replacing_lists(old, new),
+            _ => {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+    }
 }
 
 /// Alpha (TS `@alpha`): drop an escalating `permissions.defaultMode`
@@ -191,44 +568,102 @@ pub fn filter_escalating_default_mode(resolved: &ResolvedSettings) -> JsonMap {
     effective
 }
 
-/// A settings file's object, or `None` when it is missing, unreadable, not
-/// JSON or empty (the CLI skips such a file too).
-fn read_settings(path: &Path) -> Option<JsonMap> {
-    let text = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str(&text).ok()? {
-        Value::Object(map) if !map.is_empty() => Some(map),
-        _ => None,
+/// How a settings file read went.
+pub(crate) enum FileRead {
+    Absent,
+    /// There but not a JSON object (TS: the file did not load).
+    Failed,
+    Loaded(JsonMap),
+}
+
+/// TS `ENOENT` / `ENOTDIR`: nothing there to read.
+pub(crate) fn is_missing(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::NotFound
+        || err.raw_os_error() == Some(if cfg!(windows) { 267 } else { 20 })
+}
+
+/// Read a settings file: empty text is `{}`; a leading BOM is skipped.
+pub(crate) fn read_settings_file(path: &Path) -> FileRead {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if is_missing(&err) => return FileRead::Absent,
+        Err(_) => return FileRead::Failed,
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return FileRead::Loaded(JsonMap::new());
+    }
+    match serde_json::from_str(text) {
+        Ok(Value::Object(map)) => FileRead::Loaded(map),
+        _ => FileRead::Failed,
     }
 }
 
-fn managed_dir() -> PathBuf {
-    PathBuf::from(if cfg!(target_os = "macos") {
-        "/Library/Application Support/ClaudeCode"
-    } else if cfg!(windows) {
-        "C:\\Program Files\\ClaudeCode"
-    } else {
-        "/etc/claude-code"
-    })
-}
-
-/// `managed-settings.json`, then each `managed-settings.d/*.json` drop-in in
-/// name order, merged.
-fn managed_file_settings(dir: &Path) -> Option<JsonMap> {
-    let mut files = vec![dir.join("managed-settings.json")];
-    if let Ok(entries) = std::fs::read_dir(dir.join("managed-settings.d")) {
-        let mut drop_ins: Vec<PathBuf> = entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .collect();
-        drop_ins.sort();
-        files.extend(drop_ins);
+/// SHA-256 as lowercase hex (FIPS 180-4), for the CLI's checkout markers.
+fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
     }
-    let mut merged = JsonMap::new();
-    for settings in files.iter().filter_map(|path| read_settings(path)) {
-        merge(&mut merged, &settings);
+    message.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
+    for block in message.chunks(64) {
+        let mut w = [0u32; 64];
+        for (i, word) in block.chunks(4).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7]
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            let t2 = s0.wrapping_add(maj);
+            v = [
+                t1.wrapping_add(t2),
+                v[0],
+                v[1],
+                v[2],
+                v[3].wrapping_add(t1),
+                v[4],
+                v[5],
+                v[6],
+            ];
+        }
+        for (state, value) in h.iter_mut().zip(v) {
+            *state = state.wrapping_add(value);
+        }
     }
-    (!merged.is_empty()).then_some(merged)
+    h.iter().map(|word| format!("{word:08x}")).collect()
 }
 
 /// Deep merge with the CLI's rule (lodash `mergeWith` plus its customizer):
@@ -236,7 +671,7 @@ fn managed_file_settings(dir: &Path) -> Option<JsonMap> {
 /// replaced), `modelPicker` is replaced, `extraKnownMarketplaces` and
 /// `managedMcpServers` merge one level deep, other objects merge
 /// recursively, anything else is replaced.
-fn merge(target: &mut JsonMap, source: &JsonMap) {
+pub(crate) fn merge(target: &mut JsonMap, source: &JsonMap) {
     for (key, value) in source {
         let merged = match (target.get_mut(key), value) {
             (Some(_), _) if key == "modelPicker" => value.clone(),
@@ -303,39 +738,378 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn resolves_project_and_local_with_provenance() {
-        let dir = std::env::temp_dir().join(format!("sei-resolve-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join(".claude")).unwrap();
-        std::fs::write(
-            dir.join(".claude/settings.json"),
-            r#"{"model":"a","permissions":{"defaultMode":"acceptEdits"}}"#,
-        )
-        .unwrap();
-        std::fs::write(dir.join(".claude/settings.local.json"), r#"{"model":"b"}"#).unwrap();
-        let resolved = resolve_settings(ResolveSettingsOptions {
-            cwd: Some(dir.to_string_lossy().into_owned()),
-            setting_sources: Some(vec![SettingSource::Project, SettingSource::Local]),
-            server_managed_settings: Some(map(json!({"cleanupPeriodDays": 7}))),
-        })
-        .await
-        .unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(resolved.effective["model"], "b");
+    /// A temp HOME, project folder and managed folder.
+    struct Fixture {
+        dir: PathBuf,
+        roots: Roots,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("sei-resolve-{}", uuid::Uuid::new_v4()));
+            let home = dir.join("home");
+            let roots = Roots {
+                config_home: home.join(".claude"),
+                home,
+                policy: PolicyRoots {
+                    managed_dir: dir.join("managed"),
+                    plists: Vec::new(),
+                },
+            };
+            Self { dir, roots }
+        }
+
+        fn write(&self, relative: &str, text: &str) -> PathBuf {
+            let path = self.dir.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+
+        async fn resolve(&self, options: ResolveSettingsOptions) -> ResolvedSettings {
+            let options = ResolveSettingsOptions {
+                cwd: options
+                    .cwd
+                    .or_else(|| Some(self.dir.join("repo").to_string_lossy().into_owned())),
+                ..options
+            };
+            resolve_with(options, &self.roots).await.unwrap()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn sha256_matches_the_standard_vectors() {
         assert_eq!(
-            resolved.provenance["model"].source,
-            ResolvedSettingSource::Local
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(
-            resolved.provenance["cleanupPeriodDays"]
-                .policy_origin
-                .as_deref(),
+            sha256_hex(&[b'a'; 64]),
+            "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+        );
+    }
+
+    #[tokio::test]
+    async fn file_tiers_follow_precedence_and_per_source_filtering() {
+        let fx = Fixture::new();
+        fx.write(
+            "home/.claude/settings.json",
+            r#"{"model":"user","env":{"U":"1"},"defaultMode":"manual"}"#,
+        );
+        fx.write(
+            "repo/.claude/settings.json",
+            r#"{"model":"project","deniedModels":["x"],"permissions":{"defaultMode":"acceptEdits"}}"#,
+        );
+        fx.write("repo/.claude/settings.local.json", r#"{"model":"local"}"#);
+        let all = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(all.effective["model"], "local");
+        assert_eq!(all.provenance["model"].source, ResolvedSettingSource::Local);
+        assert_eq!(all.provenance["env"].source, ResolvedSettingSource::User);
+        // Managed-only keys never come from a file tier.
+        assert!(!all.effective.contains_key("deniedModels"));
+        // A user tier's top-level `manual` mode reads as permissions.defaultMode.
+        assert_eq!(
+            all.sources[0].settings["permissions"],
+            json!({"defaultMode": "default"})
+        );
+        assert_eq!(all.effective["permissions"]["defaultMode"], "acceptEdits");
+        assert_eq!(all.machine_policy.did_not_load, []);
+        // acceptEdits from the project tier is dropped by the trust filter.
+        let filtered = filter_escalating_default_mode(&all);
+        assert_eq!(filtered["permissions"], json!({}));
+
+        let project_only = fx
+            .resolve(ResolveSettingsOptions {
+                setting_sources: Some(vec![SettingSource::Project]),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(project_only.effective["model"], "project");
+        assert_eq!(project_only.sources.len(), 1);
+        let none = fx
+            .resolve(ResolveSettingsOptions {
+                setting_sources: Some(vec![]),
+                ..Default::default()
+            })
+            .await;
+        assert!(none.effective.is_empty() && none.sources.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_a_json_object_is_skipped() {
+        let fx = Fixture::new();
+        fx.write("repo/.claude/settings.json", r#"{"model": "#);
+        fx.write("repo/.claude/settings.local.json", "[1]");
+        fx.write("home/.claude/settings.json", "\u{feff}{\"model\":\"user\"}");
+        let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(resolved.effective["model"], "user");
+        assert_eq!(resolved.sources.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_remembered_checkout_root_adds_only_its_local_restrictions() {
+        let fx = Fixture::new();
+        fx.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+        fx.write(
+            "repo/.claude/settings.local.json",
+            r#"{"model":"root","permissions":{"deny":["Bash"],"allow":["Edit"]},
+                "sandbox":{"enabled":true,"network":{"allowedDomains":["a.com"]}}}"#,
+        );
+        fx.write(
+            "repo/sub/.claude/settings.local.json",
+            r#"{"permissions":{"deny":["Read"]}}"#,
+        );
+        let sub = normalize(&fx.dir.join("repo/sub"));
+        fx.write(
+            &format!(
+                "home/.claude/state/settings-checkout/{}",
+                sha256_hex(sub.to_string_lossy().as_bytes())
+            ),
+            "1",
+        );
+        let resolved = fx
+            .resolve(ResolveSettingsOptions {
+                cwd: Some(sub.to_string_lossy().into_owned()),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            resolved.effective["permissions"],
+            json!({"deny": ["Read", "Bash"]})
+        );
+        assert_eq!(
+            resolved.effective["sandbox"],
+            json!({"enabled": true, "autoAllowBashIfSandboxed": false})
+        );
+        assert!(!resolved.effective.contains_key("model"));
+        // The checkout root's file is not a source of its own.
+        assert_eq!(resolved.sources.len(), 1);
+
+        // A marker that is not a bare level count is ignored.
+        fx.write(
+            &format!(
+                "home/.claude/state/settings-checkout/{}",
+                sha256_hex(sub.to_string_lossy().as_bytes())
+            ),
+            "1\n",
+        );
+        let resolved = fx
+            .resolve(ResolveSettingsOptions {
+                cwd: Some(sub.to_string_lossy().into_owned()),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(resolved.effective["permissions"], json!({"deny": ["Read"]}));
+    }
+
+    #[tokio::test]
+    async fn managed_files_drop_ins_and_first_wins() {
+        let fx = Fixture::new();
+        fx.write(
+            "repo/.claude/settings.json",
+            r#"{"model":"project","cleanupPeriodDays":10}"#,
+        );
+        fx.write(
+            "managed/managed-settings.json",
+            r#"{"model":"file","permissions":{"deny":["A"]},"cleanupPeriodDays":60,"deniedModels":["opus"]}"#,
+        );
+        fx.write(
+            "managed/managed-settings.d/20-b.json",
+            r#"{"permissions":{"deny":["C"]}}"#,
+        );
+        fx.write(
+            "managed/managed-settings.d/10-a.json",
+            r#"{"permissions":{"deny":["B"]}}"#,
+        );
+        fx.write(
+            "managed/managed-settings.d/.hidden.json",
+            r#"{"model":"hidden"}"#,
+        );
+        let file = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(file.effective["model"], "file");
+        assert_eq!(
+            file.effective["permissions"]["deny"],
+            json!(["A", "B", "C"])
+        );
+        assert_eq!(file.effective["deniedModels"], json!(["opus"]));
+        assert_eq!(
+            file.provenance["model"].policy_origin.as_deref(),
+            Some("file")
+        );
+        assert_eq!(file.sources.last().unwrap().entry.path, None);
+
+        // Server-managed settings win whole: the file's keys do not apply,
+        // but its longer retention does.
+        let remote = fx
+            .resolve(ResolveSettingsOptions {
+                server_managed_settings: Some(map(json!({"model": "remote", "env": {"R": "1"}}))),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(remote.effective["model"], "remote");
+        assert!(!remote.effective.contains_key("permissions"));
+        assert!(!remote.effective.contains_key("deniedModels"));
+        assert_eq!(remote.effective["cleanupPeriodDays"], 60);
+        assert_eq!(
+            remote.provenance["model"].policy_origin.as_deref(),
             Some("remote")
         );
-        assert_eq!(resolved.sources.len(), 3);
-        // acceptEdits from the project tier is dropped; the rest stays.
-        let filtered = filter_escalating_default_mode(&resolved);
-        assert_eq!(filtered["permissions"], json!({}));
-        assert_eq!(filtered["model"], "b");
+
+        // A server document that loses still binds its restrictive keys.
+        let lost = fx
+            .resolve(ResolveSettingsOptions {
+                server_managed_settings: Some(map(json!({"disableLocalMcpServers": true}))),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(lost.effective["model"], "file");
+        assert_eq!(lost.effective["disableLocalMcpServers"], true);
+        assert_eq!(
+            lost.provenance["disableLocalMcpServers"]
+                .policy_origin
+                .as_deref(),
+            Some("file")
+        );
+
+        // A drop-in that is not JSON is skipped and reported.
+        fx.write("managed/managed-settings.d/30-bad.json", "{oops");
+        let failed = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(
+            failed.effective["permissions"]["deny"],
+            json!(["A", "B", "C"])
+        );
+        assert_eq!(
+            failed.machine_policy.did_not_load,
+            [MachinePolicySource::File]
+        );
+        assert_eq!(
+            serde_json::to_value(&failed.machine_policy).unwrap(),
+            json!({"didNotLoad": ["file"]})
+        );
+        assert_eq!(
+            serde_json::to_value(&file.machine_policy).unwrap(),
+            json!({"didNotLoad": false})
+        );
+    }
+
+    #[tokio::test]
+    async fn host_managed_settings_yield_to_an_admin_unless_it_merges() {
+        let fx = Fixture::new();
+        let host = map(json!({"model": "host", "permissions": {"deny": ["Bash"]}}));
+        let alone = fx
+            .resolve(ResolveSettingsOptions {
+                managed_settings: Some(host.clone()),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            Value::Object(alone.effective.clone()),
+            json!({"permissions": {"deny": ["Bash"]}})
+        );
+        assert_eq!(
+            alone.provenance["permissions"].policy_origin.as_deref(),
+            Some("parent")
+        );
+
+        fx.write(
+            "managed/managed-settings.json",
+            r#"{"permissions":{"deny":["Edit"]}}"#,
+        );
+        let shut_out = fx
+            .resolve(ResolveSettingsOptions {
+                managed_settings: Some(host.clone()),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(shut_out.effective["permissions"], json!({"deny": ["Edit"]}));
+
+        fx.write(
+            "managed/managed-settings.json",
+            r#"{"parentSettingsBehavior":"merge","permissions":{"deny":["Edit"]}}"#,
+        );
+        let merged = fx
+            .resolve(ResolveSettingsOptions {
+                managed_settings: Some(host),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            merged.effective["permissions"],
+            json!({"deny": ["Bash", "Edit"]})
+        );
+        assert_eq!(
+            merged.provenance["permissions"].policy_origin.as_deref(),
+            Some("file")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_override_replaces_the_machine_policy() {
+        let fx = Fixture::new();
+        fx.write("managed/managed-settings.json", r#"{"model":"machine"}"#);
+        fx.write("managed/managed-settings.d/bad.json", "nope");
+        let resolved = fx
+            .resolve(ResolveSettingsOptions {
+                server_managed_settings: Some(map(json!({"model": "remote"}))),
+                managed_settings_override: Some(map(json!({
+                    "model": "override",
+                    "cleanupPeriodDays": 1,
+                    "policyHelper": {"path": "/bin/x"}
+                }))),
+                managed_settings: Some(map(json!({"permissions": {"deny": ["Bash"]}}))),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(resolved.effective["model"], "override");
+        assert!(!resolved.effective.contains_key("cleanupPeriodDays"));
+        assert!(!resolved.effective.contains_key("policyHelper"));
+        // The host's settings combine as under a `merge` file.
+        assert_eq!(resolved.effective["permissions"], json!({"deny": ["Bash"]}));
+        assert_eq!(
+            resolved.provenance["model"].policy_origin.as_deref(),
+            Some("file")
+        );
+        assert_eq!(resolved.machine_policy.did_not_load, []);
+        assert_eq!(
+            resolved.managed_settings_override,
+            Some(ManagedSettingsOverrideReport {
+                ignored: vec!["cleanupPeriodDays".into()],
+                refused: vec!["policyHelper".into()],
+            })
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_managed_profile_is_read_with_plutil() {
+        let mut fx = Fixture::new();
+        let plist = fx.write(
+            "prefs/com.anthropic.claudecode.plist",
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>model</key><string>mdm</string></dict></plist>"#,
+        );
+        fx.write("managed/managed-settings.json", r#"{"model":"file"}"#);
+        fx.roots.policy.plists = vec![plist.clone()];
+        let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(resolved.effective["model"], "mdm");
+        assert_eq!(
+            resolved.provenance["model"].policy_origin.as_deref(),
+            Some("plist")
+        );
+
+        std::fs::write(&plist, "not a plist").unwrap();
+        let broken = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(broken.effective["model"], "file");
+        assert_eq!(
+            broken.machine_policy.did_not_load,
+            [MachinePolicySource::Profile]
+        );
     }
 }
