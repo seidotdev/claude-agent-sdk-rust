@@ -470,6 +470,11 @@ fn string_checks(node: &Value, mut text: String) -> Result<String, ()> {
 /// A JS regular expression as a Rust one: `\d` and `\w` are ASCII in JS,
 /// and a bare `[` inside a class is a literal there.
 fn js_regex(source: &str, flags: &str) -> regex::Regex {
+    regex::Regex::new(&js_regex_source(source, flags))
+        .unwrap_or_else(|err| panic!("schema regex {source}: {err}"))
+}
+
+fn js_regex_source(source: &str, flags: &str) -> String {
     let mut out = String::new();
     if flags.contains('i') {
         out.push_str("(?i)");
@@ -510,7 +515,7 @@ fn js_regex(source: &str, flags: &str) -> regex::Regex {
             other => out.push(other),
         }
     }
-    regex::Regex::new(&out).unwrap_or_else(|err| panic!("schema regex {source}: {err}"))
+    out
 }
 
 /// JS `String(value)` for JSON values.
@@ -1084,12 +1089,13 @@ fn credential_mask_ok(entry: Option<&JsonMap>) -> bool {
     true
 }
 
-/// The capturing groups of a JS pattern, or `None` when it does not compile.
-/// shortcut: compiled with Rust's regex syntax (no lookaround or
-/// backreferences), so a JS-only pattern reads as invalid; port a JS regex
-/// parser if a mask pattern needs one.
+/// The capturing groups of a JS pattern (TS `H_`: `new RegExp(p)`), or
+/// `None` when it does not compile. `fancy-regex` takes the lookaround and
+/// backreferences JS has. shortcut: JS's lenient corners differ (`(?i)` and
+/// `x{2,1}` pass here, a bare `\k<n>` or `\c` does not); port a JS regex
+/// parser if a mask pattern needs them.
 fn js_capture_groups(pattern: &str) -> Option<usize> {
-    regex::Regex::new(pattern)
+    fancy_regex::Regex::new(&js_regex_source(pattern, ""))
         .ok()
         .map(|re| re.captures_len() - 1)
 }
@@ -2159,6 +2165,19 @@ mod tests {
             parse_doc(hook("not a url")),
             Some(json!({"hooks": {"Stop": [{"hooks": []}]}}))
         );
+    }
+
+    #[test]
+    fn credential_mask_patterns_compile_as_js() {
+        let mask = |extract: &str| json!({"sandbox": {"credentials": {"files": [{"path": "/a", "mode": "mask", "extract": extract}]}}});
+        // Lookaround and backreferences: valid in JS (`new RegExp`).
+        for extract in [r"(?<=token=)(\S+)", r"(?<=a+)(b)", r"(?<!x)(y)", r"(\w)\1"] {
+            assert_eq!(parse_doc(mask(extract)), Some(mask(extract)), "{extract}");
+        }
+        // No capturing group, or not a JS pattern: the file does not load.
+        for extract in ["(?:x)", "["] {
+            assert_eq!(parse_doc(mask(extract)), None, "{extract}");
+        }
     }
 
     #[test]

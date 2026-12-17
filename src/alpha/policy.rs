@@ -961,33 +961,50 @@ fn restrictive_credentials(credentials: &JsonMap) -> JsonMap {
         out.insert("sigv4".into(), Value::Object(denied));
     }
     // TS `AO`: each AWS variable a pair names gets a suppressor slot.
-    let mut names: Vec<&str> = Vec::new();
-    for pair in credentials
+    let pairs = credentials
         .get("awsPairs")
         .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        for key in ["accessKeyIdVar", "secretAccessKeyVar", "sessionTokenVar"] {
-            if let Some(name) = pair.get(key).and_then(Value::as_str) {
+        .map(|pairs| suppressor_pairs(pair_names(pairs)))
+        .unwrap_or_default();
+    if !pairs.is_empty() {
+        out.insert("awsPairs".into(), Value::Array(pairs));
+    }
+    out
+}
+
+/// The AWS credential variables (TS `wr`).
+const AWS_NAMES: [&str; 3] = [
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+];
+
+/// TS `IO` over a pair list: each variable a pair names, once, in order.
+fn pair_names(pairs: &[Value]) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for pair in pairs {
+        for slot in ["accessKeyIdVar", "secretAccessKeyVar", "sessionTokenVar"] {
+            if let Some(name) = pair.get(slot).and_then(Value::as_str) {
                 if !names.contains(&name) {
                     names.push(name);
                 }
             }
         }
     }
-    let pairs: Vec<Value> = names
+    names
+}
+
+/// A pair that keeps each AWS name in `names` from being paired implicitly
+/// (TS `VO` / `AO`).
+fn suppressor_pairs<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Value> {
+    names
         .into_iter()
-        .filter(|name| ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"].contains(name))
+        .filter(|name| AWS_NAMES.contains(name))
         .enumerate()
         .map(|(i, name)| {
             json!({"accessKeyIdVar": name, "secretAccessKeyVar": format!("_PARENT_PAIR_SUPPRESSOR_{}_", i + 1)})
         })
-        .collect();
-    if !pairs.is_empty() {
-        out.insert("awsPairs".into(), Value::Array(pairs));
-    }
-    out
+        .collect()
 }
 
 /// TS `Ro` (0.3.352): each restrictive setting and its restrictive values,
@@ -1233,9 +1250,19 @@ fn merge_admin(target: &mut JsonMap, source: &JsonMap) {
     for (key, value) in source {
         let replaced = REPLACED_LISTS.contains(&key.as_str());
         match (target.get_mut(key), value) {
+            // TS `eR`: the newer pairs, then a suppressor for each AWS name
+            // only the older pairs fill (`VO`).
+            (Some(Value::Array(old)), Value::Array(new)) if key == "awsPairs" => {
+                let taken = pair_names(new);
+                let mut items = new.clone();
+                items.extend(suppressor_pairs(
+                    pair_names(old)
+                        .into_iter()
+                        .filter(|name| !taken.contains(name)),
+                ));
+                *old = items;
+            }
             (Some(Value::Array(old)), Value::Array(new)) if !replaced && key != "fallbackModel" => {
-                // shortcut: `awsPairs` is replaced, not re-paired as TS `VO`
-                // does; port that when a caller merges credential pairs.
                 let mut items = new.clone();
                 for item in old.iter() {
                     if item.is_object() || item.is_array() || !items.contains(item) {
@@ -1656,11 +1683,6 @@ fn held_part(settings: &JsonMap) -> JsonMap {
     // TS `py` / `wr`: each AWS variable a pair names gets a suppressor slot;
     // a pair that names none suppresses all three.
     const PAIR_KEYS: [&str; 3] = ["accessKeyIdVar", "secretAccessKeyVar", "sessionTokenVar"];
-    const AWS: [&str; 3] = [
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-    ];
     if let Some(pairs) = source.and_then(|c| c.get("awsPairs")) {
         let single = pairs
             .as_object()
@@ -1675,7 +1697,7 @@ fn held_part(settings: &JsonMap) -> JsonMap {
         .flat_map(|pair| PAIR_KEYS.iter().filter_map(|key| pair.get(*key)))
         .collect();
         let every = !pairs.is_array() && !single;
-        let slots: Vec<Value> = AWS
+        let slots: Vec<Value> = AWS_NAMES
             .iter()
             .filter(|name| every || named.contains(&&json!(name)))
             .enumerate()

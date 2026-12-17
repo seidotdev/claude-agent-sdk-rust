@@ -113,7 +113,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inherited Windows policy, the cloud cowork session's held managed files
   and TS's 30-minute process-wide MDM read cache are ported. Managed
   documents are not yet checked with the CLI's policy-tolerant schema.
-  New dependencies: `sha2` (checkout markers), `url` (schema URL checks).
+  New dependencies: `sha2` (checkout markers), `url` (schema URL checks),
+  `fancy-regex` (credential-mask `extract` patterns with lookaround or
+  backreferences, which JS accepts). Merged admin tiers re-pair
+  `sandbox.credentials.awsPairs` as TS does: a lower tier's AWS names stay
+  suppressed.
 - `ClaudeAgentClient::set_mcp_servers` (TS `setMcpServers`): sends
   `mcp_set_servers` and returns `McpSetServersResult`. The in-process server
   table is now behind an `RwLock` (DECISIONS Q9); as TS it changes before the

@@ -971,12 +971,17 @@ mod tests {
             "managed/managed-settings.json",
             r#"{"model":"file","permissions":{"deny":["B"],"defaultMode":"plan"},
                 "allowManagedHooksOnly":true,"disableAllHooks":false,
-                "apiKeyHelper":"/bin/key","modelOverrides":{"a":"b"}}"#,
+                "apiKeyHelper":"/bin/key","modelOverrides":{"a":"b"},
+                "sandbox":{"credentials":{"awsPairs":[{"accessKeyIdVar":"AWS_ACCESS_KEY_ID",
+                    "secretAccessKeyVar":"AWS_SECRET_ACCESS_KEY","sessionTokenVar":"AWS_SESSION_TOKEN"}]}}}"#,
         );
         let top = map(json!({
             "managedSourcesBehavior": "merge",
             "model": "remote",
-            "permissions": {"deny": ["A"]}
+            "permissions": {"deny": ["A"]},
+            "sandbox": {"credentials": {"awsPairs": [
+                {"accessKeyIdVar": "MY_KEY", "secretAccessKeyVar": "AWS_SECRET_ACCESS_KEY"}
+            ]}}
         }));
         let merged = fx
             .resolve(ResolveSettingsOptions {
@@ -990,7 +995,13 @@ mod tests {
                 "model": "remote",
                 "permissions": {"deny": ["A", "B"]},
                 "allowManagedHooksOnly": true,
-                "modelOverrides": {"a": "b"}
+                "modelOverrides": {"a": "b"},
+                // TS `VO`: the lower tier's AWS names stay suppressed.
+                "sandbox": {"credentials": {"awsPairs": [
+                    {"accessKeyIdVar": "MY_KEY", "secretAccessKeyVar": "AWS_SECRET_ACCESS_KEY"},
+                    {"accessKeyIdVar": "AWS_ACCESS_KEY_ID", "secretAccessKeyVar": "_PARENT_PAIR_SUPPRESSOR_1_"},
+                    {"accessKeyIdVar": "AWS_SESSION_TOKEN", "secretAccessKeyVar": "_PARENT_PAIR_SUPPRESSOR_2_"}
+                ]}}
             })
         );
         assert_eq!(
