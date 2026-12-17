@@ -1,11 +1,18 @@
-//! Alpha `startup` / `prewarm`: what they write and how a claim settles.
+//! Alpha `startup` / `prewarm`: what they write, how a claim settles, and
+//! that a spare leaves no process behind.
 
 mod support;
 
-use sei_claude_agent_sdk::alpha::{prewarm_with_transport, startup_with_transport, ClaimOptions};
+use futures::StreamExt;
+use sei_claude_agent_sdk::alpha::{
+    prewarm, prewarm_with_transport, startup_with_transport, ClaimOptions, SpareProcess,
+};
 use sei_claude_agent_sdk::{ClaudeAgentOptions, PermissionMode};
 use serde_json::{json, Value};
-use support::MockTransport;
+use std::time::Duration;
+use support::{MockTransport, ReadItem};
+
+const WAIT: Duration = Duration::from_secs(20);
 
 fn requests(transport: &MockTransport) -> Vec<Value> {
     transport
@@ -16,8 +23,32 @@ fn requests(transport: &MockTransport) -> Vec<Value> {
         .collect()
 }
 
+fn settings(pairs: &[(&str, Value)]) -> serde_json::Map<String, Value> {
+    pairs
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.clone()))
+        .collect()
+}
+
+fn claim_at(cwd: &str) -> ClaimOptions {
+    ClaimOptions {
+        cwd: cwd.to_string(),
+        ..Default::default()
+    }
+}
+
+async fn mock_spare(transport: &MockTransport) -> SpareProcess {
+    let options = ClaudeAgentOptions {
+        cwd: Some("/tmp".to_string()),
+        ..Default::default()
+    };
+    prewarm_with_transport(options, transport.boxed(), None)
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
-async fn startup_initializes_before_the_prompt() {
+async fn startup_initializes_before_the_prompt_then_runs_one_turn() {
     let transport = MockTransport::new();
     let warm = startup_with_transport(ClaudeAgentOptions::default(), transport.boxed(), None)
         .await
@@ -26,6 +57,10 @@ async fn startup_initializes_before_the_prompt() {
     assert!(transport.lock().writes_of("user").is_empty());
     let client = warm.query("hi").await.unwrap();
     assert_eq!(transport.lock().writes_of("user").len(), 1);
+    // A single user turn: stdin closes once the run ends.
+    transport
+        .wait_until("stdin closed", |state| state.input_closed)
+        .await;
     drop(client);
 }
 
@@ -47,46 +82,53 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
             json!({"subtype": "error", "error": "unknown model"}),
         );
     }
-    let options = ClaudeAgentOptions {
-        cwd: Some("/tmp".to_string()),
-        ..Default::default()
-    };
-    let mut spare = prewarm_with_transport(options, transport.boxed(), None)
-        .await
-        .unwrap();
+    let mut spare = mock_spare(&transport).await;
 
     // Hook keys are refused before anything is sent; the spare stays claimable.
-    let mut hooks = serde_json::Map::new();
-    hooks.insert("hooks".to_string(), json!({}));
     let refused = spare
         .claim(
             "hi",
             ClaimOptions {
-                cwd: "/work".to_string(),
-                settings: Some(hooks),
-                ..Default::default()
+                settings: Some(settings(&[("hooks", json!({}))])),
+                ..claim_at("/work")
             },
         )
         .await;
     assert!(refused.is_err());
     assert_eq!(requests(&transport).len(), 1);
 
-    let mut settings = serde_json::Map::new();
-    settings.insert("effortLevel".to_string(), json!("high"));
-    settings.insert("model".to_string(), json!("opus"));
-    let claimed = spare
+    let client = spare
         .claim(
             "hi",
             ClaimOptions {
-                cwd: "/work".to_string(),
                 model: Some("bad".to_string()),
                 permission_mode: Some(PermissionMode::Plan),
-                settings: Some(settings),
-                ..Default::default()
+                settings: Some(settings(&[
+                    ("effortLevel", json!("high")),
+                    ("model", json!("opus")),
+                ])),
+                ..claim_at("/work")
             },
         )
         .await
         .unwrap();
+    let error = tokio::time::timeout(WAIT, spare.claimed())
+        .await
+        .unwrap()
+        .unwrap_err();
+    // `model` was refused: the session runs without it.
+    assert!(
+        error
+            .message
+            .starts_with("option_not_applied: model: unknown model"),
+        "{error}"
+    );
+    let claim = error.claim.expect("option_not_applied carries the claim");
+    assert_eq!(
+        (claim.session_id.as_str(), claim.cwd.as_str()),
+        ("s1", "/canonical")
+    );
+
     let sent = requests(&transport);
     let subtypes: Vec<&str> = sent
         .iter()
@@ -109,45 +151,262 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
                "include_initialize": true, "permission_mode": "plan"})
     );
     assert_eq!(sent[4]["settings"], json!({"model": "opus"}));
-    assert_eq!(claimed.claim.session_id, "s1");
-    assert_eq!(claimed.claim.cwd, "/canonical");
-    assert_eq!(claimed.options_not_applied.len(), 1);
-    assert!(claimed.options_not_applied[0].starts_with("model: "));
-    assert_eq!(
-        claimed
-            .client
-            .initialization_result()
-            .unwrap()
-            .commands
-            .len(),
-        1
+    // With an overlay the prompt follows the answers, once.
+    let log = transport.lock().log.clone();
+    let last_request = log.iter().rposition(|e| e == "write:control_request");
+    assert!(
+        transport.lock().position("write:user") > last_request,
+        "{log:?}"
     );
     assert_eq!(transport.lock().writes_of("user").len(), 1);
-    assert!(spare.claim("again", ClaimOptions::default()).await.is_err());
+    assert_eq!(client.initialization_result().unwrap().commands.len(), 1);
+    assert!(spare.claim("again", claim_at("/work")).await.is_err());
 }
 
-/// Live: a spare from the real CLI takes a claim and answers the prompt.
+#[tokio::test]
+async fn refused_claim_answers_the_prompt_with_not_claimed() {
+    let transport = MockTransport::new();
+    let mut spare = mock_spare(&transport).await;
+    let client = spare.claim("hi", claim_at("/work")).await.unwrap();
+    // Without an overlay the prompt goes before the claim's answer, as TS.
+    assert_eq!(transport.lock().writes_of("user").len(), 1);
+    let claim_id = transport
+        .lock()
+        .writes_of("control_request")
+        .into_iter()
+        .find(|w| w["request"]["subtype"] == "claim_session")
+        .unwrap()["request_id"]
+        .clone();
+    transport.push(json!({"type": "control_response", "response": {
+        "subtype": "error", "request_id": claim_id, "error": "not_a_spare: no claim awaited"}}));
+    let mut not_claimed = support::error_result_frame();
+    not_claimed["subtype"] = json!("error_during_execution");
+    not_claimed["errors"] = json!(["not_claimed: not_a_spare"]);
+    transport.push(not_claimed);
+    transport.push_item(ReadItem::Eof);
+
+    let error = tokio::time::timeout(WAIT, spare.claimed())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.message, "not_a_spare: no claim awaited");
+    assert!(error.claim.is_none());
+    let messages: Vec<_> = client.receive_response().collect().await;
+    assert!(
+        format!("{messages:?}").contains("not_claimed"),
+        "{messages:?}"
+    );
+    tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
+}
+
+#[tokio::test]
+async fn refused_claim_with_an_overlay_never_sends_the_prompt() {
+    let transport = MockTransport::new();
+    {
+        let mut state = transport.lock();
+        state.auto_control_responses = true;
+        state.canned.insert(
+            "claim_session".to_string(),
+            json!({"subtype": "error", "error": "permission_mode_not_claimable: bypassPermissions"}),
+        );
+    }
+    let mut spare = mock_spare(&transport).await;
+    let options = ClaimOptions {
+        settings: Some(settings(&[("effortLevel", json!("high"))])),
+        ..claim_at("/work")
+    };
+    let _client = spare.claim("hi", options).await.unwrap();
+    let error = tokio::time::timeout(WAIT, spare.claimed())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(error.message.starts_with("permission_mode_not_claimable"));
+    // The process is let go: stdin closes so it exits once it has answered.
+    transport
+        .wait_until("stdin closed", |state| state.input_closed)
+        .await;
+    assert!(transport.lock().writes_of("user").is_empty());
+}
+
+#[tokio::test]
+async fn refused_overlay_closes_the_claimed_process_without_the_prompt() {
+    let transport = MockTransport::new();
+    {
+        let mut state = transport.lock();
+        state.auto_control_responses = true;
+        state.canned.insert(
+            "apply_flag_settings".to_string(),
+            json!({"subtype": "error", "error": "invalid effortLevel"}),
+        );
+    }
+    let mut spare = mock_spare(&transport).await;
+    let options = ClaimOptions {
+        settings: Some(settings(&[("effortLevel", json!("x"))])),
+        ..claim_at("/work")
+    };
+    let _client = spare.claim("hi", options).await.unwrap();
+    let error = tokio::time::timeout(WAIT, spare.claimed())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(error
+        .message
+        .starts_with("settings_not_applied: invalid effortLevel"));
+    assert!(error.claim.is_some());
+    tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
+    assert!(transport.lock().closed);
+    assert!(transport.lock().writes_of("user").is_empty());
+}
+
+#[tokio::test]
+async fn unclaimed_spare_that_exits_rejects_claimed_and_claim() {
+    let transport = MockTransport::new();
+    let mut spare = mock_spare(&transport).await;
+    transport.push_item(ReadItem::Eof);
+    tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
+    let error = spare.claimed().await.unwrap_err();
+    assert!(error.message.starts_with("spare_exited"), "{error}");
+    assert!(spare.claim("hi", claim_at("/work")).await.is_err());
+}
+
+#[tokio::test]
+async fn closing_an_unclaimed_spare_rejects_claimed() {
+    let transport = MockTransport::new();
+    let mut spare = mock_spare(&transport).await;
+    spare.close().await.unwrap();
+    let error = spare.claimed().await.unwrap_err();
+    assert!(error.message.starts_with("spare_closed"), "{error}");
+    tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
+    assert!(spare.claim("hi", claim_at("/work")).await.is_err());
+}
+
+#[cfg(unix)]
+async fn wait_for_exit(pid: &str) {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while support::pid_alive(pid) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "CLI {pid} still running"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A refused claim lets the real process go while the session is still held.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refused_claim_lets_the_cli_process_exit() {
+    let (dir, script) = support::fake_cli(
+        r#"printf '%s' "$$" > "$(dirname "$0")/pid"
+answer_init
+read -r overlay
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "$(request_id "$overlay")"
+read -r claim
+printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"cwd_not_found: /nope"}}\n' "$(request_id "$claim")"
+drain_stdin
+"#,
+    );
+    let options = ClaudeAgentOptions::builder()
+        .cli_path(script.to_string_lossy().to_string())
+        .cwd(dir.to_string_lossy().to_string())
+        .build();
+    let mut spare = prewarm(options, None).await.unwrap();
+    let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+    let options = ClaimOptions {
+        settings: Some(settings(&[("effortLevel", json!("high"))])),
+        ..claim_at("/nope")
+    };
+    let client = spare.claim("hi", options).await.unwrap();
+    let error = tokio::time::timeout(WAIT, spare.claimed())
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(error.message.starts_with("cwd_not_found"), "{error}");
+    tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
+    wait_for_exit(&pid).await;
+    drop(client);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Dropping an unclaimed spare ends its process and removes its parking
+/// directory.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_spare_leaves_no_process_or_parking_directory() {
+    let (dir, script) = support::fake_cli(
+        r#"printf '%s' "$$" > "$(dirname "$0")/pid"
+answer_init
+drain_stdin
+"#,
+    );
+    let config = dir.join("config");
+    let mut env: std::collections::HashMap<String, String> = std::env::vars().collect();
+    env.insert(
+        "CLAUDE_CONFIG_DIR".to_string(),
+        config.to_string_lossy().to_string(),
+    );
+    let options = ClaudeAgentOptions::builder()
+        .cli_path(script.to_string_lossy().to_string())
+        .env(env)
+        .build();
+    let spare = prewarm(options, None).await.unwrap();
+    let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+    let spares = config.join("spares");
+    assert_eq!(std::fs::read_dir(&spares).unwrap().count(), 1);
+    let exited = spare.exited();
+    drop(spare);
+    tokio::time::timeout(WAIT, exited).await.unwrap();
+    wait_for_exit(&pid).await;
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while std::fs::read_dir(&spares).unwrap().count() > 0 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "parking directory left"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Live: a spare from the real CLI takes a claim, answers the prompt, and
+/// exits after the turn.
 #[tokio::test]
 #[ignore]
 async fn real_claude_cli_prewarm_and_claim() {
-    use futures::StreamExt;
-    let mut spare = sei_claude_agent_sdk::alpha::prewarm(ClaudeAgentOptions::default(), None)
-        .await
-        .unwrap();
+    let mut spare = prewarm(ClaudeAgentOptions::default(), None).await.unwrap();
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
-    let claimed = spare
-        .claim(
-            "Reply with the single word: pong",
-            ClaimOptions {
-                cwd,
-                ..Default::default()
-            },
-        )
+    let client = spare
+        .claim("Reply with the single word: pong", claim_at(&cwd))
         .await
         .unwrap();
-    assert!(!claimed.claim.session_id.is_empty());
-    let mut client = claimed.client;
+    let claim = spare.claimed().await.unwrap();
+    assert!(!claim.session_id.is_empty());
     let messages: Vec<_> = client.receive_response().collect().await;
     assert!(messages.iter().all(|m| m.is_ok()), "{messages:?}");
-    client.disconnect().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(60), spare.exited())
+        .await
+        .expect("the process exits after the single turn");
+}
+
+/// Live: the real CLI refuses a claim on a missing folder and answers the
+/// prompt with a `not_claimed` error result.
+#[tokio::test]
+#[ignore]
+async fn real_claude_cli_refused_claim_gets_not_claimed() {
+    let mut spare = prewarm(ClaudeAgentOptions::default(), None).await.unwrap();
+    let missing = std::env::temp_dir().join(format!("no-such-{}", uuid::Uuid::new_v4()));
+    let client = spare
+        .claim("hi", claim_at(&missing.to_string_lossy()))
+        .await
+        .unwrap();
+    let error = spare.claimed().await.unwrap_err();
+    assert!(error.claim.is_none(), "{error:?}");
+    let messages: Vec<_> = client.receive_response().collect().await;
+    assert!(
+        format!("{messages:?}").contains("not_claimed"),
+        "{error}: {messages:?}"
+    );
+    tokio::time::timeout(Duration::from_secs(60), spare.exited())
+        .await
+        .expect("the refused spare exits");
 }

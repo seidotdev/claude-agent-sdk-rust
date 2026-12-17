@@ -19,7 +19,7 @@ use crate::client_stream::stream_events_from_message;
 use crate::client_types::{MessageResponse, StreamEvent};
 use crate::error::{CLIConnectionError, Result};
 use crate::internal::control::initialize_timeout_duration;
-use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig};
+use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
 };
@@ -51,7 +51,8 @@ pub struct ClaudeAgentClient {
     /// the subprocess transport is rebuilt on every connect).
     transport: Option<Box<dyn Transport>>,
     runtime: Option<Runtime>,
-    initialization_result: Option<JsonMap>,
+    /// Shared so a `prewarm` claim can replace it from a background task.
+    initialization_result: Arc<Mutex<Option<JsonMap>>>,
     history: Arc<Mutex<Vec<Message>>>,
     /// Fallback session id for [`StreamEvent`]s whose message carries none.
     session_id: String,
@@ -215,7 +216,7 @@ impl ClaudeAgentClient {
             transport,
             options,
             runtime: None,
-            initialization_result: None,
+            initialization_result: Arc::new(Mutex::new(None)),
             history: Arc::new(Mutex::new(Vec::new())),
             session_id,
             materialized_resume: None,
@@ -289,7 +290,7 @@ impl ClaudeAgentClient {
             }
         };
         self.runtime = Some(runtime);
-        self.initialization_result = Some(response);
+        *self.init_lock() = Some(response);
         Ok(())
     }
 
@@ -318,10 +319,21 @@ impl ClaudeAgentClient {
     }
 
     fn runtime(&self) -> Result<&Runtime> {
-        match (&self.runtime, &self.initialization_result) {
-            (Some(runtime), Some(_)) => Ok(runtime),
+        match &self.runtime {
+            Some(runtime) if self.init_lock().is_some() => Ok(runtime),
             _ => Err(CLIConnectionError::new("Not connected. Call connect() first.").into()),
         }
+    }
+
+    fn init_lock(&self) -> std::sync::MutexGuard<'_, Option<JsonMap>> {
+        self.initialization_result
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The runtime state, for work that outlives a borrow of the client.
+    pub(crate) fn shared(&self) -> Result<Arc<Shared>> {
+        Ok(Arc::clone(self.runtime()?.shared()))
     }
 
     /// Send `content` and collect the turn into a [`MessageResponse`].
@@ -536,7 +548,7 @@ impl ClaudeAgentClient {
                 self.transport = transport;
             }
         }
-        self.initialization_result = None;
+        *self.init_lock() = None;
         if let Some(materialized) = self.materialized_resume.take() {
             materialized.cleanup().await;
         }
@@ -958,8 +970,8 @@ impl ClaudeAgentClient {
     }
 
     /// The stored initialize answer, replaced after a `prewarm` claim.
-    pub(crate) fn initialization_map(&mut self) -> &mut Option<JsonMap> {
-        &mut self.initialization_result
+    pub(crate) fn initialization_map(&self) -> Arc<Mutex<Option<JsonMap>>> {
+        Arc::clone(&self.initialization_result)
     }
 
     /// The first initialize response: commands, models, agents, account and
@@ -970,11 +982,9 @@ impl ClaudeAgentClient {
         let response = self
             .runtime
             .as_ref()
-            .and(self.initialization_result.as_ref())
+            .and(self.init_lock().clone())
             .ok_or_else(|| CLIConnectionError::new("Not connected. Call connect() first."))?;
-        Ok(serde_json::from_value(serde_json::Value::Object(
-            response.clone(),
-        ))?)
+        Ok(serde_json::from_value(serde_json::Value::Object(response))?)
     }
 }
 
@@ -1009,7 +1019,7 @@ impl Drop for ClaudeAgentClient {
 }
 
 /// The user message written for a prompt.
-fn user_message(content: &UserMessageInput, session_id: &str) -> serde_json::Value {
+pub(crate) fn user_message(content: &UserMessageInput, session_id: &str) -> serde_json::Value {
     // `content` is a JSON string for text-only prompts, or an array of
     // content blocks (text + images) for multimodal prompts.
     serde_json::json!({

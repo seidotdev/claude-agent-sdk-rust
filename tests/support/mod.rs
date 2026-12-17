@@ -324,3 +324,53 @@ pub fn mirror_error_text(message: &sei_claude_agent_sdk::Message) -> Option<Stri
         _ => None,
     }
 }
+
+// Fake `claude` scripts for the subprocess transport (`cli_path`).
+
+/// Write an executable `/bin/sh` script. The file handle is closed before
+/// the script can be executed (avoids ETXTBSY).
+#[cfg(unix)]
+pub fn fake_cli(body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let dir =
+        std::env::temp_dir().join(format!("claude-rust-runtime-cli-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("claude");
+    {
+        let mut file = std::fs::File::create(&script).unwrap();
+        write!(file, "#!/bin/sh\n{PRELUDE}{body}").unwrap();
+        file.sync_all().unwrap();
+    }
+    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&script, permissions).unwrap();
+    (dir, script)
+}
+
+/// Shell helpers: `answer_init` reads the initialize request and answers it.
+pub const PRELUDE: &str = r#"
+request_id() { printf '%s' "$1" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p'; }
+answer_init() {
+  read -r line
+  id=$(request_id "$line")
+  printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "$id"
+}
+assistant() {
+  printf '{"type":"assistant","message":{"id":"msg_1","role":"assistant","model":"m","content":[{"type":"text","text":"%s"}]},"session_id":"s"}\n' "$1"
+}
+result() {
+  printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}\n'
+}
+drain_stdin() { while read -r line; do :; done; }
+"#;
+
+#[cfg(unix)]
+pub fn pid_alive(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}

@@ -11,6 +11,6 @@ pub use settings::{
     ResolvedSettingSource, ResolvedSettings, ResolvedSettingsSource,
 };
 pub use warm::{
-    prewarm, prewarm_with_transport, startup, startup_with_transport, ClaimInfo, ClaimOptions,
-    ClaimedSession, SpareProcess, WarmQuery,
+    prewarm, prewarm_with_transport, startup, startup_with_transport, ClaimError, ClaimInfo,
+    ClaimOptions, SpareProcess, WarmQuery,
 };

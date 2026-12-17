@@ -71,7 +71,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   versions still get the original input, which they require. Sessions with `can_use_tool`
   now probe `claude --version` before spawn.
 - Alpha `alpha::startup` / `WarmQuery` and `alpha::prewarm` /
-  `SpareProcess::claim` (TS `startup`, `prewarm`).
+  `SpareProcess` (TS `startup`, `prewarm`). As in TS, `SpareProcess::claim`
+  writes the claim and the prompt without waiting for the answer and returns
+  the session; `SpareProcess::claimed()` settles with the claim's answer or a
+  `ClaimError` (`not_a_spare`, `cwd_not_found`, ..., `spare_exited`,
+  `spare_closed`, `settings_not_applied`, `option_not_applied`), and a
+  refused claim's prompt gets the CLI's `not_claimed` error result.
+  `SpareProcess::exited()` resolves when the process exits. A refused,
+  closed or dropped spare leaves no process or parking directory behind.
+  The prompt of `claim` and `WarmQuery::query` is a single user turn: stdin
+  closes once the run ends, so the process exits.
 - Alpha `alpha::match_denied_models` and `alpha::filter_escalating_default_mode`.
 - Alpha `alpha::resolve_settings` (file cascade only; no MDM, registry or
   remote cache).
