@@ -41,6 +41,35 @@ pub struct SandboxNetworkConfig {
     pub socks_proxy_port: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strict_allowlist: Option<bool>,
+    /// `"deny"`: a host that no list names is never allowed. Needed beside
+    /// [`SandboxSettings::default`] = `"allow"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<SandboxNetworkDefault>,
+    /// macOS only: `"commands"` or `"everything"` (TS `appliesTo`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applies_to: Option<SandboxNetworkAppliesTo>,
+    /// Request rules. Each entry is a pattern string such as
+    /// `"example.com/api/**"`, or an object
+    /// `{path, when?, platforms?}` (the `ask*`/`deny*` lists also take
+    /// `unless?`, `reason?`, `yesLasts?`), passed through as TS declares it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_read: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_write: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_read: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_write: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deny_read: Option<Vec<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deny_write: Option<Vec<serde_json::Value>>,
+    /// macOS only: git hosts as `"host:port"`, such as `"github.com:22"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust_git_over_ssh: Option<Vec<String>>,
+    /// macOS only: localhost TCP ports sandboxed commands can connect to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_local_ports: Option<Vec<u16>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tls_terminate: Option<SandboxTlsTerminate>,
 }
@@ -53,6 +82,12 @@ pub struct SandboxTlsTerminate {
     pub ca_cert_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_key_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exclude_domains: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_where_needed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra_ca_cert_paths: Option<Vec<String>>,
 }
 
 /// TS `SandboxFilesystemConfig`.
@@ -69,6 +104,10 @@ pub struct SandboxFilesystemConfig {
     pub allow_read: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_managed_read_paths_only: Option<bool>,
+    /// Whether sandboxed commands can write a path no list names. Falls back
+    /// to [`SandboxSettings::default`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<SandboxDefault>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled: Option<bool>,
 }
@@ -250,6 +289,10 @@ pub struct SandboxSettings {
     pub bwrap_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub socat_path: Option<String>,
+    /// `"deny"` is the full sandbox; `"allow"` (macOS only) needs
+    /// `network.default = "deny"` and leaves files open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<SandboxDefault>,
     /// Keys this crate does not model, kept as sent (the TS schema is loose).
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -824,6 +867,29 @@ pub(crate) fn warn_if_can_use_tool_shadowed(options: &super::ClaudeAgentOptions)
             "{}",
             warning.message
         );
+    }
+}
+
+open_string_enum! {
+    /// What the sandbox does with whatever no list names (`"allow" | "deny"`).
+    SandboxDefault {
+        Allow => "allow",
+        Deny => "deny",
+    }
+}
+
+open_string_enum! {
+    /// `network.default` of the sandbox settings (TS allows only `"deny"`).
+    SandboxNetworkDefault {
+        Deny => "deny",
+    }
+}
+
+open_string_enum! {
+    /// `network.appliesTo` of the sandbox settings.
+    SandboxNetworkAppliesTo {
+        Commands => "commands",
+        Everything => "everything",
     }
 }
 

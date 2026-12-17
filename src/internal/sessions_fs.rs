@@ -396,7 +396,10 @@ pub async fn get_subagent_messages(
 // ---------------------------------------------------------------------------
 
 fn not_found(message: String) -> ClaudeSDKError {
-    ClaudeSDKError::IO(std::io::Error::new(std::io::ErrorKind::NotFound, message))
+    ClaudeSDKError::IO(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        crate::error::SessionNotFound(message),
+    ))
 }
 
 fn invalid_session_id(session_id: &str) -> ClaudeSDKError {

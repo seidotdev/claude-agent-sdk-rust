@@ -82,6 +82,7 @@ fn session_helpers_are_exported_at_crate_root() {
     assert!(status_payload.get("read_only").is_none());
     let usage = ContextUsageResponse {
         categories: vec![ContextUsageCategory {
+            id: None,
             name: "messages".to_string(),
             tokens: 12,
             color: "blue".to_string(),

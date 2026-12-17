@@ -70,6 +70,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `can_use_tool` answer on Claude Code 2.1.207 or newer, as TS does; older or unknown
   versions still get the original input, which they require. Sessions with `can_use_tool`
   now probe `claude --version` before spawn.
+- Parity with `@anthropic-ai/claude-agent-sdk` 0.3.352:
+  `ContextUsageCategory.id` (`ContextUsageCategoryId`);
+  `ClaudeSDKError::error_code()` returns `"SESSION_NOT_FOUND"` when
+  `rename_session`, `tag_session`, `archive_session`, `unarchive_session` or
+  `delete_session` cannot find the session; sandbox settings gain `default`,
+  `filesystem.default` and, in `network`, the request
+  rules (`allow_read`, `allow_write`, `ask_read`, `ask_write`, `deny_read`,
+  `deny_write`), `default`, `applies_to`, `trust_git_over_ssh`,
+  `allow_local_ports` and the `tls_terminate` keys `exclude_domains`,
+  `only_where_needed` and `extra_ca_cert_paths`.
 - Alpha `alpha::startup` / `WarmQuery` and `alpha::prewarm` /
   `SpareProcess` (TS `startup`, `prewarm`). As in TS, `SpareProcess::claim`
   writes the claim and the prompt without waiting for the answer and returns
@@ -109,8 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TS constant lists: `BUILTIN_TOOL_NAMES`, `LEGACY_TOOL_NAME_ALIASES`,
   `EXIT_REASONS`, `USAGE_LIMIT_ERROR_PREFIXES`, `ORG_POLICY_LIMIT_PREFIXES`,
   `USAGE_WARNING_PREFIXES`, `USAGE_TRANSITION_PREFIXES`.
-- `TS_SDK_PARITY_VERSION` (`"0.3.350"`): the `sdk.d.ts` version this crate tracks.
-- `parity/sdk.d.ts` (the exact 0.3.350 file) and `parity/CHECKLIST.md`: one
+- `TS_SDK_PARITY_VERSION` (`"0.3.352"`): the `sdk.d.ts` version this crate tracks.
+- `parity/sdk.d.ts` (the exact 0.3.352 file) and `parity/CHECKLIST.md`: one
   row per TS `Query` method, `Options` field, hook event, incoming control
   request, top-level export and `SDKMessage` member, with its Rust mapping,
   status and verifying test.

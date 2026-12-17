@@ -94,10 +94,15 @@ impl ClaudeSDKError {
         }
     }
 
-    /// The CLI's `error_code` of a failed control request (TS `errorCode`).
+    /// The CLI's `error_code` of a failed control request (TS `errorCode`),
+    /// or `"SESSION_NOT_FOUND"` (TS `code`) for the `IO(NotFound)` that
+    /// rename, tag, archive, unarchive and delete return for a missing session.
     pub fn error_code(&self) -> Option<&str> {
         match self {
             ClaudeSDKError::ControlRequest { error_code, .. } => error_code.as_deref(),
+            ClaudeSDKError::IO(err) if err.get_ref().is_some_and(|e| e.is::<SessionNotFound>()) => {
+                Some("SESSION_NOT_FOUND")
+            }
             _ => None,
         }
     }
@@ -110,6 +115,12 @@ impl ClaudeSDKError {
         }
     }
 }
+
+/// Inner error of a session mutation's `IO(NotFound)`, so
+/// [`ClaudeSDKError::error_code`] can tell it from other missing files.
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub(crate) struct SessionNotFound(pub(crate) String);
 
 /// Reports failures when the SDK cannot connect to the CLI
 #[derive(Debug, Error)]
