@@ -10,6 +10,7 @@ use crate::error::Result;
 use crate::internal::sessions_fs;
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod archive;
 pub(crate) mod chain;
 pub(crate) mod fork_core;
 pub(crate) mod lite;
@@ -39,7 +40,8 @@ pub type LocalForkSessionResult = ForkSessionResult;
 /// `SessionMessage`), returned by the local and store-backed readers.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionMessage {
-    /// `"user"` or `"assistant"`.
+    /// `"user"`, `"assistant"`, or `"system"` (only with
+    /// `include_system_messages`).
     pub r#type: String,
     /// Unique message identifier (entry `uuid`).
     pub uuid: String,
@@ -69,6 +71,11 @@ pub struct ListSessionsOptions {
     /// When `directory` is inside a git repository, also include sessions
     /// from every git worktree of that repository. Defaults to `true`.
     pub include_worktrees: bool,
+    /// Include programmatic sessions (SDK entrypoints `sdk-cli`, `sdk-ts`,
+    /// `sdk-py`), daemon sessions and terminal sessions another session's
+    /// tool started (TS `includeProgrammatic`). Defaults to `true`; IDE
+    /// session pickers pass `false` to match `/resume`.
+    pub include_programmatic: bool,
 }
 
 impl Default for ListSessionsOptions {
@@ -78,6 +85,7 @@ impl Default for ListSessionsOptions {
             limit: None,
             offset: None,
             include_worktrees: true,
+            include_programmatic: true,
         }
     }
 }
@@ -90,6 +98,10 @@ pub struct SessionQueryOptions {
     pub directory: Option<String>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+    /// `get_session_messages`: also return `system` entries (compact
+    /// boundaries, informational notices) of the chain (TS
+    /// `includeSystemMessages`, default `false`).
+    pub include_system_messages: bool,
 }
 
 /// Options for mutating sessions.
@@ -127,6 +139,7 @@ pub async fn get_session_messages(
         opts.directory.as_deref(),
         opts.limit,
         opts.offset.unwrap_or(0),
+        opts.include_system_messages,
     )
     .await)
 }
@@ -187,6 +200,21 @@ pub async fn fork_session(
         title,
     )
     .await
+}
+
+/// Archive a session (TS `archiveSession`). It stays on disk and
+/// `list_sessions` still returns it, with `archived: Some(true)`; a prompt
+/// sent in it later unarchives it. The mark is a file beside the local
+/// transcript, so there is no `SessionStore` form (TS throws for one).
+/// Errors when the session is not found.
+pub async fn archive_session(session_id: &str, opts: &SessionMutationOptions) -> Result<()> {
+    sessions_fs::set_session_archived(session_id, true, opts.directory.as_deref()).await
+}
+
+/// Unarchive a session (TS `unarchiveSession`): `archived` reads
+/// `Some(false)` afterwards.
+pub async fn unarchive_session(session_id: &str, opts: &SessionMutationOptions) -> Result<()> {
+    sessions_fs::set_session_archived(session_id, false, opts.directory.as_deref()).await
 }
 
 /// Delete a session transcript and its subagent directory.

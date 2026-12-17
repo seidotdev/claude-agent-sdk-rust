@@ -64,6 +64,7 @@ pub fn summary_entry_to_sdk_info(
         }),
         tag: string_data(data, "tag"),
         created_at: data.get("created_at").and_then(|value| value.as_i64()),
+        archived: None,
     })
 }
 

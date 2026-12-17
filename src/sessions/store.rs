@@ -47,6 +47,11 @@ pub struct SDKSessionInfo {
     /// Creation time (ms since epoch) from the first entry's timestamp.
     #[serde(default)]
     pub created_at: Option<i64>,
+    /// Whether the session is archived (TS `archived`): `Some(false)` once it
+    /// was unarchived or a prompt was sent in it since; `None` if it never
+    /// was, and always `None` from a `SessionStore`.
+    #[serde(default)]
+    pub archived: Option<bool>,
 }
 
 impl SDKSessionInfo {
@@ -67,6 +72,7 @@ impl SDKSessionInfo {
             cwd: None,
             tag: None,
             created_at: None,
+            archived: None,
         }
     }
 }
@@ -359,13 +365,15 @@ pub async fn get_session_info_from_store(
 // ---------------------------------------------------------------------------
 
 /// Read a session's conversation messages from a `SessionStore` (same chain
-/// reconstruction as the local-disk reader).
+/// reconstruction as the local-disk reader). `include_system_messages` is TS
+/// `includeSystemMessages`.
 pub async fn get_session_messages_from_store(
     session_store: &SessionStoreHandle,
     session_id: &str,
     directory: Option<&str>,
     limit: Option<usize>,
     offset: usize,
+    include_system_messages: bool,
 ) -> Result<Vec<SessionMessage>> {
     if !is_valid_uuid(session_id) {
         return Ok(Vec::new());
@@ -379,7 +387,12 @@ pub async fn get_session_messages_from_store(
         return Ok(Vec::new());
     };
     let entries = chain::filter_transcript_entries(entries);
-    Ok(chain::entries_to_session_messages(&entries, limit, offset))
+    Ok(chain::entries_to_session_messages(
+        &entries,
+        limit,
+        offset,
+        include_system_messages,
+    ))
 }
 
 /// List subagent IDs for a session from a `SessionStore`. Requires

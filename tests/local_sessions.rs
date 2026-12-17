@@ -1,7 +1,7 @@
 use sei_claude_agent_sdk::sessions::{
-    delete_session, fork_session, get_session_info, get_session_messages, get_subagent_messages,
-    list_sessions, list_subagents, rename_session, tag_session, ListSessionsOptions,
-    SessionMutationOptions, SessionQueryOptions,
+    archive_session, delete_session, fork_session, get_session_info, get_session_messages,
+    get_subagent_messages, list_sessions, list_subagents, rename_session, tag_session,
+    unarchive_session, ListSessionsOptions, SessionMutationOptions, SessionQueryOptions,
 };
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -70,6 +70,7 @@ fn query_opts(session_id: &str) -> SessionQueryOptions {
         directory: None,
         limit: None,
         offset: None,
+        include_system_messages: false,
     }
 }
 
@@ -175,7 +176,8 @@ async fn list_and_info_return_session_info_from_lite_parse() {
             "git_branch",
             "cwd",
             "tag",
-            "created_at"
+            "created_at",
+            "archived"
         ]
     );
 }
@@ -994,4 +996,102 @@ async fn fork_builds_fork_lines() {
         "Session {missing} not found in project directory for {}",
         project.display()
     )));
+}
+
+#[tokio::test]
+async fn archive_programmatic_filter_and_system_messages() {
+    let _lock = env_lock().await;
+    let root = unique_tmp("archive");
+    let config = root.join(".claude");
+    let _guard = EnvGuard::set(&config);
+    let project = config.join("projects").join("-Users-test-archive");
+    let (human, sdk) = (new_id(), new_id());
+    let user = |id: &str, extra: serde_json::Value| {
+        let mut entry = json!({
+            "type": "user", "uuid": "u1", "parentUuid": null, "sessionId": id,
+            "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "user", "content": "hello"}
+        });
+        entry
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        entry
+    };
+    let transcript = project.join(format!("{human}.jsonl"));
+    write_jsonl(
+        &transcript,
+        &[
+            user(&human, json!({})),
+            json!({"type": "system", "subtype": "informational", "uuid": "s1", "parentUuid": "u1",
+                "sessionId": human, "timestamp": "2026-01-01T00:00:01Z", "content": "note"}),
+            json!({"type": "assistant", "uuid": "a1", "parentUuid": "s1", "sessionId": human,
+                "timestamp": "2026-01-01T00:00:02Z",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "hi"}]}}),
+        ],
+    );
+    write_jsonl(
+        &project.join(format!("{sdk}.jsonl")),
+        &[user(&sdk, json!({"entrypoint": "sdk-ts"}))],
+    );
+    let before = std::fs::read(&transcript).unwrap();
+
+    let listed = |include_programmatic| async move {
+        list_sessions(&ListSessionsOptions {
+            include_programmatic,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(listed(true).await.len(), 2);
+    let humans = listed(false).await;
+    assert_eq!(humans.len(), 1);
+    assert_eq!(humans[0].session_id, human);
+    assert_eq!(humans[0].archived, None);
+
+    archive_session(&human, &mutation_opts(&human))
+        .await
+        .unwrap();
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(project.join(&human).join("archived.json")).unwrap())
+            .unwrap();
+    assert_eq!(record["archived"], true);
+    assert_eq!(record["by"], "sdk");
+    let info = get_session_info(&human, &query_opts(&human))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.archived, Some(true));
+    unarchive_session(&human, &mutation_opts(&human))
+        .await
+        .unwrap();
+    assert_eq!(listed(false).await[0].archived, Some(false));
+    assert_eq!(
+        std::fs::read(&transcript).unwrap(),
+        before,
+        "transcript untouched"
+    );
+    assert!(archive_session(&new_id(), &mutation_opts(&human))
+        .await
+        .is_err());
+
+    let types = |include_system_messages| {
+        let human = human.clone();
+        async move {
+            get_session_messages(
+                &human,
+                &SessionQueryOptions {
+                    include_system_messages,
+                    ..query_opts(&human)
+                },
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|message| message.r#type)
+            .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(types(false).await, ["user", "assistant"]);
+    assert_eq!(types(true).await, ["user", "system", "assistant"]);
 }

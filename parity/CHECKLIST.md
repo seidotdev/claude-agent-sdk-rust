@@ -224,25 +224,25 @@ The line is the matching `Options` callback where one exists.
 | TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
 |---|---|---|---|---|---|
 | `AbortError` | 19 | `error::ClaudeSDKError` | partial | - | Error enum; no dedicated aborted variant. |
-| `archiveSession` | 153 | - | missing | - | Sidecar `archived.json`; throws with `sessionStore`. |
-| `BUILTIN_TOOL_NAMES` | 247 | - | missing | - | `pub const` slice. |
+| `archiveSession` | 153 | `sessions::archive_session` | done | archive_programmatic_filter_and_system_messages, a_later_human_prompt_unarchives | Writes `{"archived":true,"at","by":"sdk"}` to `<project>/<session>/archived.json` (0600, folder 0700) beside every copy of the transcript; the transcript is untouched. No store form: TS throws with `sessionStore`. |
+| `BUILTIN_TOOL_NAMES` | 247 | `types::constants::BUILTIN_TOOL_NAMES` | done | - | `&[&str]`, values from the 0.3.350 bundle. |
 | `createSdkMcpServer` | 702 | `mcp::create_sdk_mcp_server` | partial | initialize_reports_server_info_capabilities_and_negotiates_version | Lacks `instructions` and server-level `alwaysLoad`. |
 | `deleteSession` | 763 | `sessions::delete_session` | done | delete_removes_transcript_and_errors_when_missing | Store form: `sessions::delete_session_via_store`. |
-| `EXIT_REASONS` | 869 | - | missing | - | `pub const` slice. |
+| `EXIT_REASONS` | 869 | `types::constants::EXIT_REASONS` | done | - | `&[&str]`. |
 | `filterEscalatingDefaultMode` | 902 | - | missing | - | alpha (DECISIONS Q8); depends on `resolveSettings`. |
 | `foldSessionSummary` | 923 | `session_summary::fold_session_summary` | done | folds_first_prompt_and_last_wins_fields | none |
 | `forkSession` | 941 | `sessions::fork_session` | done | fork_builds_fork_lines | `SessionMutationOptions.session_id` is redundant with the argument. |
-| `getSessionInfo` | 981 | `sessions::get_session_info` | done | get_session_info_returns_none_for_invalid_missing_sidechain_and_empty | Store form: `sessions::get_session_info_from_store`. |
-| `getSessionMessages` | 1011 | `sessions::get_session_messages` | partial | messages_follow_parent_chain_and_return_raw_api_message | Lacks `includeSystemMessages`. |
+| `getSessionInfo` | 981 | `sessions::get_session_info` | done | get_session_info_returns_none_for_invalid_missing_sidechain_and_empty, archive_programmatic_filter_and_system_messages | Carries `archived`, as TS. Store form: `sessions::get_session_info_from_store` (`archived` always `None`, as TS). |
+| `getSessionMessages` | 1011 | `sessions::get_session_messages` | done | messages_follow_parent_chain_and_return_raw_api_message, archive_programmatic_filter_and_system_messages | `SessionQueryOptions.include_system_messages` (TS `includeSystemMessages`) keeps `system` entries of the chain (`type: "system"`). Store form: `sessions::get_session_messages_from_store`. |
 | `getSubagentMessages` | 1048 | `sessions::get_subagent_messages` | done | subagent_messages_keep_sidechain_lines_and_read_meta_sidecar | none |
 | `HOOK_EVENTS` | 1068 | `types::hooks::HOOK_EVENTS` | done | hook_event_names | `&[&str]` of all 35 names in TS order; `HookEvent` has a variant for each. |
 | `importSessionToStore` | 1125 | `sessions::import_session_to_store` | done | imports_main_transcript | none |
 | `InMemorySessionStore` | 1162 | `session_store::InMemorySessionStore` | done | in_memory_store_lists_loads_and_cascades_delete | none |
-| `LEGACY_TOOL_NAME_ALIASES` | 1229 | - | missing | - | `pub const` map. |
-| `listSessions` | 1250 | `sessions::list_sessions` | partial | list_sessions_sorts_pages_and_skips_non_uuid_files | Lacks `includeProgrammatic`; `SDKSessionInfo` lacks `archived`. |
+| `LEGACY_TOOL_NAME_ALIASES` | 1229 | `types::constants::LEGACY_TOOL_NAME_ALIASES` | done | - | `&[(former, current)]` pairs in bundle order. |
+| `listSessions` | 1250 | `sessions::list_sessions` | done | list_sessions_sorts_pages_and_skips_non_uuid_files, archive_programmatic_filter_and_system_messages, programmatic_sessions_are_recognized | `include_programmatic` (default `true`) drops SDK-entrypoint, nested and daemon sessions as TS `Zz`; ignored by the store form, as TS. `SDKSessionInfo.archived` from the archive mark, `Some(false)` after a later human prompt (TS `oVe`, without its pasted-block unwrap). |
 | `listSubagents` | 1306 | `sessions::list_subagents` | done | subagent_messages_keep_sidechain_lines_and_read_meta_sidecar | none |
 | `matchDeniedModels` | 1336 | - | missing | - | alpha (DECISIONS Q8). |
-| `ORG_POLICY_LIMIT_PREFIXES` | 2794 | - | missing | - | `pub const` slice. |
+| `ORG_POLICY_LIMIT_PREFIXES` | 2794 | `types::constants::ORG_POLICY_LIMIT_PREFIXES` | done | - | `&[&str]`. |
 | `prewarm` | 3221 | - | missing | - | alpha (DECISIONS Q8); needs `claim_session`. |
 | `query` | 3809 | `query::query`, `query::stream_query`, `client::ClaudeAgentClient` | partial | stream_query_yields_messages_as_they_arrive | One-shot form returns a stream, not a `Query` handle; `ClaudeAgentClient` is the controllable form. |
 | `renameSession` | 3820 | `sessions::rename_session` | done | rename_appends_custom_title_line_and_skips_empty_stubs | none |
@@ -252,10 +252,10 @@ The line is the matching `Options` callback where one exists.
 | `tagSession` | 11237 | `sessions::tag_session` | done | tag_lines_start_with_type_and_are_visible_to_lite_parse | none |
 | `tool` | 11306 | `mcp::tool`, `mcp::async_tool` | partial | sdk_mcp_tool_helper_registers_and_calls_tool | Lacks `searchHint`/`alwaysLoad` (`_meta`). |
 | `zod input schemas (tool inputSchema)` | 11306 | `mcp::SdkMcpTool` (JSON Schema `Value`) | skip-ts-only | input_schemas_are_normalized | Zod is a TS library; Rust takes a JSON Schema. |
-| `unarchiveSession` | 11406 | - | missing | - | Same sidecar, `archived:false`. |
-| `USAGE_LIMIT_ERROR_PREFIXES` | 11415 | - | missing | - | `pub const` slice. |
-| `USAGE_TRANSITION_PREFIXES` | 11423 | - | missing | - | `pub const` slice. |
-| `USAGE_WARNING_PREFIXES` | 11433 | - | missing | - | `pub const` slice. |
+| `unarchiveSession` | 11406 | `sessions::unarchive_session` | done | archive_programmatic_filter_and_system_messages | Same sidecar, `archived:false`. |
+| `USAGE_LIMIT_ERROR_PREFIXES` | 11415 | `types::constants::USAGE_LIMIT_ERROR_PREFIXES` | done | - | `&[&str]`. |
+| `USAGE_TRANSITION_PREFIXES` | 11423 | `types::constants::USAGE_TRANSITION_PREFIXES` | done | - | `&[&str]`. |
+| `USAGE_WARNING_PREFIXES` | 11433 | `types::constants::USAGE_WARNING_PREFIXES` | done | - | `&[&str]`. |
 
 ## 6. `SDKMessage` members (sdk.d.ts 6336)
 

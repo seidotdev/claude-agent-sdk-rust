@@ -337,6 +337,7 @@ pub(crate) fn parse_session_info_from_lite(
         cwd,
         tag,
         created_at,
+        archived: None,
     })
 }
 

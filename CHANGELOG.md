@@ -58,6 +58,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `sessions::archive_session` / `unarchive_session` (TS `archiveSession` /
+  `unarchiveSession`): a `<session>/archived.json` mark beside the transcript;
+  the transcript is never touched. `SDKSessionInfo.archived` reports it (a
+  human prompt sent after the mark reads as unarchived).
+- `ListSessionsOptions.include_programmatic` (TS `includeProgrammatic`,
+  default `true`) and `SessionQueryOptions.include_system_messages` (TS
+  `includeSystemMessages`). **Breaking:** `get_session_messages_from_store`
+  takes an `include_system_messages` argument.
+- TS constant lists: `BUILTIN_TOOL_NAMES`, `LEGACY_TOOL_NAME_ALIASES`,
+  `EXIT_REASONS`, `USAGE_LIMIT_ERROR_PREFIXES`, `ORG_POLICY_LIMIT_PREFIXES`,
+  `USAGE_WARNING_PREFIXES`, `USAGE_TRANSITION_PREFIXES`.
 - `TS_SDK_PARITY_VERSION` (`"0.3.350"`): the `sdk.d.ts` version this crate tracks.
 - `parity/sdk.d.ts` (the exact 0.3.350 file) and `parity/CHECKLIST.md`: one
   row per TS `Query` method, `Options` field, hook event, incoming control

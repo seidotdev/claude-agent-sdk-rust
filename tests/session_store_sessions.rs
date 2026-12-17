@@ -137,10 +137,16 @@ async fn gets_lite_parsed_info_and_chain_messages_from_store() {
     assert_eq!(info.last_modified, 1_778_238_000_000);
     assert!(info.file_size.unwrap() > 0);
 
-    let messages =
-        get_session_messages_from_store(&handle, &session_id, Some(cwd.to_str().unwrap()), None, 0)
-            .await
-            .unwrap();
+    let messages = get_session_messages_from_store(
+        &handle,
+        &session_id,
+        Some(cwd.to_str().unwrap()),
+        None,
+        0,
+        false,
+    )
+    .await
+    .unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].r#type, "user");
     assert_eq!(messages[0].session_id, session_id);
@@ -153,6 +159,7 @@ async fn gets_lite_parsed_info_and_chain_messages_from_store() {
         Some(cwd.to_str().unwrap()),
         Some(1),
         1,
+        false,
     )
     .await
     .unwrap();
@@ -173,7 +180,7 @@ async fn invalid_store_session_id_returns_empty_results() {
             .is_none()
     );
     assert!(
-        get_session_messages_from_store(&handle, "../../etc/passwd", None, None, 0)
+        get_session_messages_from_store(&handle, "../../etc/passwd", None, None, 0, false)
             .await
             .unwrap()
             .is_empty()
@@ -355,9 +362,10 @@ async fn forks_store_session_like_build_fork_lines() {
     assert_eq!(forked[2]["type"], "custom-title");
     assert_eq!(forked[2]["customTitle"], "AI title (fork)");
 
-    let fork_messages = get_session_messages_from_store(&handle, &fork.session_id, dir, None, 0)
-        .await
-        .unwrap();
+    let fork_messages =
+        get_session_messages_from_store(&handle, &fork.session_id, dir, None, 0, false)
+            .await
+            .unwrap();
     assert_eq!(fork_messages.len(), 2);
     assert_ne!(fork_messages[0].uuid, first);
     assert_eq!(fork_messages[0].session_id, fork.session_id);

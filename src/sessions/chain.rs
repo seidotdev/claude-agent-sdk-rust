@@ -451,8 +451,10 @@ fn recover_orphaned_parallel_tool_results(
     result_chain
 }
 
-pub(crate) fn is_visible_message(entry: &Entry) -> bool {
-    matches!(entry_type(entry), Some("user" | "assistant"))
+/// TS `GS`: user and assistant entries, plus `system` ones when asked.
+pub(crate) fn is_visible_message(entry: &Entry, include_system: bool) -> bool {
+    (matches!(entry_type(entry), Some("user" | "assistant"))
+        || (include_system && entry_type(entry) == Some("system")))
         && !truthy(entry.get("isMeta"))
         && !truthy(entry.get("isSidechain"))
         && !truthy(entry.get("teamName"))
@@ -463,11 +465,9 @@ pub(crate) fn to_session_message(
     parent_tool_use_id: Option<&str>,
     parent_agent_id: Option<&str>,
 ) -> SessionMessage {
-    let message_type = if entry_type(entry) == Some("user") {
-        "user"
-    } else {
-        "assistant"
-    };
+    let message_type = entry_type(entry)
+        .filter(|kind| matches!(*kind, "user" | "system"))
+        .unwrap_or("assistant");
     SessionMessage {
         r#type: message_type.to_string(),
         uuid: uuid_of(entry).to_string(),
@@ -496,11 +496,12 @@ pub(crate) fn entries_to_session_messages(
     entries: &[Entry],
     limit: Option<usize>,
     offset: usize,
+    include_system: bool,
 ) -> Vec<SessionMessage> {
     let messages = build_conversation_chain(entries)
         .into_iter()
         .map(|idx| &entries[idx])
-        .filter(|entry| is_visible_message(entry))
+        .filter(|entry| is_visible_message(entry, include_system))
         .map(|entry| to_session_message(entry, None, None))
         .collect();
     page(messages, limit, offset)

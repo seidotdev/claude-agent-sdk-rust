@@ -5,8 +5,9 @@
 //! `rename_session`, `tag_session` and `delete_session`.
 
 use crate::error::{ClaudeSDKError, Result};
+use crate::sessions::archive;
 use crate::sessions::chain;
-use crate::sessions::lite::{parse_session_info_from_lite, read_session_lite};
+use crate::sessions::lite::{parse_session_info_from_lite, read_session_lite, LiteSessionFile};
 use crate::sessions::paths::{
     self, canonicalize_path, find_project_dir, get_worktree_paths, is_valid_uuid,
     probe_directory_candidates, project_dir_entries, sanitize_path, MAX_SANITIZED_LENGTH,
@@ -21,7 +22,11 @@ use std::path::{Path, PathBuf};
 
 /// Lite-parse every `<uuid>.jsonl` in a project
 /// dir. Unreadable files are skipped.
-fn read_sessions_from_dir(project_dir: &Path, project_path: Option<&str>) -> Vec<SDKSessionInfo> {
+fn read_sessions_from_dir(
+    project_dir: &Path,
+    project_path: Option<&str>,
+    include_programmatic: bool,
+) -> Vec<SDKSessionInfo> {
     let Ok(entries) = std::fs::read_dir(project_dir) else {
         return Vec::new();
     };
@@ -35,14 +40,30 @@ fn read_sessions_from_dir(project_dir: &Path, project_path: Option<&str>) -> Vec
         else {
             continue;
         };
-        let Some(lite) = read_session_lite(&entry.path()) else {
+        let path = entry.path();
+        let Some(lite) = read_session_lite(&path) else {
             continue;
         };
-        if let Some(info) = parse_session_info_from_lite(session_id, &lite, project_path) {
+        if !include_programmatic && archive::is_programmatic(&lite) {
+            continue;
+        }
+        if let Some(info) = session_info(session_id, &path, &lite, project_path) {
             results.push(info);
         }
     }
     results
+}
+
+/// Lite metadata plus the archived mark beside `path`.
+fn session_info(
+    session_id: &str,
+    path: &Path,
+    lite: &LiteSessionFile,
+    project_path: Option<&str>,
+) -> Option<SDKSessionInfo> {
+    let mut info = parse_session_info_from_lite(session_id, lite, project_path)?;
+    info.archived = archive::archived_flag(archive::read_record(path, session_id), lite);
+    Some(info)
 }
 
 /// Keep the newest `last_modified` per id.
@@ -87,6 +108,7 @@ async fn list_sessions_for_project(
     limit: Option<usize>,
     offset: usize,
     include_worktrees: bool,
+    include_programmatic: bool,
 ) -> Vec<SDKSessionInfo> {
     let canonical = canonicalize_path(directory);
     let worktree_paths = if include_worktrees {
@@ -97,7 +119,7 @@ async fn list_sessions_for_project(
 
     let single_dir = || match find_project_dir(&canonical) {
         Some(project_dir) => apply_sort_limit_offset(
-            read_sessions_from_dir(&project_dir, Some(&canonical)),
+            read_sessions_from_dir(&project_dir, Some(&canonical), include_programmatic),
             limit,
             offset,
         ),
@@ -129,7 +151,11 @@ async fn list_sessions_for_project(
     let mut seen_dirs = HashSet::new();
     if let Some(project_dir) = find_project_dir(&canonical) {
         seen_dirs.insert(fold(&dir_name(&project_dir)));
-        all_sessions.extend(read_sessions_from_dir(&project_dir, Some(&canonical)));
+        all_sessions.extend(read_sessions_from_dir(
+            &project_dir,
+            Some(&canonical),
+            include_programmatic,
+        ));
     }
     for entry in all_dirents {
         let name = fold(&dir_name(&entry));
@@ -142,7 +168,11 @@ async fn list_sessions_for_project(
                     && name.starts_with(&format!("{prefix}-")));
             if is_match {
                 seen_dirs.insert(name.clone());
-                all_sessions.extend(read_sessions_from_dir(&entry, Some(worktree)));
+                all_sessions.extend(read_sessions_from_dir(
+                    &entry,
+                    Some(worktree),
+                    include_programmatic,
+                ));
                 break;
             }
         }
@@ -154,15 +184,23 @@ async fn list_sessions_for_project(
 pub async fn list_sessions(opts: &ListSessionsOptions) -> Vec<SDKSessionInfo> {
     let offset = opts.offset.unwrap_or(0);
     if let Some(directory) = opts.directory.as_deref().filter(|dir| !dir.is_empty()) {
-        return list_sessions_for_project(directory, opts.limit, offset, opts.include_worktrees)
-            .await;
+        return list_sessions_for_project(
+            directory,
+            opts.limit,
+            offset,
+            opts.include_worktrees,
+            opts.include_programmatic,
+        )
+        .await;
     }
     let Some(project_dirs) = project_dir_entries(true) else {
         return Vec::new();
     };
     let all_sessions = project_dirs
         .iter()
-        .flat_map(|project_dir| read_sessions_from_dir(project_dir, None))
+        .flat_map(|project_dir| {
+            read_sessions_from_dir(project_dir, None, opts.include_programmatic)
+        })
         .collect();
     apply_sort_limit_offset(deduplicate_by_session_id(all_sessions), opts.limit, offset)
 }
@@ -176,8 +214,9 @@ pub async fn get_session_info(session_id: &str, directory: Option<&str>) -> Opti
     let file_name = format!("{session_id}.jsonl");
     if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
         return probe_directory_candidates(directory, |project_dir, project_path| {
-            Ok(read_session_lite(&project_dir.join(&file_name))
-                .map(|lite| parse_session_info_from_lite(session_id, &lite, Some(project_path))))
+            let path = project_dir.join(&file_name);
+            Ok(read_session_lite(&path)
+                .map(|lite| session_info(session_id, &path, &lite, Some(project_path))))
         })
         .await
         .ok()
@@ -185,8 +224,9 @@ pub async fn get_session_info(session_id: &str, directory: Option<&str>) -> Opti
         .flatten();
     }
     for project_dir in project_dir_entries(true)? {
-        if let Some(lite) = read_session_lite(&project_dir.join(&file_name)) {
-            return parse_session_info_from_lite(session_id, &lite, None);
+        let path = project_dir.join(&file_name);
+        if let Some(lite) = read_session_lite(&path) {
+            return session_info(session_id, &path, &lite, None);
         }
     }
     None
@@ -254,6 +294,7 @@ pub async fn get_session_messages(
     directory: Option<&str>,
     limit: Option<usize>,
     offset: usize,
+    include_system_messages: bool,
 ) -> Vec<SessionMessage> {
     if !is_valid_uuid(session_id) {
         return Vec::new();
@@ -262,7 +303,7 @@ pub async fn get_session_messages(
         return Vec::new();
     };
     let entries = chain::parse_transcript_entries(&content);
-    chain::entries_to_session_messages(&entries, limit, offset)
+    chain::entries_to_session_messages(&entries, limit, offset, include_system_messages)
 }
 
 /// Recursively collect `agent-*.jsonl` files.
@@ -486,6 +527,47 @@ pub(crate) async fn find_session_file_with_dir(
     project_dir_entries(false)?
         .iter()
         .find_map(|project_dir| try_dir(project_dir))
+}
+
+/// `archive_session` / `unarchive_session`: write the mark beside every copy
+/// of the transcript (TS `setSessionArchived`). The transcript is untouched.
+pub async fn set_session_archived(
+    session_id: &str,
+    archived: bool,
+    directory: Option<&str>,
+) -> Result<()> {
+    if !is_valid_uuid(session_id) {
+        return Err(invalid_session_id(session_id));
+    }
+    let file_name = format!("{session_id}.jsonl");
+    let mut transcripts = Vec::new();
+    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
+        probe_directory_candidates(directory, |project_dir, _| {
+            transcripts.extend(stat_non_empty(project_dir.join(&file_name)));
+            Ok(None::<()>)
+        })
+        .await?;
+    } else {
+        transcripts.extend(
+            project_dir_entries(false)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|project_dir| stat_non_empty(project_dir.join(&file_name))),
+        );
+    }
+    if transcripts.is_empty() {
+        return Err(not_found(match directory.filter(|dir| !dir.is_empty()) {
+            Some(dir) => format!("Session {session_id} not found in project directory for {dir}"),
+            None => format!("Session {session_id} not found in any project directory"),
+        }));
+    }
+    // As TS: try every copy, then report the first failure.
+    let results: Vec<_> = transcripts
+        .iter()
+        .map(|path| archive::write_record(path, session_id, archived))
+        .collect();
+    results.into_iter().collect::<std::io::Result<Vec<_>>>()?;
+    Ok(())
 }
 
 /// `delete_session`: removes the transcript (error when missing) and,

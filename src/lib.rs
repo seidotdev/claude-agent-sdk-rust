@@ -142,14 +142,14 @@ pub use session_store::{
     SessionSummaryEntry,
 };
 pub use sessions::{
-    delete_session, delete_session_via_store, fork_session, fork_session_via_store,
-    get_session_info, get_session_info_from_store, get_session_messages,
+    archive_session, delete_session, delete_session_via_store, fork_session,
+    fork_session_via_store, get_session_info, get_session_info_from_store, get_session_messages,
     get_session_messages_from_store, get_subagent_messages, get_subagent_messages_from_store,
     import_session_to_store, list_sessions, list_sessions_from_store, list_subagents,
     list_subagents_from_store, rename_session, rename_session_via_store, tag_session,
-    tag_session_via_store, ForkSessionResult, ImportSessionOptions, ListSessionsOptions,
-    LocalForkSessionResult, SDKSessionInfo, SDKSessionMessage, SessionInfo, SessionMessage,
-    SessionMutationOptions, SessionQueryOptions,
+    tag_session_via_store, unarchive_session, ForkSessionResult, ImportSessionOptions,
+    ListSessionsOptions, LocalForkSessionResult, SDKSessionInfo, SDKSessionMessage, SessionInfo,
+    SessionMessage, SessionMutationOptions, SessionQueryOptions,
 };
 
 // Store adapters call this inside append() (TS `foldSessionSummary`).
