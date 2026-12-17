@@ -5,7 +5,7 @@ use sei_claude_agent_sdk::claude_codes::{
     TaskStatus,
 };
 use sei_claude_agent_sdk::internal::parser::parse_message_value;
-use sei_claude_agent_sdk::Message;
+use sei_claude_agent_sdk::{Message, SdkUserMessage};
 use serde_json::json;
 
 const SESSION: &str = "c443adbf-bad8-4d58-a3a5-42fea9e0dfd2";
@@ -14,6 +14,13 @@ fn parse(raw: serde_json::Value) -> ClaudeOutput {
     match parse_message_value(raw).expect("valid message") {
         Message::Output(output) => output,
         other => panic!("expected a known message, got {other:?}"),
+    }
+}
+
+fn parse_user(raw: serde_json::Value) -> SdkUserMessage {
+    match parse_message_value(raw).expect("valid message") {
+        Message::User(user) => user,
+        other => panic!("expected a user message, got {other:?}"),
     }
 }
 
@@ -32,24 +39,19 @@ fn assert_round_trips(raw: serde_json::Value) {
 
 #[test]
 fn deserializes_user_message_from_cli_wire_shape() {
-    let parsed = parse(json!({
+    let user = parse_user(json!({
         "type": "user",
         "message": {"role": "user", "content": "hello"},
         "parent_tool_use_id": null,
         "session_id": SESSION,
         "uuid": "user-1"
     }));
-    let ClaudeOutput::User(user) = parsed else {
-        panic!("expected user message, got {parsed:?}");
-    };
+    assert_eq!(user.session_id.as_deref(), Some(SESSION));
+    let user = user.payload;
     assert!(
         matches!(&user.message.content[..], [ContentBlock::Text(text)] if text.text == "hello")
     );
     assert_eq!(user.uuid.as_deref(), Some("user-1"));
-    assert_eq!(
-        user.session_id.map(|id| id.to_string()).as_deref(),
-        Some(SESSION)
-    );
     assert_eq!(user.parent_tool_use_id, None);
 }
 
@@ -276,17 +278,14 @@ fn parser_accepts_string_tool_use_result_from_builtin_tool() {
     // The CLI sometimes echoes a tool result as a bare string (e.g. a
     // built-in tool's error text) instead of a structured object.
     let text = "Error: File does not exist. Note: your current working directory is /tmp";
-    let parsed = parse(json!({
+    let user = parse_user(json!({
         "type": "user",
         "message": {"role": "user", "content": "ack"},
         "tool_use_result": text,
         "parent_tool_use_id": "toolu_42",
         "session_id": SESSION
     }));
-    let ClaudeOutput::User(user) = parsed else {
-        panic!("expected user message, got {parsed:?}");
-    };
-    assert_eq!(user.tool_use_result, Some(json!(text)));
+    assert_eq!(user.payload.tool_use_result, Some(json!(text)));
 }
 
 #[test]
@@ -419,9 +418,7 @@ fn user_message_origin_and_typed_blocks() {
         },
         "session_id": SESSION
     });
-    let ClaudeOutput::User(user) = parse(raw.clone()) else {
-        panic!("expected user");
-    };
+    let user = parse_user(raw.clone()).payload;
     let origin = user.origin.as_ref().expect("origin");
     assert_eq!(origin.kind, "peer");
     assert_eq!(origin.extra["from"], "uds:/tmp/peer.sock");

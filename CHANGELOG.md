@@ -52,9 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   messages quote values as JSON (`"x"`), not Python `repr`. Titles, tags and
   skill names are trimmed with Unicode whitespace rules (`str::trim`).
 - Docs and comments describe the TS SDK, not the Python one.
-- A `user` message whose `session_id` is absent, empty or not a UUID (all
-  valid under TS `SDKUserMessage`) now parses, with `session_id: None`; it
-  was a `MessageParseError` because `claude-codes` requires a UUID.
+- **Breaking:** a `user` message (replays included) is now `Message::User(SdkUserMessage)`,
+  no longer `Message::Output(ClaudeOutput::User)`. `SdkUserMessage::session_id` keeps the
+  string as received (absent, `""`, any string or a UUID, all valid under TS
+  `SDKUserMessage`) and serializes it back; `payload` is the `claude_codes::io::UserMessage`
+  with `session_id: None`. A non-string `session_id` is a `MessageParseError`.
 
 ### Added
 

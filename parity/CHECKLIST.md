@@ -262,13 +262,14 @@ The line is the matching `Options` callback where one exists.
 Rust: `types::messages::Message::Output(claude_codes::ClaudeOutput)` (claude-codes 2.1.351). System
 messages are `ClaudeOutput::System` with `SystemSubtype` and a typed view through
 `SystemMessage::as_known_system_event` (`KnownSystemEvent`). A top-level `type` that claude-codes
-does not know is `Message::Unknown`.
+does not know is `Message::Unknown`. A `user` message is `Message::User(SdkUserMessage)`, which
+keeps its `session_id` as any string.
 
 | TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
 |---|---|---|---|---|---|
 | `SDKAssistantMessage` | 4158 | `claude_codes::ClaudeOutput::Assistant` | done | deserializes_assistant_message_with_nested_metadata_and_server_tools | none |
-| `SDKUserMessage` | 7500 | `claude_codes::ClaudeOutput::User` | done | deserializes_user_message_from_cli_wire_shape, user_session_id_accepts_every_ts_form | TS `session_id?: string`; claude-codes needs a UUID. `internal::parser` reads an absent, empty or non-UUID id as `None` (DECISIONS Q11); the original string is not kept. |
-| `SDKUserMessageReplay` | 7624 | `claude_codes::ClaudeOutput::User` (`is_replay`) | done | user_session_id_accepts_every_ts_form | TS `session_id: string` (any string); same parser fallback as `SDKUserMessage`. |
+| `SDKUserMessage` | 7500 | `types::messages::Message::User` (`types::messages::SdkUserMessage`) | done | deserializes_user_message_from_cli_wire_shape, user_session_id_is_kept_as_received_and_round_trips, user_null_session_id_is_absent_and_a_non_string_one_is_corrupt | TS `session_id?: string`; `claude_codes::io::UserMessage` holds only a UUID, so `SdkUserMessage` wraps it (`payload`, its `session_id` always `None`) and keeps `session_id: Option<String>` as received (DECISIONS Q11). Absent or `null` is `None`; `""` and any string survive parsing and serialization. `sessionId` is read as an alias and written back as `session_id`. |
+| `SDKUserMessageReplay` | 7624 | `types::messages::Message::User` (`payload.is_replay`) | done | user_session_id_is_kept_as_received_and_round_trips | TS `session_id: string` (any string); kept as received, as for `SDKUserMessage`. |
 | `SDKResultMessage` | 6821 | `claude_codes::ClaudeOutput::Result` | done | deserializes_result_message_current_fields | Success and error subtypes. |
 | `SDKSystemMessage` | 7089 | `claude_codes::KnownSystemEvent::Init` | done | system_init_typed_view | Subtype `init`. |
 | `SDKPartialAssistantMessage` | 6510 | `claude_codes::ClaudeOutput::StreamEvent` | done | stream_event_carries_user_message_uuids | Type `stream_event`. |

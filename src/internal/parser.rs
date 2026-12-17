@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::error::{ClaudeSDKError, MessageParseError, Result};
-use crate::types::Message;
+use crate::types::{Message, SdkUserMessage};
 
 pub fn parse_message_line(line: &str) -> Result<Message> {
     let value = serde_json::from_str::<Value>(line)?;
@@ -29,40 +29,46 @@ pub fn parse_message_value(value: Value) -> Result<Message> {
         };
         return Err(parse_error(reason, &value));
     };
-    let parsed = if user_session_id_needs_fallback(&value) {
-        let mut normalized = value.clone();
-        normalized["session_id"] = Value::Null;
-        if let Some(object) = normalized.as_object_mut() {
-            object.remove("sessionId");
-        }
-        ClaudeOutput::deserialize(&normalized)
-    } else {
-        ClaudeOutput::deserialize(&value)
-    };
-    match parsed {
+    if message_type == "user" {
+        return parse_user(value);
+    }
+    match ClaudeOutput::deserialize(&value) {
         Ok(output) => Ok(Message::Output(output)),
         Err(_) if !is_known_type(message_type) => Ok(Message::Unknown(value)),
-        Err(error) => Err(parse_error(
-            format!("Failed to parse CLI '{message_type}' message: {error}"),
-            &value,
-        )),
+        Err(error) => Err(known_type_error(message_type, error, &value)),
     }
 }
 
 /// TS `SDKUserMessage.session_id` may be absent or any string (TS `query()`
-/// writes `""`), but `claude_codes::UserMessage` needs a UUID or `null`.
-/// Such a user message parses with `session_id: None`.
-fn user_session_id_needs_fallback(value: &Value) -> bool {
-    if value.get("type").and_then(Value::as_str) != Some("user") {
-        return false;
+/// writes `""`), but `claude_codes::UserMessage` holds only a UUID: parse the
+/// payload without it and keep the string beside it.
+fn parse_user(value: Value) -> Result<Message> {
+    let mut payload = value.clone();
+    let object = payload.as_object_mut().expect("has a string type");
+    let camel = object.remove("sessionId");
+    // `claude_codes` requires the key, so it gets `null`.
+    let snake = object.insert("session_id".into(), Value::Null);
+    let session_id = Option::<String>::deserialize(snake.or(camel).unwrap_or(Value::Null))
+        .map_err(|error| known_type_error("user", error, &value))?;
+    match ClaudeOutput::deserialize(&payload) {
+        Ok(ClaudeOutput::User(payload)) => Ok(Message::User(SdkUserMessage {
+            payload,
+            session_id,
+        })),
+        Ok(other) => unreachable!("a user message parsed as {other:?}"),
+        Err(error) => Err(known_type_error("user", error, &value)),
     }
-    let id = value.get("session_id").or_else(|| value.get("sessionId"));
-    !id.is_some_and(|id| {
-        id.is_null()
-            || id
-                .as_str()
-                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-    })
+}
+
+fn known_type_error(
+    message_type: &str,
+    error: impl std::fmt::Display,
+    value: &Value,
+) -> ClaudeSDKError {
+    parse_error(
+        format!("Failed to parse CLI '{message_type}' message: {error}"),
+        value,
+    )
 }
 
 /// Whether `ClaudeOutput` knows this top-level `type`. Its Deserialize impl
@@ -127,45 +133,63 @@ mod tests {
     }
 
     #[test]
-    fn user_session_id_accepts_every_ts_form() {
+    fn user_session_id_is_kept_as_received_and_round_trips() {
         let uuid = "11111111-1111-4111-8111-111111111111";
-        let cases = [
-            (None, None),
-            (Some(json!(null)), None),
-            (Some(json!("")), None),
-            (Some(json!("default")), None),
-            (Some(json!(uuid)), Some(uuid)),
-        ];
+        let cases = [None, Some(""), Some("default"), Some(uuid)];
         for (key, replay) in [
             ("session_id", false),
             ("session_id", true),
             ("sessionId", false),
         ] {
-            for (session_id, expected) in &cases {
+            for session_id in cases {
                 let mut raw = json!({
                     "type": "user",
-                    "message": {"role": "user", "content": "hi"},
-                    "parent_tool_use_id": null
+                    "message": {"role": "user", "content": [{"type": "text", "text": "hi"}]}
                 });
                 if replay {
                     raw["isReplay"] = json!(true);
                     raw["uuid"] = json!(uuid);
                 }
                 if let Some(session_id) = session_id {
-                    raw[key] = session_id.clone();
+                    raw[key] = json!(session_id);
                 }
                 let message =
                     parse_message_value(raw.clone()).unwrap_or_else(|e| panic!("{raw}: {e}"));
-                let Message::Output(ClaudeOutput::User(user)) = message else {
-                    panic!("expected user output for {raw}");
+                let Message::User(ref user) = message else {
+                    panic!("expected a user message for {raw}");
                 };
-                assert_eq!(
-                    user.session_id.map(|id| id.to_string()).as_deref(),
-                    *expected,
-                    "{raw}"
-                );
+                assert_eq!(user.session_id.as_deref(), session_id, "{raw}");
+                assert_eq!(user.payload.session_id, None, "{raw}");
+                assert_eq!(user.payload.is_replay, replay.then_some(true), "{raw}");
+
+                let mut expected = raw.clone();
+                if let Some(id) = expected.as_object_mut().unwrap().remove("sessionId") {
+                    expected["session_id"] = id;
+                }
+                assert_eq!(serde_json::to_value(&message).unwrap(), expected, "{raw}");
             }
         }
+    }
+
+    #[test]
+    fn user_null_session_id_is_absent_and_a_non_string_one_is_corrupt() {
+        let raw = json!({"type": "user", "message": {"role": "user", "content": "hi"}, "session_id": null});
+        let Ok(Message::User(user)) = parse_message_value(raw) else {
+            panic!("expected a user message");
+        };
+        assert_eq!(user.session_id, None);
+
+        let raw =
+            json!({"type": "user", "message": {"role": "user", "content": "hi"}, "session_id": 7});
+        assert!(matches!(
+            parse_message_value(raw),
+            Err(ClaudeSDKError::MessageParse(error)) if error.message.contains("'user'")
+        ));
+        let raw = json!({"type": "user", "session_id": "s"});
+        assert!(matches!(
+            parse_message_value(raw),
+            Err(ClaudeSDKError::MessageParse(error)) if error.message.contains("missing field `message`")
+        ));
     }
 
     #[test]

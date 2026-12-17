@@ -91,7 +91,7 @@ pub mod internal {
 // Re-export commonly used types
 pub use types::*;
 
-/// The wire message types [`Message::Output`] wraps (`ClaudeOutput`,
+/// The wire message types [`Message::Output`] and [`Message::User`] wrap (`ClaudeOutput`,
 /// `ContentBlock`, the message structs).
 pub use claude_codes;
 

@@ -63,7 +63,9 @@ stream of raw stream-json frames.
 `Message::Output` wraps a `ClaudeOutput` from the
 [`claude-codes`](https://crates.io/crates/claude-codes) crate, re-exported as
 `sei_claude_agent_sdk::claude_codes`. `Message::Unknown` holds a message whose
-top-level `type` claude-codes does not know, as raw JSON.
+top-level `type` claude-codes does not know, as raw JSON. `Message::User` holds a
+`user` message: the claude-codes payload plus its `session_id` as received (any
+string, which claude-codes cannot hold).
 
 ```rust,no_run
 use sei_claude_agent_sdk::claude_codes::{ClaudeOutput, ContentBlock};

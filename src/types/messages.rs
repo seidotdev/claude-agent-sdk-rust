@@ -5,17 +5,39 @@ use serde::{Deserialize, Serialize};
 
 /// One message from the CLI's stream-json output (control frames excluded).
 ///
-/// Serializes as the wire JSON: the `ClaudeOutput`, or the raw value.
+/// Serializes as the wire JSON: the `ClaudeOutput`, the user message, or the
+/// raw value.
 #[allow(clippy::large_enum_variant)] // ClaudeOutput is large; messages are moved, not copied
 #[non_exhaustive]
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum Message {
-    /// A message of a top-level `type` that `claude_codes` models.
+    /// A message of a top-level `type` that `claude_codes` models, except
+    /// `user`.
     Output(claude_codes::ClaudeOutput),
+    /// A `user` message, replays included (TS `SDKUserMessage` and
+    /// `SDKUserMessageReplay`).
+    User(SdkUserMessage),
     /// A message of a top-level `type` that `claude_codes` does not know, as
     /// received.
     Unknown(serde_json::Value),
+}
+
+/// A `user` message with its `session_id` kept as received: TS allows any
+/// string, but `claude_codes::UserMessage` holds only a UUID.
+///
+/// Serializes as the wire JSON (`"type": "user"`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename = "user")]
+pub struct SdkUserMessage {
+    /// The payload. Its `session_id` is always `None`; read
+    /// [`session_id`](Self::session_id).
+    #[serde(flatten)]
+    pub payload: claude_codes::io::UserMessage,
+    /// `session_id` (or `sessionId`) as received: `None` when absent or
+    /// `null`, otherwise any string, `""` included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 /// Source of an image supplied as part of a user prompt.
