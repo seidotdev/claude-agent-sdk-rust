@@ -25,6 +25,18 @@ const OFF_WHEN_TRUE: [&str; 4] = [
     "disableArtifact",
 ];
 const OFF_WHEN_FALSE: [&str; 2] = ["enableWorkflows", "enableArtifact"];
+/// Allow-lists a held file's content gives up to the tier that wins (TS
+/// `Dp`).
+const HELD_LISTS: [&str; 8] = [
+    "allowedMcpServers",
+    "availableModels",
+    "strictKnownMarketplaces",
+    "allowedChannelPlugins",
+    "allowedProviders",
+    "allowedMarketplaces",
+    "allowedHttpHookUrls",
+    "httpHookAllowedEnvVars",
+];
 /// Keys only an administrator may set (TS `xl`), dropped from a document
 /// the user account can write.
 const ADMIN_ONLY: [&str; 4] = [
@@ -141,8 +153,7 @@ fn reads_windows_policy() -> bool {
     if !cfg!(target_os = "linux") {
         return false;
     }
-    let cowork = std::env::var("CLAUDE_CODE_ENTRYPOINT")
-        .is_ok_and(|entry| COWORK_ENTRYPOINTS.contains(&entry.as_str()));
+    let cowork = asks_organization(std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref());
     if std::env::var_os("WSL_DISTRO_NAME").is_some_and(|v| !v.is_empty()) && !cowork {
         return true;
     }
@@ -161,6 +172,8 @@ pub(crate) const COWORK_ENTRYPOINTS: [&str; 2] = ["remote_cowork", "remote_cowor
 pub(crate) struct PolicyDoc {
     pub settings: Option<JsonMap>,
     pub failed: bool,
+    /// Only held managed files carry policy content (TS `onlyHeldContent`).
+    pub held_only: bool,
 }
 
 /// What the policy tier resolved to.
@@ -197,6 +210,17 @@ fn all_empty(value: &Value) -> bool {
 }
 
 pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots) -> PolicyResult {
+    let entrypoint = std::env::var("CLAUDE_CODE_ENTRYPOINT").ok();
+    let held: Held<'_> = asks_organization(entrypoint.as_deref()).then_some(&could_change);
+    resolve_policy_with(inputs, roots, held).await
+}
+
+/// [`resolve_policy`] with the cloud session's held-file check given.
+async fn resolve_policy_with(
+    inputs: PolicyInputs<'_>,
+    roots: &PolicyRoots,
+    held: Held<'_>,
+) -> PolicyResult {
     let mut result = PolicyResult::default();
     // TS `ym`: an override replaces this machine's own documents and the
     // server's, and reads as a managed file.
@@ -205,7 +229,7 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         result.override_report = Some((ignored, refused));
         let file = PolicyDoc {
             settings: Some(taken).filter(|taken| !taken.is_empty()),
-            failed: false,
+            ..PolicyDoc::default()
         };
         (None, PolicyDoc::default(), file, None)
     } else {
@@ -222,23 +246,25 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
                 MachinePolicySource::Profile
             });
         }
+        // TS `hO`. Its cloud condition (`UO`: WSL, and the kernel says so)
+        // is `roots.wsl`: `zr` trusts only `/proc/version` in a cloud session.
         let file = match &roots.wsl {
-            // TS `hO`: inheriting WSL reads the Windows folder when it or
-            // HKLM holds policy, else `/etc/claude-code`; an unreadable
-            // opt-in reads neither.
+            // Inheriting WSL reads the Windows folder when it or HKLM holds
+            // policy, else `/etc/claude-code`; an unreadable opt-in reads
+            // neither. A Windows-folder file is never held (TS `HO`).
             Some(wsl) if reading.wsl_inherits => {
-                let windows = read_managed_files(&wsl.windows_dir);
+                let windows = read_managed_files(&wsl.windows_dir, None);
                 if reading.fail_closed {
                     PolicyDoc::default()
                 } else if windows.settings.is_some() || windows.failed || mdm.settings.is_some() {
                     windows
                 } else {
-                    let mut linux = read_managed_files(&roots.managed_dir);
+                    let mut linux = read_managed_files(&roots.managed_dir, held);
                     linux.failed |= windows.failed;
                     linux
                 }
             }
-            _ => read_managed_files(&roots.managed_dir),
+            _ => read_managed_files(&roots.managed_dir, held),
         };
         if file.failed {
             result.did_not_load.push(MachinePolicySource::File);
@@ -260,7 +286,13 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         Some(settings) if has_content(settings) => 1,
         other => rank(other),
     };
-    let (mdm_rank, file_rank) = (rank(&mdm.settings), rank(&file.settings));
+    // TS `Gn`: a file of held content only ranks as one without policy.
+    let file_rank = if file.held_only {
+        0
+    } else {
+        rank(&file.settings)
+    };
+    let mdm_rank = rank(&mdm.settings);
     let remote_wins = remote.is_some() && remote_rank >= mdm_rank.max(file_rank);
     let remote_doc = remote.clone();
     let remote_lost = remote.clone().filter(|_| !remote_wins);
@@ -284,10 +316,15 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
     // A losing server or MDM document still binds fail-closed.
     let mut losing: Vec<(&'static str, JsonMap)> = Vec::new();
     let mdm_tier = mdm.settings.clone().filter(|_| !mdm_lost);
-    // TS `es`: no admin document with policy content shuts the host out.
-    let none_shuts_out = !(remote_tier.is_some() && remote_counts)
-        && !mdm_tier.as_ref().is_some_and(has_content)
-        && !file.settings.as_ref().is_some_and(has_content);
+    // TS `Jo` / `Es`: no admin document with policy content shuts the host
+    // out; held content only does not.
+    let above_file_open =
+        !(remote_tier.is_some() && remote_counts) && !mdm_tier.as_ref().is_some_and(has_content);
+    let file_counts = file.settings.as_ref().is_some_and(has_content);
+    let none_shuts_out = above_file_open && (!file_counts || file.held_only);
+    // TS `kt`: the host takes the held file's place.
+    let parent = inputs.managed_settings.filter(|s| !s.is_empty());
+    let host_in_held_place = none_shuts_out && file_counts && file.held_only;
     let mut tiers: Vec<(&'static str, JsonMap)> = Vec::new();
     if let Some(settings) = remote_tier {
         tiers.push(("remote", settings));
@@ -295,7 +332,12 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
     if let Some(settings) = mdm_tier {
         tiers.push((mdm_origin(roots), settings));
     }
-    if let Some(settings) = file.settings.clone() {
+    if let Some(mut settings) = file.settings.clone() {
+        if let Some(parent) = parent.filter(|_| host_in_held_place) {
+            settings.retain(|key, _| {
+                !(ALLOW_LISTS.contains(&key.as_str()) && parent.contains_key(key))
+            });
+        }
         tiers.push(("file", settings));
     }
     if let Some(settings) = remote_lost {
@@ -331,12 +373,29 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         } else if !losing_docs.is_empty() {
             bind_losing_tiers(&mut admin, winner, &losing_docs);
         }
+        // TS `dd`: under first-wins, held content below a server or MDM
+        // document that does not shut it out still binds. shortcut: drops
+        // only the allow-lists the winner sets (not TS `$p`'s
+        // `allowedMcpServers` rule) and binds no other lower tier; port
+        // them when a held file meets an MCP allow-list or a losing MDM.
+        let held_file = tiers[1..].iter().find(|(origin, _)| *origin == "file");
+        if let Some((_, held)) =
+            held_file.filter(|_| file.held_only && above_file_open && mode != Some("merge"))
+        {
+            let held: JsonMap = held
+                .iter()
+                .filter(|(key, _)| {
+                    !(HELD_LISTS.contains(&key.as_str()) && winner.contains_key(*key))
+                })
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            admin = merge_tiers(admin.clone(), &admin, &[held]);
+        }
         admin
     });
 
     // The host's `managedSettings` (TS `zk` / `Nl`): only restrictive keys,
     // and only where no admin shuts it out.
-    let parent = inputs.managed_settings.filter(|s| !s.is_empty());
     let parent_behavior = admin
         .as_ref()
         .and_then(|admin| admin.get("parentSettingsBehavior"));
@@ -346,7 +405,30 @@ pub(crate) async fn resolve_policy(inputs: PolicyInputs<'_>, roots: &PolicyRoots
         || (inputs.managed_settings_override.is_some() && parent_behavior.is_none());
     let parent_slice = parent
         .filter(|_| parent_included)
-        .map(|parent| restrictive_subset(parent, &admin_locks(admin.as_ref()), Some(parent)))
+        .map(|parent| {
+            let mut locks = admin_locks(admin.as_ref());
+            if !host_in_held_place {
+                return restrictive_subset(parent, &locks, Some(parent));
+            }
+            // In the held file's place, under every lock (TS `wO`, `jl`).
+            let mut taken = parent.clone();
+            for (switch, list) in [
+                ("allowManagedMcpServersOnly", "allowedMcpServers"),
+                ("enforceAvailableModels", "availableModels"),
+            ] {
+                if !parent.contains_key(list) && !locks.contains_key(list) {
+                    taken.remove(switch);
+                }
+            }
+            locks.insert("allowManagedPermissionRulesOnly".into(), Value::Bool(true));
+            for keys in [
+                ["sandbox", "network", "allowManagedDomainsOnly"],
+                ["sandbox", "filesystem", "allowManagedReadPathsOnly"],
+            ] {
+                set_path(&mut locks, &keys, Value::Bool(true));
+            }
+            restrictive_subset(&taken, &locks, Some(parent))
+        })
         .filter(|slice| !slice.is_empty());
 
     let hkcu = hkcu.filter(|settings| !settings.is_empty());
@@ -908,8 +990,8 @@ fn restrictive_credentials(credentials: &JsonMap) -> JsonMap {
     out
 }
 
-/// TS `Mt`: each restrictive setting and its restrictive values, the
-/// strictest first. A boolean lock is restrictive at one value.
+/// TS `Ro` (0.3.352): each restrictive setting and its restrictive values,
+/// the strictest first. A boolean lock is restrictive at one value.
 fn restrictive_keys() -> Vec<(Vec<&'static str>, Vec<Value>)> {
     let on: &[&str] = &[
         "allowManagedPermissionRulesOnly",
@@ -992,6 +1074,10 @@ fn restrictive_keys() -> Vec<(Vec<&'static str>, Vec<Value>)> {
         ("availableModelsMatch", &["exact"]),
         ("askUserQuestionTimeout", &["never"]),
         ("dialogExpiry", &["never"]),
+        ("sandbox.default", &["deny"]),
+        ("sandbox.network.default", &["deny"]),
+        ("sandbox.network.appliesTo", &["everything"]),
+        ("sandbox.filesystem.default", &["deny"]),
         ("sandbox.windows.backend", &["sandboxuser"]),
         ("sandbox.credentials.preset", &["standard"]),
         ("sandbox.credentials.sigv4.streaming", &["deny"]),
@@ -1356,46 +1442,393 @@ fn env_union(tiers: &[&JsonMap]) -> JsonMap {
 }
 
 /// `managed-settings.json`, then each `managed-settings.d/*.json` drop-in
-/// (no dotfiles) in name order, merged (TS `Mi`).
-pub(crate) fn read_managed_files(dir: &Path) -> PolicyDoc {
-    let mut doc = PolicyDoc::default();
-    let mut merged = JsonMap::new();
-    let mut found = false;
-    let mut take = |read: FileRead, doc: &mut PolicyDoc| match read {
-        FileRead::Absent => {}
-        FileRead::Failed => doc.failed = true,
-        FileRead::Loaded(settings) => {
-            found = true;
-            merge(&mut merged, &settings);
-        }
-    };
-    take(
-        read_settings_file(&dir.join("managed-settings.json")),
-        &mut doc,
-    );
-    let drop_in_dir = dir.join("managed-settings.d");
-    match std::fs::read_dir(&drop_in_dir) {
+/// (no dotfiles) in name order; `true` when the drop-in folder is there
+/// but cannot be listed.
+fn managed_files(dir: &Path) -> (Vec<PathBuf>, bool) {
+    let mut files = vec![dir.join("managed-settings.json")];
+    let drop_ins = dir.join("managed-settings.d");
+    match std::fs::read_dir(&drop_ins) {
         Ok(entries) => {
             let mut names: Vec<String> = entries
                 .flatten()
-                .filter(|entry| {
-                    entry
-                        .file_type()
-                        .is_ok_and(|kind| kind.is_file() || kind.is_symlink())
-                })
-                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter(|e| e.file_type().is_ok_and(|k| k.is_file() || k.is_symlink()))
+                .filter_map(|e| e.file_name().into_string().ok())
                 .filter(|name| name.ends_with(".json") && !name.starts_with('.'))
                 .collect();
             names.sort();
-            for name in names {
-                take(read_settings_file(&drop_in_dir.join(name)), &mut doc);
+            files.extend(names.into_iter().map(|name| drop_ins.join(name)));
+            (files, false)
+        }
+        Err(err) if is_missing(&err) => (files, false),
+        Err(_) => (files, true),
+    }
+}
+
+/// Decides whether a managed file is held (TS `isHeld`); `None` outside a
+/// cloud session.
+pub(crate) type Held<'a> = Option<&'a dyn Fn(&Path) -> bool>;
+
+/// The managed files, merged (TS `Zi`). In a cloud session (TS `Jl` with
+/// `asksOrganization`), a file `held` names gives only its restrictive part
+/// (TS `ky`), which binds beside the other files' settings.
+pub(crate) fn read_managed_files(dir: &Path, held: Held<'_>) -> PolicyDoc {
+    let (files, failed) = managed_files(dir);
+    let mut doc = PolicyDoc {
+        failed,
+        ..PolicyDoc::default()
+    };
+    let (mut own, mut held_merged, mut composition) =
+        (JsonMap::new(), JsonMap::new(), JsonMap::new());
+    for file in files {
+        match read_settings_file(&file) {
+            FileRead::Absent => {}
+            FileRead::Failed => doc.failed = true,
+            FileRead::Loaded(settings) if held.is_some_and(|held| held(&file)) => {
+                merge(&mut held_merged, &held_part(&settings));
+            }
+            FileRead::Loaded(settings) => {
+                composition.extend(pick(&settings, &NOT_CONTENT));
+                merge(&mut own, &settings);
             }
         }
-        Err(err) if is_missing(&err) => {}
-        Err(_) => doc.failed = true,
     }
-    doc.settings = Some(merged).filter(|merged| found && has_any_key(merged));
+    let own = Some(own).filter(has_any_key);
+    if !has_any_key(&held_merged) {
+        doc.settings = own;
+        return doc;
+    }
+    let own = own.unwrap_or_default();
+    // TS `onlyHeldContent` / `heldOnly`.
+    doc.held_only = !has_content(&own);
+    let mut settings = if own.is_empty() {
+        held_merged
+    } else {
+        let mut top = own.clone();
+        top.remove("managedSourcesBehavior");
+        let mut merged = merge_tiers(top, &own, &[held_merged]);
+        merged.remove("parentSettingsBehavior");
+        merged
+    };
+    settings.extend(pick(&own, &["parentSettingsBehavior"]));
+    settings.extend(composition);
+    doc.settings = Some(settings);
     doc
+}
+
+/// TS `tf`, `asksOrganization` in an SDK host: a cloud cowork session takes
+/// its managed settings from its organization.
+fn asks_organization(entrypoint: Option<&str>) -> bool {
+    entrypoint.is_some_and(|entry| COWORK_ENTRYPOINTS.contains(&entry))
+}
+
+/// TS `Xl`: whether this account could change a managed file. Root always
+/// can; otherwise the file or a folder on the way to it from `/` takes a
+/// write from it, and a check with no answer counts as can.
+///
+/// shortcut: access(2) stands in for TS's mode-bit check (`xu`) and its
+/// link- and device-aware walk (`uh`); upgrade when managed files live
+/// behind symlinks or on a read-only mount with writable mode bits.
+#[cfg(unix)]
+fn could_change(file: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: neither call takes arguments or can fail.
+    if unsafe { libc::geteuid() == 0 || libc::getuid() == 0 } {
+        return true;
+    }
+    file.ancestors().any(|step| {
+        let Ok(path) = std::ffi::CString::new(step.as_os_str().as_bytes()) else {
+            return true;
+        };
+        // SAFETY: `path` is a NUL-terminated string that outlives the call.
+        let answer = unsafe { libc::access(path.as_ptr(), libc::W_OK) };
+        answer == 0
+            || !matches!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::EACCES | libc::EPERM | libc::EROFS)
+            )
+    })
+}
+
+/// TS `Xl` on Windows: never held.
+#[cfg(not(unix))]
+fn could_change(_: &Path) -> bool {
+    false
+}
+
+/// TS `ky` (`Ku`, then `Ly`): the restrictive part of a managed file a
+/// cloud session holds.
+fn held_part(settings: &JsonMap) -> JsonMap {
+    /// TS `uy`.
+    const SKIPPED: [&str; 2] = ["disableAllHooks", "disableReplyCheck"];
+    /// TS `rL`: taken whole.
+    const LISTS: [&str; 15] = [
+        "allowedMcpServers",
+        "deniedMcpServers",
+        "allowManagedMcpServersOnly",
+        "disabledMcpjsonServers",
+        "allowManagedHooksOnly",
+        "allowedHttpHookUrls",
+        "strictKnownMarketplaces",
+        "allowedMarketplaces",
+        "blockedMarketplaces",
+        "strictPluginOnlyCustomization",
+        "availableModels",
+        "enforceAvailableModels",
+        "availableModelsMatch",
+        "deniedModels",
+        "allowedProviders",
+    ];
+    let mut out = JsonMap::new();
+    for (keys, values) in restrictive_keys() {
+        if SKIPPED.contains(&keys[0]) {
+            continue;
+        }
+        if let Some(value) = path(settings, &keys)
+            .filter(|v| (v.is_boolean() || v.is_string()) && values.contains(v))
+        {
+            set_path(&mut out, &keys, value.clone());
+        }
+    }
+    if settings.get("attribution") == Some(&Value::Bool(false)) {
+        set_path(&mut out, &["attribution", "sessionUrl"], Value::Bool(false));
+    }
+    if let Some(permissions) = settings.get("permissions").and_then(Value::as_object) {
+        let picked = pick(
+            permissions,
+            &[
+                "deny",
+                "ask",
+                "disableBypassPermissionsMode",
+                "disableAutoMode",
+            ],
+        );
+        if !picked.is_empty() {
+            extend_object(&mut out, "permissions", picked);
+        }
+    }
+    for key in LISTS {
+        if let Some(value) = settings.get(key) {
+            out.insert(key.into(), value.clone());
+        }
+    }
+    for (key, value) in settings {
+        let off = (key.starts_with("disable")
+            && (*value == Value::Bool(true) || *value == json!("disable")))
+            || (key.starts_with("enable") && *value == Value::Bool(false));
+        if off && !SKIPPED.contains(&key.as_str()) {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    if is_true(settings, &["disableAllHooks"]) {
+        out.insert("allowManagedHooksOnly".into(), Value::Bool(true));
+    }
+    let sandbox = settings.get("sandbox").and_then(Value::as_object);
+    let part = |name: &str, keys: &[&str]| {
+        sandbox
+            .and_then(|s| s.get(name))
+            .and_then(Value::as_object)
+            .map(|section| pick(section, keys))
+            .unwrap_or_default()
+    };
+    let top = sandbox
+        .map(|s| pick(s, &["allowManagedExcludedCommandsOnly"]))
+        .unwrap_or_default();
+    let files = part(
+        "filesystem",
+        &["denyRead", "denyWrite", "allowManagedReadPathsOnly"],
+    );
+    let network = part(
+        "network",
+        &[
+            "deniedDomains",
+            "askRead",
+            "askWrite",
+            "denyRead",
+            "denyWrite",
+            "strictAllowlist",
+            "allowManagedDomainsOnly",
+        ],
+    );
+    let mut credentials = part("credentials", &["files", "envVars"]);
+    let source = sandbox
+        .and_then(|s| s.get("credentials"))
+        .and_then(Value::as_object);
+    // TS `py` / `wr`: each AWS variable a pair names gets a suppressor slot;
+    // a pair that names none suppresses all three.
+    const PAIR_KEYS: [&str; 3] = ["accessKeyIdVar", "secretAccessKeyVar", "sessionTokenVar"];
+    const AWS: [&str; 3] = [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+    ];
+    if let Some(pairs) = source.and_then(|c| c.get("awsPairs")) {
+        let single = pairs
+            .as_object()
+            .is_some_and(|pair| PAIR_KEYS.iter().any(|key| pair.contains_key(*key)));
+        let named: Vec<&Value> = match pairs {
+            Value::Array(items) => items.iter().collect(),
+            pair if single => vec![pair],
+            _ => Vec::new(),
+        }
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flat_map(|pair| PAIR_KEYS.iter().filter_map(|key| pair.get(*key)))
+        .collect();
+        let every = !pairs.is_array() && !single;
+        let slots: Vec<Value> = AWS
+            .iter()
+            .filter(|name| every || named.contains(&&json!(name)))
+            .enumerate()
+            .map(|(i, name)| {
+                json!({"accessKeyIdVar": name, "secretAccessKeyVar": format!("_PARENT_PAIR_SUPPRESSOR_{}_", i + 1)})
+            })
+            .collect();
+        if !slots.is_empty() {
+            credentials.insert("awsPairs".into(), Value::Array(slots));
+        }
+    }
+    if let Some(sigv4) = source
+        .and_then(|c| c.get("sigv4"))
+        .and_then(Value::as_object)
+    {
+        let denied: JsonMap = sigv4
+            .iter()
+            .filter(|(_, v)| **v == json!("deny"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if !denied.is_empty() {
+            credentials.insert("sigv4".into(), Value::Object(denied));
+        }
+    }
+    if !(top.is_empty() && files.is_empty() && network.is_empty() && credentials.is_empty()) {
+        let mut kept = out
+            .remove("sandbox")
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        kept.extend(top);
+        for (name, part) in [
+            ("filesystem", files),
+            ("network", network),
+            ("credentials", credentials),
+        ] {
+            if !part.is_empty() {
+                extend_object(&mut kept, name, part);
+            }
+        }
+        out.insert("sandbox".into(), Value::Object(kept));
+    }
+
+    // TS `Ly`.
+    for keys in [
+        &["allowedHttpHookUrls"][..],
+        &["httpHookAllowedEnvVars"],
+        &["isolation", "required"],
+    ] {
+        remove_pruned(&mut out, keys);
+    }
+    for (keys, name) in [
+        (["sandbox", "credentials", "files"], "path"),
+        (["sandbox", "credentials", "envVars"], "name"),
+    ] {
+        let Some(value) = path(&out, &keys) else {
+            continue;
+        };
+        let denied: Vec<Value> = match value {
+            Value::Array(items) => items.iter().collect(),
+            other => vec![other],
+        }
+        .into_iter()
+        .filter_map(|item| item.get(name)?.as_str())
+        .map(|text| json!({ name: text, "mode": "deny" }))
+        .collect();
+        if denied.is_empty() {
+            remove_pruned(&mut out, &keys);
+        } else {
+            set_path(&mut out, &keys, Value::Array(denied));
+        }
+    }
+    let exception = regex::Regex::new(r"^(?:Read|Edit)\((?:\./)?!").expect("regex");
+    if let Some(Value::Object(permissions)) = out.get_mut("permissions") {
+        for key in ["deny", "ask"] {
+            if let Some(Value::Array(rules)) = permissions.get_mut(key) {
+                rules.retain(|rule| !rule.as_str().is_some_and(|r| exception.is_match(r)));
+            }
+        }
+    }
+    for (keys, values) in restrictive_keys() {
+        // TS `Mr`: a boolean written as a string reads as one.
+        let off = match path(&out, &keys) {
+            Some(Value::Bool(false)) => true,
+            Some(Value::String(s)) => s == "false" && keys[0] != "strictPluginOnlyCustomization",
+            _ => false,
+        };
+        if off && values == [Value::Bool(true)] {
+            remove_pruned(&mut out, &keys);
+        }
+    }
+    if let Some(Value::Array(kinds)) = out.get("strictPluginOnlyCustomization") {
+        if !kinds
+            .iter()
+            .any(|kind| ["skills", "agents", "hooks", "mcp"].contains(&kind.as_str().unwrap_or("")))
+        {
+            out.remove("strictPluginOnlyCustomization");
+        }
+    }
+    if out.get("availableModelsMatch") == Some(&json!("prefix")) {
+        out.remove("availableModelsMatch");
+    }
+
+    if settings.get("parentSettingsBehavior") == Some(&json!("merge")) {
+        out.insert("parentSettingsBehavior".into(), json!("merge"));
+    }
+    if let Some(configs) = plugin_policy_options(settings) {
+        out.insert("pluginConfigs".into(), configs);
+    }
+    // Only plugins turned off, and no built-in one.
+    let off: JsonMap = settings
+        .get("enabledPlugins")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(name, enabled)| {
+            **enabled == Value::Bool(false)
+                && !name
+                    .rsplit_once('@')
+                    .is_some_and(|(_, market)| market.eq_ignore_ascii_case("builtin"))
+        })
+        .map(|(name, enabled)| (name.clone(), enabled.clone()))
+        .collect();
+    if !off.is_empty() {
+        out.insert("enabledPlugins".into(), Value::Object(off));
+    }
+    out
+}
+
+/// `{ ...map[key], ...part }`.
+fn extend_object(map: &mut JsonMap, key: &str, part: JsonMap) {
+    let entry = map
+        .entry(key.to_string())
+        .or_insert_with(|| Value::Object(JsonMap::new()));
+    match entry.as_object_mut() {
+        Some(object) => object.extend(part),
+        None => *entry = Value::Object(part),
+    }
+}
+
+/// TS `Vn(p, path, undefined)`: remove a key and the objects it leaves
+/// empty.
+fn remove_pruned(map: &mut JsonMap, keys: &[&str]) {
+    let Some((first, rest)) = keys.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        map.remove(*first);
+    } else if let Some(Value::Object(child)) = map.get_mut(*first) {
+        remove_pruned(child, rest);
+        if child.is_empty() {
+            map.remove(*first);
+        }
+    }
 }
 
 fn has_any_key(settings: &JsonMap) -> bool {
@@ -1523,6 +1956,7 @@ async fn read_mdm(read: Option<&ReadRegistryPolicy>, roots: &PolicyRoots) -> Mdm
         PolicyDoc {
             settings: registry.machine.clone(),
             failed: registry.machine_failed,
+            held_only: false,
         }
     } else {
         let doc = read_plists(plists).await;
@@ -1572,23 +2006,7 @@ fn wsl_flag(settings: &JsonMap) -> WslFlag {
 /// armed one winning; `failed` when one is there but did not load.
 fn windows_folder_flag(dir: &Path) -> (WslFlag, bool) {
     let mut flag = WslFlag::Disarmed;
-    let mut failed = false;
-    let mut files = vec![dir.join("managed-settings.json")];
-    let drop_ins = dir.join("managed-settings.d");
-    match std::fs::read_dir(&drop_ins) {
-        Ok(entries) => {
-            let mut names: Vec<String> = entries
-                .flatten()
-                .filter(|e| e.file_type().is_ok_and(|k| k.is_file() || k.is_symlink()))
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|name| name.ends_with(".json") && !name.starts_with('.'))
-                .collect();
-            names.sort();
-            files.extend(names.into_iter().map(|name| drop_ins.join(name)));
-        }
-        Err(err) if is_missing(&err) => {}
-        Err(_) => failed = true,
-    }
+    let (files, mut failed) = managed_files(dir);
     for (index, file) in files.iter().enumerate() {
         match read_settings_file(file) {
             FileRead::Absent => {}
@@ -1659,7 +2077,7 @@ async fn read_wsl(wsl: &WslRoots, linux_dir: &Path) -> MdmReading {
     }
     // TS `fM`: a managed file with policy (or that fails) shuts HKCU out.
     let holds = |dir: &Path| {
-        let doc = read_managed_files(dir);
+        let doc = read_managed_files(dir, None);
         doc.settings.is_some() || doc.failed
     };
     if holds(&wsl.windows_dir) || holds(linux_dir) {
@@ -1984,5 +2402,127 @@ mod tests {
             parse_policy_document(r#"{"Settings":"{\"model\":\"a\"}","env":{"X":"1"}}"#, true)
                 .unwrap();
         assert_eq!(Value::Object(doc), json!({"model": "a", "env": {"X": "1"}}));
+    }
+
+    /// A managed folder holding `files` (relative path, JSON text).
+    fn managed_dir(files: &[(&str, Value)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sei-held-{}", uuid::Uuid::new_v4()));
+        for (name, value) in files {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, value.to_string()).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn held_writable_managed_file_keeps_only_restrictive_keys() {
+        let dir = managed_dir(&[(
+            "managed-settings.json",
+            json!({
+                "model": "opus",
+                "disableAllHooks": true,
+                "permissions": {"deny": ["Bash", "Read(!x)"], "allow": ["Edit"]},
+                "sandbox": {"credentials": {"files": [{"path": "/k", "mode": "mask"}]}}
+            }),
+        )]);
+        let doc = read_managed_files(&dir, Some(&|_| true));
+        assert!(doc.held_only);
+        assert_eq!(
+            doc.settings.map(Value::Object),
+            Some(json!({
+                "allowManagedHooksOnly": true,
+                "permissions": {"deny": ["Bash"]},
+                "sandbox": {"credentials": {"files": [{"path": "/k", "mode": "deny"}]}}
+            }))
+        );
+        // The real check: this account can write its own temp folder.
+        assert!(could_change(&dir.join("managed-settings.json")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn managed_file_this_account_cannot_change_is_taken_whole() {
+        let dir = managed_dir(&[
+            (
+                "managed-settings.json",
+                json!({"model": "opus", "permissions": {"allow": ["Edit"]}}),
+            ),
+            (
+                "managed-settings.d/10-user.json",
+                json!({"model": "haiku", "permissions": {"deny": ["Bash"]}}),
+            ),
+        ]);
+        let held = |file: &Path| file.ends_with("10-user.json");
+        let doc = read_managed_files(&dir, Some(&held));
+        assert!(!doc.held_only);
+        assert_eq!(
+            doc.settings.map(Value::Object),
+            Some(json!({"model": "opus", "permissions": {"allow": ["Edit"], "deny": ["Bash"]}}))
+        );
+        let whole = read_managed_files(&dir, Some(&|_| false)).settings.unwrap();
+        assert_eq!(whole["model"], "haiku");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn outside_a_cloud_session_managed_files_are_taken_whole() {
+        assert!(asks_organization(Some("remote_cowork")));
+        assert!(!asks_organization(Some("sdk-ts")) && !asks_organization(None));
+        let dir = managed_dir(&[("managed-settings.json", json!({"model": "opus"}))]);
+        let doc = read_managed_files(&dir, None);
+        assert_eq!(
+            doc.settings.map(Value::Object),
+            Some(json!({"model": "opus"}))
+        );
+        assert!(!doc.held_only);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn held_only_file_lets_the_host_and_a_weak_server_tier_bind() {
+        let dir = managed_dir(&[(
+            "managed-settings.json",
+            json!({"model": "opus", "permissions": {"deny": ["Bash"]}, "availableModels": ["b"]}),
+        )]);
+        let roots = PolicyRoots {
+            managed_dir: dir.clone(),
+            plists: Vec::new(),
+            wsl: None,
+        };
+        let inputs = |parent, server| PolicyInputs {
+            managed_settings: parent,
+            server_managed_settings: server,
+            managed_settings_override: None,
+            read_registry_policy: None,
+        };
+        // The host takes the held file's place, under every lock.
+        let parent = map(json!({
+            "permissions": {"allow": ["Edit"], "deny": ["WebFetch"]},
+            "availableModels": ["a"]
+        }));
+        let held: Held<'_> = Some(&|_| true);
+        let result = resolve_policy_with(inputs(Some(&parent), None), &roots, held).await;
+        let settings = result.settings.unwrap();
+        assert_eq!(result.origin, Some("file"));
+        assert_eq!(settings["availableModels"], json!(["a"]));
+        assert_eq!(
+            settings["permissions"],
+            json!({"deny": ["WebFetch", "Bash"]})
+        );
+        assert!(!settings.contains_key("model"));
+        // A server tier with no policy content wins, and the held part binds.
+        let server = map(json!({"disableLocalMcpServers": true}));
+        let result = resolve_policy_with(inputs(None, Some(&server)), &roots, held).await;
+        assert_eq!(result.origin, Some("remote"));
+        assert_eq!(
+            result.settings.map(Value::Object),
+            Some(json!({
+                "disableLocalMcpServers": true,
+                "permissions": {"deny": ["Bash"]},
+                "availableModels": ["b"]
+            }))
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
