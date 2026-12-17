@@ -731,17 +731,24 @@ fn external_servers() -> std::collections::HashMap<String, crate::types::MCPServ
     std::collections::HashMap::from([("docs".to_string(), config)])
 }
 
+/// The in-process server names sent in initialize.
+fn sdk_names(options: &ClaudeAgentOptions) -> Option<Vec<String>> {
+    super::delivery::init_deliveries(&TransportOptions::from(options)).sdk_mcp_servers
+}
+
+// As TS: in-process servers are named in initialize, whatever the MCP
+// delivery, and never on `--mcp-config`.
 #[test]
 fn sdk_mcp_server_survives_later_mcp_servers_map() {
     let options = ClaudeAgentOptions::builder()
         .sdk_mcp_server("local", crate::mcp::SimpleMCPServer::new("local"))
         .mcp_servers(external_servers())
+        .mcp_servers_delivery(crate::types::Delivery::Argv)
         .build();
+    assert_eq!(sdk_names(&options), Some(vec!["local".to_string()]));
     let configs = mcp_config_values(&args_for(options));
     assert_eq!(configs.len(), 1);
-    assert_eq!(mcp_server_names(&configs[0]), vec!["docs", "local"]);
-    let value: serde_json::Value = serde_json::from_str(&configs[0]).unwrap();
-    assert_eq!(value["mcpServers"]["local"]["type"], "sdk");
+    assert_eq!(mcp_server_names(&configs[0]), vec!["docs"]);
 }
 
 #[test]
@@ -756,10 +763,9 @@ fn sdk_mcp_server_is_sent_alongside_mcp_servers_config_in_either_order() {
             .sdk_mcp_server("local", crate::mcp::SimpleMCPServer::new("local"))
             .build(),
     ] {
+        assert_eq!(sdk_names(&options), Some(vec!["local".to_string()]));
         let configs = mcp_config_values(&args_for(options));
-        assert_eq!(configs.len(), 2, "{configs:?}");
-        assert_eq!(configs[0], "/path/mcp.json");
-        assert_eq!(mcp_server_names(&configs[1]), vec!["local"]);
+        assert_eq!(configs, vec!["/path/mcp.json".to_string()]);
     }
 }
 

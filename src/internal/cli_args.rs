@@ -324,42 +324,19 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
         args.push(format!("--project-config-root={root}"));
     }
 
-    // In-process servers always reach the CLI, whichever way the external
-    // servers were given, so registering one never silently drops the other.
-    let sdk_entries = || {
-        options.sdk_mcp_servers.keys().map(|name| {
-            (
-                name.clone(),
-                crate::types::MCPServerConfig::Sdk { name: name.clone() },
-            )
-        })
-    };
-    let mcp_via_initialize = options.mcp_servers_delivery == crate::types::Delivery::Initialize;
-    if mcp_via_initialize {
-        // Only a raw config stays here; the rest is in initialize.
-        if let Some(config) = options
-            .mcp_servers_config
-            .as_ref()
-            .filter(|c| !c.is_empty())
-        {
-            push_flag(&mut args, "--mcp-config", config.clone());
-        }
-    } else if let Some(config) = &options.mcp_servers_config {
-        if !config.is_empty() {
-            push_flag(&mut args, "--mcp-config", config.clone());
-        }
-        let sdk_map: std::collections::BTreeMap<_, _> = sdk_entries().collect();
-        if !sdk_map.is_empty() {
-            let mcp_config = serde_json::json!({ "mcpServers": sdk_map });
-            push_flag(&mut args, "--mcp-config", mcp_config.to_string());
-        }
-    } else {
-        let mut merged = options.mcp_servers.clone();
-        for (name, config) in sdk_entries() {
-            merged.entry(name).or_insert(config);
-        }
-        if !merged.is_empty() {
-            let mcp_config = serde_json::json!({ "mcpServers": merged });
+    // In-process servers are named in initialize (`sdkMcpServers`), never
+    // here, as TS.
+    if let Some(config) = options
+        .mcp_servers_config
+        .as_ref()
+        .filter(|c| !c.is_empty())
+    {
+        push_flag(&mut args, "--mcp-config", config.clone());
+    } else if options.mcp_servers_delivery != crate::types::Delivery::Initialize {
+        let external: std::collections::BTreeMap<_, _> =
+            crate::internal::delivery::external_mcp_servers(options).collect();
+        if !external.is_empty() {
+            let mcp_config = serde_json::json!({ "mcpServers": external });
             push_flag(&mut args, "--mcp-config", mcp_config.to_string());
         }
     }

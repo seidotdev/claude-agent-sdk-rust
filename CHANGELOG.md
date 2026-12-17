@@ -91,9 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.1.326, settings 2.1.327, plugins 2.1.261 (from `sdk.d.ts` 0.3.350).
   Older or unknown versions, `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` and custom
   transports use argv. An explicit `Initialize` on a CLI known to be older
-  fails before spawn and names the version it needs. In initialize mode,
-  in-process server names go in `sdkMcpServers`; a raw `mcp_servers_config`
-  stays on argv. As TS, unconfirmed `settings_applied` (or a CLI that does not
+  fails before spawn and names the version it needs. In initialize mode a raw
+  `mcp_servers_config` stays on argv. As TS, unconfirmed `settings_applied` (or a CLI that does not
   report `mcp_servers_applied`) ends the session; unloaded servers or plugins
   only warn.
 - Builder `settings_json(serde_json::Value)`.
@@ -118,6 +117,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names, inline settings and plugins now reach the CLI in the initialize
   request instead of on argv (`Delivery::Auto`); set `Delivery::Argv` for the
   old behavior.
+
+- In-process MCP server names now always go in the initialize
+  `sdkMcpServers`, as TS, and never on `--mcp-config` (they went on
+  `--mcp-config` as `type: "sdk"` entries when MCP delivery was argv).
 
 ### Fixed
 

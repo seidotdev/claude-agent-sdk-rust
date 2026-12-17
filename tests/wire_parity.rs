@@ -704,7 +704,17 @@ mod delivery_gate {
         assert!(argv.iter().any(|a| a == "--settings"));
         assert!(!argv.iter().any(|a| a.starts_with("--plugin-dir")));
         assert!(request.get("mcpServers").is_none());
-        assert!(request.get("sdkMcpServers").is_none());
+        // As TS: in-process servers are named in initialize even when the
+        // other servers go on argv, and never appear in `--mcp-config`.
+        assert_eq!(request["sdkMcpServers"], json!(["inproc"]));
+        let mcp_config = argv
+            .iter()
+            .skip_while(|a| *a != "--mcp-config")
+            .nth(1)
+            .expect("--mcp-config value");
+        let config: serde_json::Value = serde_json::from_str(mcp_config).unwrap();
+        assert_eq!(config["mcpServers"]["ext"]["command"], "srv");
+        assert!(config["mcpServers"].get("inproc").is_none(), "{config}");
         assert!(request.get("settings").is_none());
         assert_eq!(request["plugins"][0]["path"], "/plug");
         let _ = std::fs::remove_dir_all(&dir);

@@ -46,26 +46,19 @@ impl InitDeliveries {
 pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
     let mut out = InitDeliveries::default();
 
-    if options.mcp_servers_delivery == Delivery::Initialize {
-        let mut sdk_names: Vec<String> = options.sdk_mcp_servers.keys().cloned().collect();
-        let mut external = serde_json::Map::new();
-        let sorted: BTreeMap<_, _> = options.mcp_servers.iter().collect();
-        for (name, config) in sorted {
-            match config {
-                MCPServerConfig::Sdk { .. } => sdk_names.push(name.clone()),
-                // A raw `mcp_servers_config` stays on argv and replaces these.
-                _ if options.mcp_servers_config.is_none() => {
-                    if let Ok(value) = serde_json::to_value(config) {
-                        external.insert(name.clone(), value);
-                    }
-                }
-                _ => {}
-            }
-        }
-        sdk_names.sort();
-        sdk_names.dedup();
+    // As TS: in-process server names go in initialize whatever the
+    // delivery, and never on `--mcp-config`.
+    let mut sdk_names: Vec<String> = options.sdk_mcp_servers.keys().cloned().collect();
+    sdk_names.sort();
+    out.sdk_mcp_servers = (!sdk_names.is_empty()).then_some(sdk_names);
+
+    // A raw `mcp_servers_config` stays on argv and replaces these.
+    if options.mcp_servers_delivery == Delivery::Initialize && options.mcp_servers_config.is_none()
+    {
+        let external: serde_json::Map<_, _> = external_mcp_servers(options)
+            .filter_map(|(name, config)| Some((name.clone(), serde_json::to_value(config).ok()?)))
+            .collect();
         out.mcp_servers = (!external.is_empty()).then_some(external);
-        out.sdk_mcp_servers = (!sdk_names.is_empty()).then_some(sdk_names);
     }
 
     if options.settings_delivery == Delivery::Initialize {
@@ -77,6 +70,17 @@ pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
     }
 
     out
+}
+
+/// The servers the CLI starts itself (every `mcp_servers` entry but the
+/// in-process ones), by name.
+pub(crate) fn external_mcp_servers(
+    options: &TransportOptions,
+) -> impl Iterator<Item = (&String, &MCPServerConfig)> {
+    let sorted: BTreeMap<_, _> = options.mcp_servers.iter().collect();
+    sorted
+        .into_iter()
+        .filter(|(name, _)| !options.sdk_mcp_servers.contains_key(*name))
 }
 
 /// The inline settings object (merged with `sandbox`), or `None` for a
@@ -190,7 +194,7 @@ pub(crate) async fn resolve_deliveries(options: &mut ClaudeAgentOptions) -> Resu
     all_initialize.plugin_delivery = Delivery::Initialize;
     let wanted = init_deliveries(&all_initialize);
     let needs = [
-        wanted.mcp_servers.is_some() || wanted.sdk_mcp_servers.is_some(),
+        wanted.mcp_servers.is_some(),
         wanted.settings.is_some(),
         wanted.plugins.is_some(),
     ];
