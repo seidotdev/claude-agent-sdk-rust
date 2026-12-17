@@ -302,13 +302,22 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
+    /// Replace the CLI's whole environment with `env` (see
+    /// [`ClaudeAgentOptions::env`]). Start from `std::env::vars()` to keep
+    /// the inherited variables.
     pub fn env(mut self, env: HashMap<String, String>) -> Self {
-        self.options.env = env;
+        self.options.env = Some(env);
         self
     }
 
+    /// Set one variable on top of the inherited environment: the first call
+    /// copies this process's environment (at that moment) into `env`, so the
+    /// CLI still gets `PATH`, `HOME` and the rest.
     pub fn env_var(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.options.env.insert(key.into(), value.into());
+        self.options
+            .env
+            .get_or_insert_with(crate::internal::transport::process_env)
+            .insert(key.into(), value.into());
         self
     }
 

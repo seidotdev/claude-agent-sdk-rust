@@ -201,7 +201,7 @@ async fn copy_auth_files_seeds_credentials_claude_json_and_stripped_settings() {
         source.to_string_lossy().to_string(),
     );
 
-    copy_auth_files(&dest, &env).await;
+    copy_auth_files(&dest, Some(&env)).await;
 
     assert_eq!(
         std::fs::read_to_string(dest.join(".credentials.json")).unwrap(),
@@ -395,7 +395,11 @@ async fn materializes_explicit_resume_to_temp_config_dir() {
     assert_eq!(applied.resume.as_deref(), Some(session_id.as_str()));
     assert!(!applied.continue_conversation);
     assert_eq!(
-        applied.env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
+        applied
+            .env
+            .as_ref()
+            .and_then(|env| env.get("CLAUDE_CONFIG_DIR"))
+            .map(String::as_str),
         Some(materialized.config_dir.to_string_lossy().as_ref())
     );
 

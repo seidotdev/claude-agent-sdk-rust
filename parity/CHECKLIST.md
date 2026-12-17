@@ -79,7 +79,7 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `disallowedTools` | 1809 | `types::agent_options::ClaudeAgentOptions::disallowed_tools` | done | argv_order_is_stable | argv only. |
 | `toolAliases` | 1839 | - | missing | - | Initialize `toolAliases`. |
 | `tools` | 1850 | `types::agent_options::ClaudeAgentOptions::tools` | done | tools_and_tools_preset_are_last_write_wins | Three fields (`tools`, `tools_set`, `tools_preset`). |
-| `env` | 1870 | `types::agent_options::ClaudeAgentOptions::env` | partial | process_env_subprocess_defaults | Merges over the parent env; DECISIONS Q6 requires TS replace semantics. Always overwrites `CLAUDE_AGENT_SDK_VERSION`. |
+| `env` | 1870 | `types::agent_options::ClaudeAgentOptions::env` | done | explicit_env_replaces_the_inherited_environment, process_env_subprocess_defaults | `Option`: `None` inherits, `Some` replaces (DECISIONS Q6); `env_var` seeds from the current env. Rust keeps removing `CLAUDECODE` and setting `PWD` from `cwd`; TS-only runtime vars (`NODE_OPTIONS`, `BUN_*`, `DEBUG`) are not touched. |
 | `executable` | 1877 | - | skip-ts-only | - | JS runtime choice (`bun`/`deno`/`node`); Rust spawns the native `claude` binary. |
 | `executableArgs` | 1881 | - | skip-ts-only | - | Same reason as `executable`. |
 | `extraArgs` | 1887 | `types::agent_options::ClaudeAgentOptions::extra_args` | done | extra_args_keep_insertion_order_position_and_equals_for_dash_values | none |

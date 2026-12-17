@@ -49,7 +49,31 @@ pub struct ClaudeAgentOptions {
     pub cli_path: Option<String>,
     pub settings: Option<String>,
     pub add_dirs: Vec<String>,
-    pub env: HashMap<String, String>,
+    /// Environment of the Claude Code process, as TS `env`.
+    ///
+    /// `None` (the default) inherits this process's environment. `Some(map)`
+    /// REPLACES it entirely: the CLI gets only `map` plus the variables the
+    /// SDK always sets (`CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_AGENT_SDK_VERSION`
+    /// when absent, `client_app`, `enable_file_checkpointing`, `tool_config`,
+    /// `PWD` from `cwd`, the session-state flag); `CLAUDECODE` is always
+    /// removed. To keep `PATH`, `HOME`, credentials and the rest, start from
+    /// the current environment:
+    ///
+    /// ```
+    /// # use std::collections::HashMap;
+    /// let mut env: HashMap<String, String> = std::env::vars().collect();
+    /// env.insert("CLAUDE_AGENT_SDK_CLIENT_APP".into(), "my-app/1.0.0".into());
+    /// let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder().env(env).build();
+    /// ```
+    ///
+    /// The builder's `env_var` does this for you: on the first call it copies
+    /// the current environment (minus `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`
+    /// and variables for options TS hides, which an omitted `env` does not
+    /// pass on either), then adds the variable. The `claude` executable (also
+    /// a bare `cli_path` name) is located with this process's `PATH` before
+    /// the child's environment is applied, so an empty or custom map still
+    /// finds it.
+    pub env: Option<HashMap<String, String>>,
     /// Arbitrary extra CLI flags, emitted in insertion order as `--flag`
     /// (value `None`), `--flag=value` (value starting with `-`), or
     /// `--flag value`.
@@ -148,7 +172,7 @@ impl Default for ClaudeAgentOptions {
             cli_path: None,
             settings: None,
             add_dirs: Vec::new(),
-            env: HashMap::new(),
+            env: None,
             extra_args: Vec::new(),
             max_buffer_size: None,
             user: None,

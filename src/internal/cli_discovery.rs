@@ -15,7 +15,11 @@ const WINDOWS_NOT_FOUND_MESSAGE: &str = "Claude Code not found. Install the nati
 
 pub(crate) fn find_cli_path(explicit: Option<&str>) -> Result<String> {
     if let Some(path) = explicit {
-        return Ok(path.to_string());
+        return Ok(resolve_bare_cli_name(
+            path,
+            std::env::var_os("PATH"),
+            cfg!(windows),
+        ));
     }
 
     if let Some(path) = bundled_cli_path().filter(|path| path.is_file()) {
@@ -54,6 +58,24 @@ pub(crate) fn find_cli_path(explicit: Option<&str>) -> Result<String> {
         cli_not_found_message(cfg!(windows)),
         DEFAULT_CLI_NAME,
     )))
+}
+
+/// Resolve an explicit `cli_path` without a path separator against this
+/// process's `PATH` (`path_var`), so it runs the same binary whatever
+/// environment the child gets (`options.env` may replace `PATH`). Unchanged
+/// when not found, and on Windows, where `which` would pick a `.cmd` shim.
+pub(crate) fn resolve_bare_cli_name(
+    name: &str,
+    path_var: Option<std::ffi::OsString>,
+    windows: bool,
+) -> String {
+    if windows || name.contains(['/', '\\']) {
+        return name.to_string();
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    which::which_in(name, path_var, cwd)
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|_| name.to_string())
 }
 
 pub(crate) fn cli_not_found_message(windows: bool) -> &'static str {
@@ -241,6 +263,22 @@ fn bundled_cli_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_paths_and_unknown_names_are_kept() {
+        let empty = std::env::temp_dir().join(format!("no-claude-{}", uuid::Uuid::new_v4()));
+        for (name, windows) in [
+            ("./claude", false),
+            ("/opt/claude", false),
+            ("claude", true),
+        ] {
+            assert_eq!(resolve_bare_cli_name(name, None, windows), name);
+        }
+        assert_eq!(
+            resolve_bare_cli_name("claude", Some(empty.into_os_string()), false),
+            "claude"
+        );
+    }
 
     #[test]
     fn fallback_locations_order() {

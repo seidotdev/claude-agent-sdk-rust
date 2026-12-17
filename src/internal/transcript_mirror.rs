@@ -330,10 +330,10 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-/// The projects dir the subprocess writes to: `options.env` CLAUDE_CONFIG_DIR,
-/// else the process env (empty = unset), else `~/.claude` (NFC).
+/// The projects dir the subprocess writes to (see
+/// [`crate::sessions::paths::projects_dir`]).
 fn projects_dir_for_options(options: &ClaudeAgentOptions) -> PathBuf {
-    crate::sessions::paths::projects_dir(Some(&options.env))
+    crate::sessions::paths::projects_dir(options.env.as_ref())
 }
 
 /// The SDK-synthesized `mirror_error` system message (TS

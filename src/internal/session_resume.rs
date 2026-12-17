@@ -97,7 +97,7 @@ pub async fn materialize_resume_session(
     tokio::fs::create_dir_all(&project_dir).await?;
     write_jsonl(&project_dir.join(format!("{session_id}.jsonl")), &entries)?;
 
-    copy_auth_files(config_dir, &options.env).await;
+    copy_auth_files(config_dir, options.env.as_ref()).await;
 
     if store.supports_list_subkeys() {
         materialize_subkeys(&store, &project_dir, &project_key, &session_id, timeout).await?;
@@ -114,10 +114,15 @@ pub fn apply_materialized_options(
     materialized: &MaterializedResume,
 ) -> ClaudeAgentOptions {
     let mut options = options.clone();
-    options.env.insert(
-        "CLAUDE_CONFIG_DIR".to_string(),
-        materialized.config_dir.to_string_lossy().to_string(),
-    );
+    // On top of the environment the CLI would get anyway (TS sets it on the
+    // final env too); inserting into `None` would replace everything else.
+    options
+        .env
+        .get_or_insert_with(crate::internal::transport::process_env)
+        .insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            materialized.config_dir.to_string_lossy().to_string(),
+        );
     options.resume = Some(materialized.resume_session_id.clone());
     options.continue_conversation = false;
     options
@@ -332,14 +337,16 @@ where
 
 /// `opt_env.get(name) or os.environ.get(name)`: an empty option value falls
 /// through to the process environment (whose value is returned as-is).
-fn env_lookup(env: &HashMap<String, String>, name: &str) -> Option<String> {
-    env.get(name)
-        .filter(|value| !value.is_empty())
-        .cloned()
-        .or_else(|| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned()))
+/// `name` as the CLI will see it: from `env` when set (it replaces the
+/// process environment), else from the process environment.
+fn env_lookup(env: Option<&HashMap<String, String>>, name: &str) -> Option<String> {
+    match env {
+        Some(env) => env.get(name).filter(|value| !value.is_empty()).cloned(),
+        None => std::env::var_os(name).map(|value| value.to_string_lossy().into_owned()),
+    }
 }
 
-fn env_truthy(env: &HashMap<String, String>, name: &str) -> bool {
+fn env_truthy(env: Option<&HashMap<String, String>>, name: &str) -> bool {
     env_lookup(env, name).is_some_and(|value| !value.is_empty())
 }
 
@@ -347,7 +354,7 @@ fn env_truthy(env: &HashMap<String, String>, name: &str) -> bool {
 /// (refreshToken redacted; from the macOS Keychain when applicable),
 /// `.claude.json`, and user `settings.json` / `cowork_settings.json` with
 /// plugin declarations stripped.
-pub(crate) async fn copy_auth_files(config_dir: &Path, env: &HashMap<String, String>) {
+pub(crate) async fn copy_auth_files(config_dir: &Path, env: Option<&HashMap<String, String>>) {
     let caller_config_dir = env_lookup(env, "CLAUDE_CONFIG_DIR");
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let source_config_dir = caller_config_dir

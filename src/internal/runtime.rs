@@ -71,12 +71,12 @@ pub(crate) const DEFAULT_RUN_END_CEILING_MS: u64 = 600_000;
 const MAX_RUN_END_CEILING_MS: u64 = (1 << 31) - 1;
 
 /// Read `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` as the CLI will see it:
-/// `options.env` overrides the process env;
-/// `0` means no limit; anything that is not a non-negative integer means the
-/// 10-minute default.
-pub(crate) fn run_end_ceiling_ms(options_env: &HashMap<String, String>) -> u64 {
-    let raw = match options_env.get(RUN_END_CEILING_ENV) {
-        Some(value) => Some(value.clone()),
+/// from `options.env` when set (it replaces the process env), else the
+/// process env; `0` means no limit; anything that is not a non-negative
+/// integer means the 10-minute default.
+pub(crate) fn run_end_ceiling_ms(options_env: Option<&HashMap<String, String>>) -> u64 {
+    let raw = match options_env {
+        Some(env) => env.get(RUN_END_CEILING_ENV).cloned(),
         None => std::env::var(RUN_END_CEILING_ENV).ok(),
     };
     let Some(raw) = raw else {
@@ -109,7 +109,7 @@ impl RuntimeConfig {
             callbacks: ControlCallbacks::from_options(options),
             transcript_mirror: TranscriptMirrorBatcher::from_options(options),
             version_check: default_transport.then(|| ClaudeVersionCheck::from_options(options)),
-            run_end_ceiling_ms: run_end_ceiling_ms(&options.env),
+            run_end_ceiling_ms: run_end_ceiling_ms(options.env.as_ref()),
             verbatim_prompts: options.verbatim_prompts,
             bidirectional: !options.sdk_mcp_servers.is_empty()
                 || !options.hooks.is_empty()
@@ -1264,13 +1264,13 @@ mod tests {
     fn run_end_ceiling_reads_options_env_then_default() {
         let mut env = HashMap::new();
         env.insert(RUN_END_CEILING_ENV.to_string(), "0".to_string());
-        assert_eq!(run_end_ceiling_ms(&env), 0);
+        assert_eq!(run_end_ceiling_ms(Some(&env)), 0);
         env.insert(RUN_END_CEILING_ENV.to_string(), "1500".to_string());
-        assert_eq!(run_end_ceiling_ms(&env), 1500);
+        assert_eq!(run_end_ceiling_ms(Some(&env)), 1500);
         for bad in ["-1", "1e6", "abc", ""] {
             env.insert(RUN_END_CEILING_ENV.to_string(), bad.to_string());
             assert_eq!(
-                run_end_ceiling_ms(&env),
+                run_end_ceiling_ms(Some(&env)),
                 DEFAULT_RUN_END_CEILING_MS,
                 "{bad}"
             );

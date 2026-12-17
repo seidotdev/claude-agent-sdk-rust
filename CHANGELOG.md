@@ -78,6 +78,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   false` with `session_store`, and a non-object `managed_settings` fail before
   spawn.
 
+- **Breaking:** `ClaudeAgentOptions::env` is now `Option<HashMap<String,
+  String>>` and, as TS `env`, replaces the CLI's environment instead of being
+  merged into it (DECISIONS Q6). `None` inherits this process's environment.
+  Start from `std::env::vars()` to keep it; the builder's `env_var` does that
+  on its first call. `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_AGENT_SDK_VERSION`
+  are now set only when absent. Without an explicit `env`, the inherited
+  `CLAUDE_CODE_QUESTION_EXTENDED`, `CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS`
+  and `CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES` are dropped, as TS does. A bare
+  `cli_path` name is resolved on this process's `PATH` before spawn.
+
 ### Fixed
 
 - `thinking` `enabled` without a budget now sends `--thinking adaptive` (it sent

@@ -234,9 +234,12 @@ async fn tracked_background_agent_keeps_stdin_open_past_the_result() {
 async fn run_end_ceiling_closes_stdin_when_idle_never_comes() {
     let transport = MockTransport::new();
     let mut options = hook_options();
-    options.env.insert(
-        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS".to_string(),
-        "50".to_string(),
+    options.env = Some(
+        [(
+            "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS".to_string(),
+            "50".to_string(),
+        )]
+        .into(),
     );
     let query = query_messages_with_transport("hi", Some(options), transport.boxed());
     let script = async {

@@ -46,16 +46,17 @@ pub(crate) fn claude_config_home_dir() -> PathBuf {
     }
 }
 
-/// `<config dir>/projects`. `env_override` (e.g. `options.env`) wins over the
-/// process environment so callers resolve the directory the subprocess uses.
+/// `<config dir>/projects`. `env_override` (an explicit `options.env`)
+/// replaces the process environment, so callers resolve the directory the
+/// subprocess uses.
 pub(crate) fn projects_dir(env_override: Option<&HashMap<String, String>>) -> PathBuf {
-    if let Some(dir) = env_override
-        .and_then(|env| env.get("CLAUDE_CONFIG_DIR"))
-        .filter(|dir| !dir.is_empty())
-    {
-        return PathBuf::from(nfc(dir)).join("projects");
+    let Some(env) = env_override else {
+        return claude_config_home_dir().join("projects");
+    };
+    match env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(nfc(dir)).join("projects"),
+        None => PathBuf::from(nfc(&home_dir().join(".claude").to_string_lossy())).join("projects"),
     }
-    claude_config_home_dir().join("projects")
 }
 
 /// Non-strict `os.path.realpath`: makes the path absolute, resolves symlinks

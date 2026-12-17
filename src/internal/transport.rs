@@ -132,7 +132,8 @@ pub struct TransportOptions {
     pub cli_path: Option<String>,
     pub settings: Option<String>,
     pub add_dirs: Vec<String>,
-    pub env: std::collections::HashMap<String, String>,
+    /// `None` inherits this process's environment; `Some` replaces it.
+    pub env: Option<std::collections::HashMap<String, String>>,
     pub extra_args: Vec<(String, Option<String>)>,
     pub max_buffer_size: Option<usize>,
     pub user: Option<String>,
@@ -269,7 +270,7 @@ impl SubprocessCLITransport {
     }
 
     fn build_env(&self) -> std::collections::HashMap<String, String> {
-        build_process_env(std::env::vars(), &self.options)
+        build_process_env(process_env(), &self.options)
     }
 
     /// Take a failure the stdin writer task hit after its write returned,
@@ -515,28 +516,47 @@ async fn drain_stderr<R>(
     emit(&pending, &mut guard);
 }
 
+/// Variables for options TS does not expose; TS drops inherited values so
+/// they cannot turn the options on behind the caller's back.
+const HIDDEN_OPTION_ENVS: [&str; 3] = [
+    "CLAUDE_CODE_QUESTION_EXTENDED",
+    "CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS",
+    "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES",
+];
+
+/// The environment a CLI child inherits from this process: every UTF-8
+/// variable except the ones that describe this process's own Claude Code
+/// session (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`) and [`HIDDEN_OPTION_ENVS`].
+pub(crate) fn process_env() -> HashMap<String, String> {
+    std::env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(key, _)| {
+            key != "CLAUDECODE"
+                && key != "CLAUDE_CODE_ENTRYPOINT"
+                && !HIDDEN_OPTION_ENVS
+                    .iter()
+                    .any(|name| key.eq_ignore_ascii_case(name))
+        })
+        .collect()
+}
+
+/// The CLI's environment: `options.env` when set (it replaces `inherited`,
+/// as TS `env` does), else `inherited` (from [`process_env`]), plus the
+/// SDK's own variables.
 fn build_process_env<I>(inherited: I, options: &TransportOptions) -> HashMap<String, String>
 where
     I: IntoIterator<Item = (String, String)>,
 {
-    let mut env = inherited
-        .into_iter()
-        .filter(|(key, _)| key != "CLAUDECODE")
-        .collect::<HashMap<_, _>>();
+    let mut env = options
+        .env
+        .clone()
+        .unwrap_or_else(|| inherited.into_iter().collect());
+    env.remove("CLAUDECODE");
 
-    env.insert(
-        "CLAUDE_CODE_ENTRYPOINT".to_string(),
-        DEFAULT_ENTRY_POINT.to_string(),
-    );
-
-    for (key, value) in &options.env {
-        env.insert(key.clone(), value.clone());
-    }
-
-    env.insert(
-        "CLAUDE_AGENT_SDK_VERSION".to_string(),
-        env!("CARGO_PKG_VERSION").to_string(),
-    );
+    env.entry("CLAUDE_CODE_ENTRYPOINT".to_string())
+        .or_insert_with(|| DEFAULT_ENTRY_POINT.to_string());
+    env.entry("CLAUDE_AGENT_SDK_VERSION".to_string())
+        .or_insert_with(|| env!("CARGO_PKG_VERSION").to_string());
 
     // A derived label from an outer SDK session names that session's app.
     // An explicit `client_app` counts even when empty: that is the opt-out.
@@ -547,7 +567,11 @@ where
         env.insert(EXPLICIT_CLIENT_APP_ENV.to_string(), client_app.clone());
     }
 
-    apply_otel_trace_context(&mut env, &options.env, active_otel_trace_context());
+    apply_otel_trace_context(
+        &mut env,
+        &options.env.clone().unwrap_or_default(),
+        active_otel_trace_context(),
+    );
 
     // The read loop waits for the CLI's `session_state_changed` "idle" and
     // drops the `sdk_host_only` frames; ask for them unless the caller chose a
@@ -978,7 +1002,7 @@ mod tests {
 
         apply_otel_trace_context(
             &mut env,
-            &transport_options.env,
+            &transport_options.env.clone().unwrap_or_default(),
             HashMap::from([
                 (
                     "traceparent".to_string(),
@@ -1011,7 +1035,7 @@ mod tests {
 
         apply_otel_trace_context(
             &mut env,
-            &transport_options.env,
+            &transport_options.env.clone().unwrap_or_default(),
             HashMap::from([("traceparent".to_string(), "active".to_string())]),
         );
 
@@ -1032,7 +1056,7 @@ mod tests {
 
         apply_otel_trace_context(
             &mut env,
-            &transport_options.env,
+            &transport_options.env.clone().unwrap_or_default(),
             HashMap::from([("baggage".to_string(), "user.id=123".to_string())]),
         );
 
@@ -1240,6 +1264,95 @@ mod tests {
         assert!(lines.contains(&"CLAUDE_CODE_SDK_READS_SESSION_STATE=1"));
         assert!(lines.contains(&"CLAUDE_CODE_ENTRYPOINT=sdk-rust"));
         assert!(lines.iter().any(|l| l.starts_with("PATH=")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Run a fake CLI that dumps its environment; returns the `KEY=VALUE`
+    /// lines.
+    #[cfg(unix)]
+    async fn spawned_env(
+        options: crate::types::ClaudeAgentOptions,
+        dir: &std::path::Path,
+    ) -> Vec<String> {
+        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+        transport.connect().await.unwrap();
+        while transport.read().await.unwrap().is_some() {}
+        transport.close().await.unwrap();
+        let env = std::fs::read_to_string(dir.join("env.txt")).unwrap();
+        env.lines().map(str::to_string).collect()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn explicit_env_replaces_the_inherited_environment() {
+        // Only this test reads these names.
+        std::env::set_var("SEI_SDK_ENV_TEST_PARENT", "inherited");
+        std::env::set_var("CLAUDE_CODE_QUESTION_EXTENDED", "1");
+        // No PATH in the child: only absolute paths and shell builtins.
+        let (dir, script) = fake_cli(&format!(
+            "/usr/bin/env > \"${{0%/*}}/env.txt\"\nprintf '%s\\n' '{RESULT_LINE}'\n"
+        ));
+        // A bare name is found on this process's PATH before the child's
+        // (empty) environment applies.
+        let cli = crate::internal::cli_discovery::resolve_bare_cli_name(
+            "claude",
+            Some(dir.clone().into_os_string()),
+            false,
+        );
+        assert_eq!(cli, script.to_string_lossy());
+        let has = |lines: &[String], line: &str| lines.iter().any(|l| l == line);
+        let has_key =
+            |lines: &[String], key: &str| lines.iter().any(|l| l.starts_with(&format!("{key}=")));
+
+        let builder = || crate::types::ClaudeAgentOptions::builder().cli_path(cli.clone());
+
+        // Omitted: inherits, minus the variables for hidden TS options.
+        let lines = spawned_env(builder().build(), &dir).await;
+        assert!(
+            has(&lines, "SEI_SDK_ENV_TEST_PARENT=inherited"),
+            "{lines:?}"
+        );
+        assert!(has_key(&lines, "PATH"));
+        assert!(!has_key(&lines, "CLAUDE_CODE_QUESTION_EXTENDED"));
+
+        // Explicit: replaces everything; the SDK still adds its own.
+        let lines = spawned_env(
+            builder()
+                .env([("ONLY".to_string(), "1".to_string())].into())
+                .build(),
+            &dir,
+        )
+        .await;
+        assert!(has(&lines, "ONLY=1"), "{lines:?}");
+        assert!(!has_key(&lines, "SEI_SDK_ENV_TEST_PARENT"));
+        assert!(!has_key(&lines, "HOME"));
+        assert!(has(&lines, "CLAUDE_CODE_ENTRYPOINT=sdk-rust"));
+        assert!(has(
+            &lines,
+            &format!("CLAUDE_AGENT_SDK_VERSION={}", env!("CARGO_PKG_VERSION"))
+        ));
+
+        // Explicit and empty: still starts.
+        let lines = spawned_env(builder().env(HashMap::new()).build(), &dir).await;
+        assert!(!has_key(&lines, "SEI_SDK_ENV_TEST_PARENT"), "{lines:?}");
+
+        // `env_var` starts from the inherited environment, and the caller's
+        // values win over the SDK defaults.
+        let lines = spawned_env(
+            builder()
+                .env_var("CLAUDE_CODE_ENTRYPOINT", "mine")
+                .env_var("CLAUDE_AGENT_SDK_VERSION", "9")
+                .build(),
+            &dir,
+        )
+        .await;
+        assert!(
+            has(&lines, "SEI_SDK_ENV_TEST_PARENT=inherited"),
+            "{lines:?}"
+        );
+        assert!(has(&lines, "CLAUDE_CODE_ENTRYPOINT=mine"));
+        assert!(has(&lines, "CLAUDE_AGENT_SDK_VERSION=9"));
+        assert!(!has_key(&lines, "CLAUDE_CODE_QUESTION_EXTENDED"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -265,6 +265,28 @@ Option areas include:
   (no `@path` expansion or slash commands), `forward_subagent_text`
 - stderr callback, file checkpointing, partial messages
 
+### Environment
+
+As in TS, `env` **replaces** the CLI's environment. Leave it unset
+(`None`, the default) to inherit this process's environment. An explicit map
+is all the CLI gets, plus the variables the SDK sets itself (such as
+`CLAUDE_CODE_ENTRYPOINT`), so start from the current environment when the CLI
+still needs `PATH`, `HOME` or credentials:
+
+```rust
+use std::collections::HashMap;
+use sei_claude_agent_sdk::ClaudeAgentOptions;
+
+let mut env: HashMap<String, String> = std::env::vars().collect();
+env.insert("ANTHROPIC_API_KEY".into(), "sk-...".into());
+let options = ClaudeAgentOptions::builder().env(env).build();
+```
+
+`env_var(key, value)` does the same for you: its first call copies the current
+environment, then each call adds one variable. The `claude` executable is
+located with this process's `PATH` before the child's environment applies, so
+an empty or custom `env` still finds it.
+
 ## SDK MCP servers
 
 Tools run in-process and are served to the CLI over the control protocol.
