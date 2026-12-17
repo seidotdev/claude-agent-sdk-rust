@@ -688,9 +688,9 @@ impl ClaudeAgentClient {
     }
 
     /// Re-send `initialize` to the running CLI (TS `reinitialize`), for
-    /// example after a transport gap. Permission requests the CLI is still
-    /// blocked on come back in the response and are answered again; one
-    /// still being answered runs no second `can_use_tool` (DECISIONS Q9),
+    /// example after a transport gap. Permission and dialog requests the
+    /// CLI is still blocked on come back in the response and are answered
+    /// again; one still being answered runs no second callback (DECISIONS Q9),
     /// so callbacks should still be idempotent per request for one whose
     /// answer was lost.
     ///

@@ -1164,6 +1164,8 @@ async fn route_frame(
             }
             return;
         }
+        // TS consumes keep-alives; they never reach the caller.
+        Some("keep_alive") => return,
         Some("control_cancel_request") => {
             if let Some(id) = value.get("request_id").and_then(Value::as_str) {
                 if let Some(request) = lock(&shared.inflight_requests).remove(id) {
@@ -1249,16 +1251,20 @@ fn route_control_response(shared: &Arc<Shared>, value: &Value) {
     let Some(pending) = lock(&shared.pending).remove(request_id) else {
         return;
     };
-    // An initialize response carries the permission requests the CLI is
-    // still blocked on; they are answered again, as TS does (a request
-    // still in flight here is deduplicated by `spawn_control_handler`).
+    // An initialize response carries the permission and dialog requests
+    // the CLI is still blocked on; they are answered again, as TS does (a
+    // request still in flight here is deduplicated by
+    // `spawn_control_handler`).
     if pending.subtype == "initialize" {
-        let replays = response
-            .get("pending_permission_requests")
-            .and_then(Value::as_array);
-        for request in replays.into_iter().flatten() {
-            if request.pointer("/request/subtype").and_then(Value::as_str) == Some("can_use_tool") {
-                spawn_control_handler(shared, request.clone());
+        for (key, subtype) in [
+            ("pending_permission_requests", "can_use_tool"),
+            ("pending_user_dialog_requests", "request_user_dialog"),
+        ] {
+            let replays = response.get(key).and_then(Value::as_array);
+            for request in replays.into_iter().flatten() {
+                if request.pointer("/request/subtype").and_then(Value::as_str) == Some(subtype) {
+                    spawn_control_handler(shared, request.clone());
+                }
             }
         }
     }

@@ -171,6 +171,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PermissionResult::NoResponse` (TS `null`) writes no response. The
   response now carries the request's `toolUseID`, as TS. The missing-callback
   error text gains TS's final period.
+- `on_elicitation` (TS `onElicitation`) answers `elicitation` control
+  requests with an `ElicitationResult`; without it every elicitation is
+  declined (`{"action": "decline"}`), as TS. Before, Rust answered an error.
+- `on_user_dialog` and `supported_dialog_kinds` (TS `onUserDialog`,
+  `supportedDialogKinds`): the kinds go in the initialize request, and
+  `request_user_dialog` requests reach the callback (`UserDialogRequest` to
+  `UserDialogResult`). Without a callback, as TS, no answer is written.
+  Kinds without a callback fail at option intake, as TS. `reinitialize` also
+  answers the dialogs replayed in `pending_user_dialog_requests`.
+- Both callbacks get `ControlRequestOptions` (`signal`, `request_id`) and
+  may return `None` (TS `null`) after answering out-of-band.
+- **Breaking:** the `CanUseToolFuture` type alias is gone; the three
+  callback types (`CanUseToolCallback`, `OnElicitationCallback`,
+  `OnUserDialogCallback`) share one definition.
+- Incoming control requests answer as TS: an unknown subtype's error carries
+  `error_code: "unsupported_request"`; `oauth_token_refresh`,
+  `host_auth_token_refresh` and `remote_control_work_secret` get TS's
+  missing-callback errors; `remote_tool_call`, `remote_plumbing_call`,
+  `remote_tools_probe` and `remote_tools_reannounce` get no answer.
+  `keep_alive` frames no longer reach the message stream.
 - `HookContext` gains `signal`. An `AbortSignal` fires when the CLI sends
   `control_cancel_request` for the request or the session closes.
 

@@ -37,7 +37,7 @@ have no handle.
 | `applyFlagSettings` | 3472 | `client::ClaudeAgentClient::apply_flag_settings` | done | apply_flag_settings_sends_the_settings, real_claude_cli_answers_query_control_methods | Takes a JSON map. |
 | `updateSettings` | 3487 | `client::ClaudeAgentClient::update_settings` | done | update_settings_sends_source_and_settings | `types::SettingsUpdateSource`. |
 | `initializationResult` | 3496 | `client::ClaudeAgentClient::initialization_result` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed | Typed `types::InitializationResult`; unmodeled keys (`hooks_applied`, ...) in `extra`. Kept from the first initialize, as TS. |
-| `reinitialize` | 3522 | `client::ClaudeAgentClient::reinitialize` | done | reinitialize_replay_of_an_inflight_request_runs_the_callback_once, disconnect_with_a_replayed_request_in_flight_leaves_no_waiter, real_claude_cli_answers_query_control_methods | Answers replayed `pending_permission_requests`; in-flight request-id dedupe (DECISIONS Q9). Deviation: a duplicate gets the first delivery's response written again (TS writes it once). A failed hook/delivery check disconnects, as TS ends the session. Takes `&mut self`. |
+| `reinitialize` | 3522 | `client::ClaudeAgentClient::reinitialize` | done | reinitialize_replay_of_an_inflight_request_runs_the_callback_once, reinitialize_answers_replayed_user_dialog_requests, disconnect_with_a_replayed_request_in_flight_leaves_no_waiter, real_claude_cli_answers_query_control_methods | Answers replayed `pending_permission_requests` and `pending_user_dialog_requests`, as TS (TS ignores `pending_elicitation_requests`); in-flight request-id dedupe (DECISIONS Q9). Deviation: a duplicate gets the first delivery's response written again (TS writes it once). A failed hook/delivery check disconnects, as TS ends the session. Takes `&mut self`. |
 | `supportedCommands` | 3529 | `client::ClaudeAgentClient::supported_commands` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed, real_claude_cli_answers_query_control_methods | Latest `commands_changed` list, else the initialize `commands`. Sync (no await). |
 | `supportedModels` | 3535 | `client::ClaudeAgentClient::supported_models` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed, real_claude_cli_answers_query_control_methods | `Vec<types::ModelInfo>`. Sync. |
 | `supportedAgents` | 3541 | `client::ClaudeAgentClient::supported_agents` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed | `Vec<types::AgentInfo>`. Sync. |
@@ -89,9 +89,9 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `forkSession` | 1921 | `types::agent_options::ClaudeAgentOptions::fork_session` | done | argv_order_is_stable | none |
 | `betas` | 1928 | `types::agent_options::ClaudeAgentOptions::betas` | done | serializes_permission_mode_and_betas_as_cli_wire_values | none |
 | `hooks` | 1942 | `types::agent_options::ClaudeAgentOptions::hooks` | done | hook_callback_request_invokes_registered_callback | Wire works for every event; typed gaps in section 3. |
-| `onElicitation` | 1963 | - | missing | - | See section 4 `elicitation`. |
-| `onUserDialog` | 1977 | - | missing | - | See section 4 `request_user_dialog`. |
-| `supportedDialogKinds` | 1999 | - | missing | - | Initialize `supportedDialogKinds`. |
+| `onElicitation` | 1963 | `types::agent_options::ClaudeAgentOptions::on_elicitation` (`types::OnElicitationCallback`) | done | elicitation_request_decodes_and_returns_the_callback_result, elicitation_without_a_callback_declines_as_ts | See section 4 `elicitation`. |
+| `onUserDialog` | 1977 | `types::agent_options::ClaudeAgentOptions::on_user_dialog` (`types::OnUserDialogCallback`) | done | request_user_dialog_answers_with_the_callback_or_stays_silent | See section 4 `request_user_dialog`. |
+| `supportedDialogKinds` | 1999 | `types::agent_options::ClaudeAgentOptions::supported_dialog_kinds` | done | initialize_request_sends_supported_dialog_kinds, supported_dialog_kinds_require_on_user_dialog | Sent as initialize `supportedDialogKinds` when set. A non-empty list without `on_user_dialog` fails at option intake, as TS. |
 | `perTaskStopAffordance` | 2019 | `types::agent_options::ClaudeAgentOptions::per_task_stop_affordance` | done | initialize_request_carries_initialize_only_options | Initialize key, sent when `true` (absence fails closed, like `false`). |
 | `askWhenAutoModeCannotCheck` | 2027 | `types::agent_options::ClaudeAgentOptions::ask_when_auto_mode_cannot_check` | done | initialize_request_carries_initialize_only_options | Initialize key, sent when `true`. |
 | `persistSession` | 2037 | `types::agent_options::ClaudeAgentOptions::persist_session` | done | cli_flag_options_use_the_ts_flags, options_guards_match_ts | `false` sends `--no-session-persistence`; with `session_store` fails before spawn. |
@@ -190,33 +190,34 @@ found by id, so an event this crate does not know still gets its answer (hook_in
 
 ## 4. Incoming control requests (CLI to SDK)
 
-Rust dispatch: `internal::control::control_request_response`; an unknown subtype gets an error
-response, so the CLI never hangs. TS: `processControlRequest` in `sdk.mjs`. The line is the matching
-`Options` callback where one exists.
+Rust dispatch: `internal::control::control_request_response`; an unknown subtype gets TS's error
+response (`Unsupported control request subtype: <x>`, `error_code: "unsupported_request"`), so the CLI
+never hangs. Callbacks get an `AbortSignal` (TS `signal`). TS: `processControlRequest` in `sdk.mjs`.
+The line is the matching `Options` callback where one exists.
 
 | TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
 |---|---|---|---|---|---|
 | `can_use_tool` | 1794 | `internal::control::control_request_response` (`types::CanUseToolCallback`, `ToolPermissionContext`, `PermissionResult`, `AbortSignal`) | done | can_use_tool_control_request_can_allow, can_use_tool_control_request_can_deny, can_use_tool_no_response_writes_nothing, control_cancel_request_aborts_the_handler_without_a_response | Context has every public TS field: `signal` (`AbortSignal`, fired by `control_cancel_request` or close), `suggestions`, `blocked_path`, `mcp_server`, `decision_reason`, `title`, `display_name`, `description`, `default_to_no`, `auto_mode_unchecked`, `suppress_always_allow_rule`, `tool_use_id`, `agent_id`, `request_id`, `matched_ask_rule`. Result: `decision_classification` on allow and deny; `PermissionResult::NoResponse` is TS `null` (nothing written). The response gets the request's `toolUseID`, as TS; a result `toolUseID` is not modeled because TS overwrites it. Deviation kept: an allow without `updated_input` sends the original input as `updatedInput` (TS leaves it out; older CLIs require it). Error without a callback: `canUseTool callback is not provided.`, as TS. |
 | `hook_callback` | 1942 | `internal::control::control_request_response` (`types::HookContext`) | done | hook_callback_request_invokes_registered_callback | `HookContext.signal` is TS `options.signal`. |
 | `mcp_message` | 2179 | `internal::sdk_mcp` | done | sdk_mcp_control_request_answers_tools_list | none |
-| `elicitation` | 1963 | - | missing | unsupported_inbound_control_request_gets_error_response | Rust answers an error; TS answers `{action:"decline"}` without a handler. |
-| `request_user_dialog` | 1977 | - | missing | - | TS stays silent without a handler; Rust declares no dialog kinds, so the CLI never sends it. |
+| `elicitation` | 1963 | `internal::control::control_request_response` (`types::ElicitationRequest`, `ElicitationResult`, `ControlRequestOptions`) | done | elicitation_request_decodes_and_returns_the_callback_result, elicitation_without_a_callback_declines_as_ts | Without a callback: `{"action":"decline"}`, as TS. A `None` result (TS `null`) writes nothing. |
+| `request_user_dialog` | 1977 | `internal::control::control_request_response` (`types::UserDialogRequest`, `UserDialogResult`) | done | request_user_dialog_answers_with_the_callback_or_stays_silent, reinitialize_answers_replayed_user_dialog_requests | Without a callback, or for a `None` result, nothing is written, as TS. |
 | `control_cancel_request` | - | `internal::runtime` (aborts the handler task) | done | control_cancel_request_aborts_the_handler_without_a_response | Envelope frame. Also clears the request from the in-flight dedupe table (DECISIONS Q9). |
-| `keep_alive` | - | - | partial | - | Not routed by the runtime; reaches the stream as `Message::Unknown`. |
-| `oauth_token_refresh` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `host_auth_token_refresh` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `remote_control_work_secret` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `ui_copy` | - | - | skip-internal | - | Not in public sdk.d.ts surface (internal `uiHost`). |
-| `ui_view` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `ui_prompt_read` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `ui_prompt_fill` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `ui_prompt_paint` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `ui_prompt_suggest` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `ui_read_selection` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `remote_tool_call` | - | - | skip-internal | - | Not in public sdk.d.ts surface (remote transports only). |
-| `remote_plumbing_call` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `remote_tools_probe` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
-| `remote_tools_reannounce` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `keep_alive` | - | `internal::runtime` (dropped) | done | receive_response_streams_messages_as_they_arrive | Consumed by the router, as TS; never reaches the stream. TS also records an internal `startup_mark`, not ported. |
+| `oauth_token_refresh` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Answered with TS's error without the callback: `getOAuthToken callback is not provided.` |
+| `host_auth_token_refresh` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Answered with TS's error without the callback: `getHostAuthToken callback is not provided.` |
+| `remote_control_work_secret` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Answered with TS's error without the callback: `refreshWorkSecret callback is not provided.` |
+| `ui_copy` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `ui_view` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `ui_prompt_read` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `ui_prompt_fill` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `ui_prompt_paint` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `ui_prompt_suggest` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `ui_read_selection` | - | - | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface (internal `uiHost`). Unsupported error with `error_code: "unsupported_request"`, as TS without a `uiHost`. |
+| `remote_tool_call` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Left unanswered, as TS (for the machine serving the tools). |
+| `remote_plumbing_call` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Left unanswered, as TS (for the machine serving the tools). |
+| `remote_tools_probe` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Left unanswered, as TS (for the machine serving the tools). |
+| `remote_tools_reannounce` | - | `internal::control::control_request_response` | skip-internal | other_incoming_subtypes_get_the_ts_answer | Not in public sdk.d.ts surface. Left unanswered, as TS (for the machine serving the tools). |
 
 ## 5. Top-level exports
 

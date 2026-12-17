@@ -6,8 +6,9 @@ use sei_claude_agent_sdk::internal::control::{
 use sei_claude_agent_sdk::internal::transport::Transport;
 use sei_claude_agent_sdk::mcp::{MCPContent, MCPTool, SimpleMCPServer};
 use sei_claude_agent_sdk::{
-    AgentDefinition, HookCallback, HookMatcher, PermissionDecisionClassification, PermissionMode,
-    PermissionResult, Result, SettingSource, SkillsConfig, SystemPromptPreset,
+    AgentDefinition, ElicitationAction, ElicitationResult, HookCallback, HookMatcher,
+    PermissionDecisionClassification, PermissionMode, PermissionResult, Result, SettingSource,
+    SkillsConfig, SystemPromptPreset, UserDialogResult,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -675,4 +676,189 @@ fn initialize_request_carries_initialize_only_options() {
     ] {
         assert!(request.get(key).is_none(), "{key}");
     }
+}
+
+/// Feed one incoming control request through the inline responder and
+/// return what was written after the initialize request.
+async fn answer_incoming(
+    callbacks: &ControlCallbacks,
+    request: serde_json::Value,
+) -> Vec<serde_json::Value> {
+    let mut transport = MockTransport::with_reads(vec![serde_json::json!({
+        "type": "control_request",
+        "request_id": "in_1",
+        "request": request
+    })]);
+    let _ = send_control_request_with_callbacks(
+        &mut transport,
+        serde_json::json!({"subtype": "initialize"}),
+        callbacks,
+    )
+    .await
+    .unwrap();
+    let writes = transport.state.lock().unwrap().writes.clone();
+    writes[1..]
+        .iter()
+        .map(|write| serde_json::from_slice(write).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn elicitation_request_decodes_and_returns_the_callback_result() {
+    let callbacks = ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .on_elicitation(|request, options| async move {
+                assert_eq!(request.server_name, "srv");
+                assert_eq!(request.message, "Your name?");
+                assert_eq!(request.mode.as_deref(), Some("form"));
+                assert_eq!(request.requested_schema.unwrap()["type"], "object");
+                assert_eq!(request.display_name.as_deref(), Some("Srv"));
+                assert_eq!(options.request_id, "in_1");
+                Ok(Some(ElicitationResult {
+                    action: ElicitationAction::Accept,
+                    content: Some(serde_json::Map::from_iter([(
+                        "name".to_string(),
+                        serde_json::json!("Ada"),
+                    )])),
+                }))
+            })
+            .build(),
+    );
+    let written = answer_incoming(
+        &callbacks,
+        serde_json::json!({
+            "subtype": "elicitation",
+            "mcp_server_name": "srv",
+            "message": "Your name?",
+            "mode": "form",
+            "requested_schema": {"type": "object"},
+            "display_name": "Srv"
+        }),
+    )
+    .await;
+    assert_eq!(
+        written,
+        vec![serde_json::json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": "in_1",
+                "response": {"action": "accept", "content": {"name": "Ada"}}
+            }
+        })]
+    );
+}
+
+#[tokio::test]
+async fn elicitation_without_a_callback_declines_as_ts() {
+    let written = answer_incoming(
+        &ControlCallbacks::default(),
+        serde_json::json!({"subtype": "elicitation", "mcp_server_name": "srv", "message": "m"}),
+    )
+    .await;
+    assert_eq!(written.len(), 1);
+    assert_eq!(written[0]["response"]["subtype"], "success");
+    assert_eq!(
+        written[0]["response"]["response"],
+        serde_json::json!({"action": "decline"})
+    );
+}
+
+#[tokio::test]
+async fn request_user_dialog_answers_with_the_callback_or_stays_silent() {
+    let request = serde_json::json!({
+        "subtype": "request_user_dialog",
+        "dialog_kind": "refusal_fallback_prompt",
+        "payload": {"model": "m"},
+        "tool_use_id": "tu_1"
+    });
+    let callbacks = ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .on_user_dialog(|request, _| async move {
+                assert_eq!(request.dialog_kind, "refusal_fallback_prompt");
+                assert_eq!(request.payload["model"], "m");
+                assert_eq!(request.tool_use_id.as_deref(), Some("tu_1"));
+                Ok(Some(UserDialogResult::Completed {
+                    result: serde_json::json!({"choice": "retry"}),
+                }))
+            })
+            .build(),
+    );
+    let written = answer_incoming(&callbacks, request.clone()).await;
+    assert_eq!(
+        written[0]["response"]["response"],
+        serde_json::json!({"behavior": "completed", "result": {"choice": "retry"}})
+    );
+
+    // Cancelled carries only the tag.
+    let cancel = ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .on_user_dialog(|_, _| async { Ok(Some(UserDialogResult::Cancelled)) })
+            .build(),
+    );
+    let written = answer_incoming(&cancel, request.clone()).await;
+    assert_eq!(
+        written[0]["response"]["response"],
+        serde_json::json!({"behavior": "cancelled"})
+    );
+
+    // TS writes nothing without a callback, and for a `null` answer.
+    assert!(
+        answer_incoming(&ControlCallbacks::default(), request.clone())
+            .await
+            .is_empty()
+    );
+    let out_of_band = ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .on_user_dialog(|_, _| async { Ok(None) })
+            .build(),
+    );
+    assert!(answer_incoming(&out_of_band, request).await.is_empty());
+}
+
+#[tokio::test]
+async fn other_incoming_subtypes_get_the_ts_answer() {
+    let callbacks = ControlCallbacks::default();
+    let unknown = answer_incoming(&callbacks, serde_json::json!({"subtype": "ui_view"})).await;
+    assert_eq!(
+        unknown[0]["response"],
+        serde_json::json!({
+            "subtype": "error",
+            "request_id": "in_1",
+            "error": "Unsupported control request subtype: ui_view",
+            "error_code": "unsupported_request"
+        })
+    );
+    let oauth = answer_incoming(
+        &callbacks,
+        serde_json::json!({"subtype": "oauth_token_refresh"}),
+    )
+    .await;
+    assert_eq!(
+        oauth[0]["response"]["error"],
+        "getOAuthToken callback is not provided."
+    );
+    assert!(oauth[0]["response"].get("error_code").is_none());
+    // Left to the machine serving the session's tools: no answer.
+    assert!(answer_incoming(
+        &callbacks,
+        serde_json::json!({"subtype": "remote_tool_call"})
+    )
+    .await
+    .is_empty());
+}
+
+#[test]
+fn initialize_request_sends_supported_dialog_kinds() {
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+        .on_user_dialog(|_, _| async { Ok(None) })
+        .supported_dialog_kinds(vec!["refusal_fallback_prompt".into()])
+        .build();
+    let request = initialize_request(&ControlCallbacks::from_options(&options));
+    assert_eq!(
+        request["supportedDialogKinds"],
+        serde_json::json!(["refusal_fallback_prompt"])
+    );
+    let plain = initialize_request(&ControlCallbacks::default());
+    assert!(plain.get("supportedDialogKinds").is_none());
 }

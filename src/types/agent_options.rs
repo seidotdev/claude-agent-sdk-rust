@@ -101,6 +101,17 @@ pub struct ClaudeAgentOptions {
     pub enable_file_checkpointing: bool,
     pub stderr: Option<StderrCallback>,
     pub can_use_tool: Option<CanUseToolCallback>,
+    /// Answers MCP elicitation requests (TS `onElicitation`). Without it,
+    /// every elicitation is declined, as TS.
+    pub on_elicitation: Option<OnElicitationCallback>,
+    /// Renders blocking dialogs (TS `onUserDialog`). Without it, dialog
+    /// requests get no answer, as TS: another client may be the renderer,
+    /// and the CLI's deadline settles them.
+    pub on_user_dialog: Option<OnUserDialogCallback>,
+    /// Dialog kinds `on_user_dialog` can render, sent on initialize (TS
+    /// `supportedDialogKinds`). The CLI emits only declared kinds. A
+    /// non-empty list requires `on_user_dialog`.
+    pub supported_dialog_kinds: Option<Vec<String>>,
     pub sdk_mcp_servers: HashMap<String, crate::mcp::SimpleMCPServer>,
     pub hooks: HookMap,
     pub agents: HashMap<String, AgentDefinition>,
@@ -245,6 +256,9 @@ impl Default for ClaudeAgentOptions {
             enable_file_checkpointing: false,
             stderr: None,
             can_use_tool: None,
+            on_elicitation: None,
+            on_user_dialog: None,
+            supported_dialog_kinds: None,
             sdk_mcp_servers: HashMap::new(),
             hooks: HashMap::new(),
             agents: HashMap::new(),

@@ -606,48 +606,130 @@ impl PermissionResult {
     }
 }
 
-pub type CanUseToolFuture = Pin<Box<dyn Future<Output = Result<PermissionResult>> + Send>>;
-type CanUseToolFn = dyn Fn(
-        String,
-        serde_json::Map<String, serde_json::Value>,
-        ToolPermissionContext,
-    ) -> CanUseToolFuture
-    + Send
-    + Sync;
-
-#[derive(Clone)]
-pub struct CanUseToolCallback(Arc<CanUseToolFn>);
-
-impl std::fmt::Debug for CanUseToolCallback {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("CanUseToolCallback")
-            .field(&"<callback>")
-            .finish()
-    }
+/// The `options` TS passes to `onElicitation` and `onUserDialog`.
+#[derive(Debug, Clone, Default)]
+pub struct ControlRequestOptions {
+    /// Fires when the CLI withdraws the request or the session closes.
+    pub signal: AbortSignal,
+    /// The control request's `request_id`, for an answer sent out-of-band
+    /// (return `None` from the callback then).
+    pub request_id: String,
 }
 
-impl CanUseToolCallback {
-    pub fn new<F, Fut>(callback: F) -> Self
-    where
-        F: Fn(String, serde_json::Map<String, serde_json::Value>, ToolPermissionContext) -> Fut
-            + Send
-            + Sync
-            + 'static,
-        Fut: Future<Output = Result<PermissionResult>> + Send + 'static,
-    {
-        Self(Arc::new(move |tool_name, input, context| {
-            Box::pin(callback(tool_name, input, context))
-        }))
-    }
+/// An MCP server asks for user input (TS `ElicitationRequest`). Decoded from
+/// the `elicitation` control request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ElicitationRequest {
+    /// Wire `mcp_server_name`.
+    #[serde(rename = "mcp_server_name")]
+    pub server_name: String,
+    pub message: String,
+    /// `form` (structured input) or `url` (browser-based auth).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elicitation_id: Option<String>,
+    /// JSON Schema of the requested input (`form` mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_schema: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
 
-    pub async fn call(
-        &self,
+/// The answer to an [`ElicitationRequest`] (TS `ElicitationResult`, the MCP
+/// `ElicitResult`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ElicitationResult {
+    pub action: ElicitationAction,
+    /// Form values; only with `Accept`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// The CLI asks the host to render a blocking dialog (TS
+/// `UserDialogRequest`). Decoded from the `request_user_dialog` control
+/// request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserDialogRequest {
+    /// Open set; answer a kind you do not know with
+    /// [`UserDialogResult::Cancelled`].
+    pub dialog_kind: String,
+    /// Dialog-specific data; its shape depends on `dialog_kind`.
+    #[serde(default)]
+    pub payload: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_use_id: Option<String>,
+}
+
+/// The answer to a [`UserDialogRequest`] (TS `UserDialogResult`). On
+/// `Cancelled` the CLI applies the dialog's default behavior.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "behavior", rename_all = "lowercase")]
+pub enum UserDialogResult {
+    Completed { result: serde_json::Value },
+    Cancelled,
+}
+
+/// Declares an async callback newtype: `new(closure)`, `call(...)` and a
+/// `Debug` that hides the closure.
+macro_rules! async_callback {
+    ($(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $out:ty) => {
+        $(#[$meta])*
+        #[derive(Clone)]
+        #[allow(clippy::type_complexity)]
+        pub struct $name(
+            Arc<dyn Fn($($ty),*) -> Pin<Box<dyn Future<Output = Result<$out>> + Send>> + Send + Sync>,
+        );
+
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_tuple(stringify!($name)).field(&"<callback>").finish()
+            }
+        }
+
+        impl $name {
+            pub fn new<F, Fut>(callback: F) -> Self
+            where
+                F: Fn($($ty),*) -> Fut + Send + Sync + 'static,
+                Fut: Future<Output = Result<$out>> + Send + 'static,
+            {
+                Self(Arc::new(move |$($arg),*| Box::pin(callback($($arg),*))))
+            }
+
+            pub async fn call(&self, $($arg: $ty),*) -> Result<$out> {
+                (self.0)($($arg),*).await
+            }
+        }
+    };
+}
+
+async_callback! {
+    /// TS `canUseTool`: decides a tool call the CLI asks about.
+    CanUseToolCallback(
         tool_name: String,
         input: serde_json::Map<String, serde_json::Value>,
-        context: ToolPermissionContext,
-    ) -> Result<PermissionResult> {
-        (self.0)(tool_name, input, context).await
-    }
+        context: ToolPermissionContext
+    ) -> PermissionResult
+}
+
+async_callback! {
+    /// TS `onElicitation`. `None` is TS `null`: the host answered
+    /// out-of-band, so nothing is written.
+    OnElicitationCallback(request: ElicitationRequest, options: ControlRequestOptions)
+        -> Option<ElicitationResult>
+}
+
+async_callback! {
+    /// TS `onUserDialog`. `None` is TS `null`: the host answered
+    /// out-of-band, so nothing is written.
+    OnUserDialogCallback(request: UserDialogRequest, options: ControlRequestOptions)
+        -> Option<UserDialogResult>
 }
 
 type StderrFn = dyn Fn(String) + Send + Sync;

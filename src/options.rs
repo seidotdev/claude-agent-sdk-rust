@@ -253,6 +253,37 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
+    /// Answer MCP elicitation requests (TS `onElicitation`).
+    pub fn on_elicitation<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(ElicitationRequest, ControlRequestOptions) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = crate::error::Result<Option<ElicitationResult>>>
+            + Send
+            + 'static,
+    {
+        self.options.on_elicitation = Some(OnElicitationCallback::new(callback));
+        self
+    }
+
+    /// Render blocking dialogs (TS `onUserDialog`). Declare the kinds with
+    /// [`Self::supported_dialog_kinds`]; the CLI emits no other.
+    pub fn on_user_dialog<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(UserDialogRequest, ControlRequestOptions) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = crate::error::Result<Option<UserDialogResult>>>
+            + Send
+            + 'static,
+    {
+        self.options.on_user_dialog = Some(OnUserDialogCallback::new(callback));
+        self
+    }
+
+    /// Dialog kinds `on_user_dialog` can render (TS `supportedDialogKinds`).
+    pub fn supported_dialog_kinds(mut self, kinds: Vec<String>) -> Self {
+        self.options.supported_dialog_kinds = Some(kinds);
+        self
+    }
+
     pub fn hook(mut self, event: impl Into<String>, matcher: HookMatcher) -> Self {
         self.options
             .hooks

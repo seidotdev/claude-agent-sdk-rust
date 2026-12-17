@@ -10,6 +10,20 @@ pub fn validate_session_store_options(options: &ClaudeAgentOptions) -> Result<()
         ));
     }
 
+    if options
+        .supported_dialog_kinds
+        .as_ref()
+        .is_some_and(|kinds| !kinds.is_empty())
+        && options.on_user_dialog.is_none()
+    {
+        return Err(ClaudeSDKError::Other(
+            "supported_dialog_kinds requires an on_user_dialog callback -- declaring dialog \
+             kinds without a handler would park dialogs nothing can answer. Provide \
+             on_user_dialog, or omit supported_dialog_kinds."
+                .to_string(),
+        ));
+    }
+
     if let (Some(model), Some(fallback)) = (&options.model, &options.fallback_model) {
         if !model.is_empty() && model == fallback {
             return Err(ClaudeSDKError::Other(

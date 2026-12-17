@@ -13,10 +13,12 @@ use crate::internal::transport::Transport;
 use crate::types::config::{permission_suggestions_from_values, permission_updates_to_wire};
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
 use crate::types::{
-    AbortSignal, CanUseToolCallback, ClaudeAgentOptions, HookCallback, HookContext,
-    PermissionResult, SkillsConfig, SystemPrompt, SystemPromptCustom, SystemPromptText,
-    ToolPermissionContext,
+    AbortSignal, CanUseToolCallback, ClaudeAgentOptions, ControlRequestOptions, ElicitationAction,
+    ElicitationRequest, ElicitationResult, HookCallback, HookContext, OnElicitationCallback,
+    OnUserDialogCallback, PermissionResult, SkillsConfig, SystemPrompt, SystemPromptCustom,
+    SystemPromptText, ToolPermissionContext, UserDialogRequest,
 };
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,6 +28,8 @@ use std::time::Duration;
 #[derive(Debug, Clone, Default)]
 pub struct ControlCallbacks {
     pub can_use_tool: Option<CanUseToolCallback>,
+    pub on_elicitation: Option<OnElicitationCallback>,
+    pub on_user_dialog: Option<OnUserDialogCallback>,
     /// Shared (not cloned) by every concurrently running `mcp_message`
     /// handler, so duplicate-id detection and `notifications/cancelled` see
     /// one in-flight table per server.
@@ -55,6 +59,8 @@ impl ControlCallbacks {
         let (hooks_config, hook_callbacks) = build_hooks_config(options);
         Self {
             can_use_tool: options.can_use_tool.clone(),
+            on_elicitation: options.on_elicitation.clone(),
+            on_user_dialog: options.on_user_dialog.clone(),
             sdk_mcp_servers: Arc::new(options.sdk_mcp_servers.clone()),
             hook_callbacks,
             hooks_config,
@@ -100,6 +106,9 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
         if on {
             put(key, Value::Bool(true));
         }
+    }
+    if let Some(kinds) = &options.supported_dialog_kinds {
+        put("supportedDialogKinds", json!(kinds));
     }
     if let Some(schema) = options
         .output_format
@@ -418,13 +427,85 @@ pub async fn control_request_response(
         "mcp_message" => answer_mcp_control_request(&callbacks.sdk_mcp_servers, &request)
             .await
             .map(Some),
-        other => Err(format!("Unsupported control request subtype: {other}")),
+        "elicitation" => {
+            let options = ControlRequestOptions {
+                signal,
+                request_id: request_id.to_string(),
+            };
+            answer_elicitation(&request, callbacks.on_elicitation.as_ref(), options)
+                .await
+                .map_err(|error| control_error_text(&error))
+        }
+        "request_user_dialog" => match &callbacks.on_user_dialog {
+            Some(callback) => {
+                let options = ControlRequestOptions {
+                    signal,
+                    request_id: request_id.to_string(),
+                };
+                answer_user_dialog(&request, callback, options)
+                    .await
+                    .map_err(|error| control_error_text(&error))
+            }
+            // TS stays silent: another attached client may render the
+            // dialog, and the CLI's deadline settles it otherwise.
+            None => Ok(None),
+        },
+        // TS leaves these to the machine serving the session's tools.
+        "remote_tool_call"
+        | "remote_plumbing_call"
+        | "remote_tools_probe"
+        | "remote_tools_reannounce" => Ok(None),
+        // TS options this crate does not offer; the error text is TS's.
+        "oauth_token_refresh" => Err("getOAuthToken callback is not provided.".to_string()),
+        "host_auth_token_refresh" => Err("getHostAuthToken callback is not provided.".to_string()),
+        "remote_control_work_secret" => {
+            Err("refreshWorkSecret callback is not provided.".to_string())
+        }
+        other => {
+            let mut response = control_error_response_payload(
+                request_id,
+                &format!("Unsupported control request subtype: {other}"),
+            );
+            response["response"]["error_code"] = "unsupported_request".into();
+            return Some(response);
+        }
     };
     match result {
         Ok(None) => None,
         Ok(Some(response)) => Some(control_success_response_payload(request_id, response)),
         Err(error) => Some(control_error_response_payload(request_id, &error)),
     }
+}
+
+/// Answer `elicitation`: the callback's result, or `{action: "decline"}`
+/// without a callback, as TS.
+async fn answer_elicitation(
+    request: &serde_json::Map<String, serde_json::Value>,
+    callback: Option<&OnElicitationCallback>,
+    options: ControlRequestOptions,
+) -> Result<Option<serde_json::Value>> {
+    let result = match callback {
+        Some(callback) => {
+            let elicitation =
+                ElicitationRequest::deserialize(&serde_json::Value::Object(request.clone()))?;
+            callback.call(elicitation, options).await?
+        }
+        None => Some(ElicitationResult {
+            action: ElicitationAction::Decline,
+            content: None,
+        }),
+    };
+    Ok(result.map(serde_json::to_value).transpose()?)
+}
+
+async fn answer_user_dialog(
+    request: &serde_json::Map<String, serde_json::Value>,
+    callback: &OnUserDialogCallback,
+    options: ControlRequestOptions,
+) -> Result<Option<serde_json::Value>> {
+    let dialog = UserDialogRequest::deserialize(&serde_json::Value::Object(request.clone()))?;
+    let result = callback.call(dialog, options).await?;
+    Ok(result.map(serde_json::to_value).transpose()?)
 }
 
 /// The text sent in a control error response: the error's own message,

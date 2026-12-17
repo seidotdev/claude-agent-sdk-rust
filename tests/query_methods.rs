@@ -6,7 +6,7 @@ mod support;
 use sei_claude_agent_sdk::{
     ClaudeAgentClient, ClaudeAgentOptions, ContextUsageDetail, McpPermissionModeOverride,
     PermissionMode, PermissionResult, ReadFileEncoding, ReloadPluginsOptions, SDKPluginConfig,
-    SettingsUpdateSource, ThinkingDisplayOverride,
+    SettingsUpdateSource, ThinkingDisplayOverride, UserDialogResult,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -619,4 +619,61 @@ async fn disconnect_with_a_replayed_request_in_flight_leaves_no_waiter() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(transport.lock().response_for("perm-1").is_none());
+}
+
+#[tokio::test]
+async fn reinitialize_answers_replayed_user_dialog_requests() {
+    let transport = MockTransport::new();
+    let options = ClaudeAgentOptions::builder()
+        .on_user_dialog(|request, options| async move {
+            assert_eq!(request.dialog_kind, "refusal_fallback_prompt");
+            assert_eq!(options.request_id, "dialog-1");
+            Ok(Some(UserDialogResult::Completed {
+                result: json!({"choice": "retry"}),
+            }))
+        })
+        .supported_dialog_kinds(vec!["refusal_fallback_prompt".into()])
+        .build();
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+    transport.lock().init_response = None;
+
+    let initialize_ids = |s: &support::MockState| {
+        s.writes_of("control_request")
+            .into_iter()
+            .filter(|w| w["request"]["subtype"] == "initialize")
+            .map(|w| w["request_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let respond = async {
+        transport
+            .wait_until("reinitialize", |s| initialize_ids(s).len() == 2)
+            .await;
+        let id = initialize_ids(&transport.lock())[1].clone();
+        transport.push(json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": id,
+                "response": {"commands": []},
+                "pending_user_dialog_requests": [{
+                    "request_id": "dialog-1",
+                    "request": {
+                        "subtype": "request_user_dialog",
+                        "dialog_kind": "refusal_fallback_prompt",
+                        "payload": {}
+                    }
+                }]
+            }
+        }));
+    };
+    let (result, ()) = tokio::join!(client.reinitialize(), respond);
+    result.unwrap();
+    transport
+        .wait_until("dialog answered", |s| s.response_for("dialog-1").is_some())
+        .await;
+    assert_eq!(
+        transport.lock().response_for("dialog-1").unwrap()["response"]["response"],
+        json!({"behavior": "completed", "result": {"choice": "retry"}})
+    );
 }

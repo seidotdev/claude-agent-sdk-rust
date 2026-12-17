@@ -13,6 +13,35 @@ fn can_use_tool_rejects_explicit_permission_prompt_tool_name() {
         .contains("can_use_tool callback cannot be used"));
 }
 
+#[test]
+fn supported_dialog_kinds_require_on_user_dialog() {
+    let kinds = || vec!["refusal_fallback_prompt".to_string()];
+    let err = ClaudeAgentClient::new(
+        ClaudeAgentOptions::builder()
+            .supported_dialog_kinds(kinds())
+            .build(),
+    )
+    .expect_err("kinds without a handler should fail fast");
+    assert!(err
+        .to_string()
+        .contains("supported_dialog_kinds requires an on_user_dialog callback"));
+
+    // An empty list, or a handler, is fine.
+    assert!(ClaudeAgentClient::new(
+        ClaudeAgentOptions::builder()
+            .supported_dialog_kinds(vec![])
+            .build()
+    )
+    .is_ok());
+    assert!(ClaudeAgentClient::new(
+        ClaudeAgentOptions::builder()
+            .on_user_dialog(|_, _| async { Ok(None) })
+            .supported_dialog_kinds(kinds())
+            .build()
+    )
+    .is_ok());
+}
+
 #[tokio::test]
 async fn query_messages_accepts_can_use_tool_with_string_prompt() {
     // Upstream #1204: a string prompt keeps stdin open for the permission

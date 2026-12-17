@@ -242,6 +242,8 @@ async fn receive_response_streams_messages_as_they_arrive() {
     client.query("hi").await.unwrap();
 
     let mut stream = client.receive_response();
+    // TS consumes keep-alives, so the first message is the assistant one.
+    transport.push(serde_json::json!({"type": "keep_alive"}));
     transport.push(assistant("one"));
     let first = tokio::time::timeout(Duration::from_secs(5), stream.next())
         .await
