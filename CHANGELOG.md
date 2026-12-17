@@ -33,9 +33,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SDK's `mirror_error` message is now a `system` message shaped like the
   TypeScript `SDKMirrorErrorMessage` (`key: {projectKey, sessionId, subpath?}`).
 - `TokenUsage::total_tokens` is always `input_tokens + output_tokens`.
+- **Breaking:** dropped Python-isms. Removed the `ClaudeSDKClient` alias (use
+  `ClaudeAgentClient`). `get_server_info()` is now `initialization_result()`
+  (TS `initializationResult()`).
+- **Breaking:** `skills` no longer implies `--setting-sources=user,project`;
+  as in TS, `--setting-sources` is sent only when `setting_sources` is set.
+- **Breaking:** hook outputs are sent as returned; the `async_` / `continue_`
+  key renaming is gone (write `async` / `continue`, or use the typed outputs).
+- **Breaking:** `SystemPromptPreset` and `ThinkingConfig` serialize with TS
+  camelCase keys (`excludeDynamicSections`, `budgetTokens`); snake_case input
+  is still accepted.
+- Prompts sent by `query()` / `query_stream()` carry `session_id: ""`, as TS
+  `query()` writes, instead of `"default"`.
+- Transcript, fork, title/tag and resume files are written with standard JSON
+  (`serde_json`, raw UTF-8) instead of Python's `ensure_ascii` format. Readers
+  accept both, and existing files are never rewritten.
+- `--max-budget-usd` uses the shortest number form (`1`, not `1.0`). Error
+  messages quote values as JSON (`"x"`), not Python `repr`. Titles, tags and
+  skill names are trimmed with Unicode whitespace rules (`str::trim`).
+- Docs and comments describe the TS SDK, not the Python one.
 
 ### Added
 
+- `TS_SDK_PARITY_VERSION` (`"0.3.350"`): the `sdk.d.ts` version this crate tracks.
 - GitHub Actions CI: fmt, clippy `-D warnings`, tests, MSRV check.
 
 ## [0.5.1] - 2026-11-26

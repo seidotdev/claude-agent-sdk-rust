@@ -1,5 +1,5 @@
-//! Parity tests for hook and permission types (upstream Python v0.2.189
-//! `types.py`). Each test pins the exact Python/CLI JSON shape.
+//! Tests for hook and permission types. Each test pins the exact CLI JSON
+//! shape.
 
 use sei_claude_agent_sdk::{
     can_use_tool_shadowed_warning, AsyncHookJSONOutput, BackgroundTaskSummary, CanUseToolCallback,
@@ -151,7 +151,7 @@ fn stop_inputs_carry_background_tasks_and_session_crons() {
 // --- hook events / matcher -------------------------------------------------
 
 #[test]
-fn hook_event_names_match_python_literal() {
+fn hook_event_names() {
     let all = [
         (HookEvent::PreToolUse, "PreToolUse"),
         (HookEvent::PostToolUse, "PostToolUse"),
@@ -412,7 +412,7 @@ fn update(kind: &str) -> PermissionUpdate {
 }
 
 #[test]
-fn permission_update_to_dict_matches_python() {
+fn permission_update_wire_shape() {
     let rules = PermissionUpdate {
         rules: Some(vec![
             PermissionRuleValue {
@@ -590,7 +590,7 @@ fn with_callback(allowed: &[&str]) -> ClaudeAgentOptions {
 }
 
 #[test]
-fn can_use_tool_shadowed_warning_matches_python() {
+fn can_use_tool_shadowed_warning_cases() {
     // No callback: never warns.
     let options = ClaudeAgentOptions {
         allowed_tools: vec!["Read".into()],

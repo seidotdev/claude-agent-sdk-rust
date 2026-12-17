@@ -81,7 +81,7 @@ async fn query_messages_with_transport_answers_post_prompt_sdk_mcp_control_reque
 }
 
 #[tokio::test]
-async fn string_query_writes_python_user_frame_and_closes_stdin_at_once() {
+async fn string_query_writes_user_frame_and_closes_stdin_at_once() {
     let transport = MockTransport::new();
     // Like the CLI, only answer once stdin is closed: a query that waited
     // for the result before closing stdin would hang here.
@@ -286,7 +286,7 @@ async fn query_stream_messages_writes_frames_as_given_and_waits_for_the_run() {
     assert_eq!(messages.unwrap().len(), 1);
     let state = transport.lock();
     let users = state.writes_of("user");
-    // No session_id is injected (Python query(prompt=AsyncIterable)).
+    // No session_id is injected (TS query() with an AsyncIterable prompt).
     assert!(users[0].get("session_id").is_none());
     assert_eq!(users[1]["session_id"], "custom");
     assert!(state.closed);

@@ -1,10 +1,9 @@
 //! Fork transform shared by `fork_session` and `fork_session_via_store`.
-//! Ports `_build_fork_lines`, `_parse_fork_transcript` and
-//! `_derive_title_from_entries` from upstream `_internal/session_mutations.py`.
+//! Fork building shared by the local and store-backed `fork_session`.
 
 use crate::error::{ClaudeSDKError, Result};
 use crate::sessions::chain::{truthy, Entry};
-use crate::sessions::{lite, py_json};
+use crate::sessions::lite;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -32,7 +31,7 @@ pub(crate) fn iso_now() -> String {
 
 /// Partition raw entries into transcript entries (string `uuid`, transcript
 /// type) and the `replacements` of `content-replacement` records for
-/// `session_id` (`_parse_fork_transcript` over already-parsed entries).
+/// `session_id` (over already-parsed entries).
 pub(crate) fn partition_fork_entries(raw: &[Entry], session_id: &str) -> (Vec<Entry>, Vec<Value>) {
     let mut transcript = Vec::new();
     let mut replacements = Vec::new();
@@ -79,7 +78,7 @@ pub(crate) fn derive_title_from_bytes(content: &[u8]) -> Option<String> {
         .or_else(|| non_empty(Some(lite::extract_first_prompt_from_head(&head))))
 }
 
-/// `_derive_title_from_entries`: last non-empty `customTitle`, else last
+/// Last non-empty `customTitle`, else last
 /// `aiTitle`, else the first prompt of the re-serialized entries.
 pub(crate) fn derive_title_from_entries(raw: &[Entry]) -> Option<String> {
     let last = |key: &str| {
@@ -97,7 +96,7 @@ pub(crate) fn derive_title_from_entries(raw: &[Entry]) -> Option<String> {
     }
     let mut jsonl = raw
         .iter()
-        .map(py_json::dumps_compact)
+        .map(|entry| serde_json::to_string(entry).expect("JSON values always serialize"))
         .collect::<Vec<_>>()
         .join("\n");
     jsonl.push('\n');
@@ -108,7 +107,7 @@ fn no_messages(session_id: &str) -> ClaudeSDKError {
     ClaudeSDKError::Session(format!("Session {session_id} has no messages to fork"))
 }
 
-/// `_build_fork_lines`: returns `(forked_session_id, entries)`; each entry is
+/// Returns `(forked_session_id, entries)`; each entry is
 /// one line of the fork in key order.
 pub(crate) fn build_fork_entries(
     transcript: Vec<Entry>,
@@ -249,10 +248,7 @@ pub(crate) fn build_fork_entries(
         );
     }
 
-    let fork_title = match title
-        .map(crate::sessions::sanitize::py_strip)
-        .filter(|title| !title.is_empty())
-    {
+    let fork_title = match title.map(str::trim).filter(|title| !title.is_empty()) {
         Some(title) => title.to_string(),
         None => format!(
             "{} (fork)",

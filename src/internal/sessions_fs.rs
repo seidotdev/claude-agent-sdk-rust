@@ -1,10 +1,8 @@
 //! Session filesystem operations for Claude's on-disk JSONL transcripts.
 //!
-//! Ports the local-disk halves of upstream `_internal/sessions.py`
-//! (`list_sessions`, `get_session_info`, `get_session_messages`,
-//! `list_subagents`, `get_subagent_messages`) and
-//! `_internal/session_mutations.py` (`rename_session`, `tag_session`,
-//! `delete_session`).
+//! The local-disk halves of `list_sessions`, `get_session_info`,
+//! `get_session_messages`, `list_subagents`, `get_subagent_messages`,
+//! `rename_session`, `tag_session` and `delete_session`.
 
 use crate::error::{ClaudeSDKError, Result};
 use crate::sessions::chain;
@@ -13,7 +11,7 @@ use crate::sessions::paths::{
     self, canonicalize_path, find_project_dir, get_worktree_paths, is_valid_uuid,
     probe_directory_candidates, project_dir_entries, sanitize_path, MAX_SANITIZED_LENGTH,
 };
-use crate::sessions::{py_json, sanitize, ListSessionsOptions, SDKSessionInfo, SessionMessage};
+use crate::sessions::{sanitize, ListSessionsOptions, SDKSessionInfo, SessionMessage};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -21,7 +19,7 @@ use std::path::{Path, PathBuf};
 // list_sessions / get_session_info
 // ---------------------------------------------------------------------------
 
-/// `_read_sessions_from_dir`: lite-parse every `<uuid>.jsonl` in a project
+/// Lite-parse every `<uuid>.jsonl` in a project
 /// dir. Unreadable files are skipped.
 fn read_sessions_from_dir(project_dir: &Path, project_path: Option<&str>) -> Vec<SDKSessionInfo> {
     let Ok(entries) = std::fs::read_dir(project_dir) else {
@@ -47,7 +45,7 @@ fn read_sessions_from_dir(project_dir: &Path, project_path: Option<&str>) -> Vec
     results
 }
 
-/// `_deduplicate_by_session_id`: keep the newest `last_modified` per id.
+/// Keep the newest `last_modified` per id.
 fn deduplicate_by_session_id(sessions: Vec<SDKSessionInfo>) -> Vec<SDKSessionInfo> {
     let mut order = Vec::new();
     let mut by_id: HashMap<String, SDKSessionInfo> = HashMap::new();
@@ -69,7 +67,6 @@ fn deduplicate_by_session_id(sessions: Vec<SDKSessionInfo>) -> Vec<SDKSessionInf
         .collect()
 }
 
-/// `_apply_sort_limit_offset`.
 pub(crate) fn apply_sort_limit_offset(
     mut sessions: Vec<SDKSessionInfo>,
     limit: Option<usize>,
@@ -85,7 +82,6 @@ fn dir_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// `_list_sessions_for_project`.
 async fn list_sessions_for_project(
     directory: &str,
     limit: Option<usize>,
@@ -208,7 +204,7 @@ fn read_non_empty(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// `_read_session_file`: content of the first non-empty candidate.
+/// Content of the first non-empty candidate.
 async fn read_session_file(session_id: &str, directory: Option<&str>) -> Option<String> {
     let file_name = format!("{session_id}.jsonl");
     if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
@@ -231,7 +227,7 @@ fn stat_non_empty(path: PathBuf) -> Option<PathBuf> {
         .map(|_| path)
 }
 
-/// `_resolve_session_file_path`: path of the first non-empty candidate
+/// Path of the first non-empty candidate
 /// (project dir, then other git worktrees; or every project without a
 /// directory).
 pub(crate) async fn resolve_session_file_path(
@@ -269,7 +265,7 @@ pub async fn get_session_messages(
     chain::entries_to_session_messages(&entries, limit, offset)
 }
 
-/// `_collect_agent_files`: recursively collect `agent-*.jsonl` files.
+/// Recursively collect `agent-*.jsonl` files.
 fn collect_agent_files(base_dir: &Path) -> Vec<(String, PathBuf)> {
     fn walk(dir: &Path, output: &mut Vec<(String, PathBuf)>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -297,7 +293,6 @@ fn collect_agent_files(base_dir: &Path) -> Vec<(String, PathBuf)> {
     output
 }
 
-/// `_resolve_subagents_dir`.
 async fn resolve_subagents_dir(session_id: &str, directory: Option<&str>) -> Option<PathBuf> {
     let resolved = resolve_session_file_path(session_id, directory).await?;
     Some(resolved.with_extension("").join("subagents"))
@@ -367,7 +362,7 @@ fn invalid_session_id(session_id: &str) -> ClaudeSDKError {
     ClaudeSDKError::Session(format!("Invalid session_id: {session_id}"))
 }
 
-/// `_try_append`: `Ok(false)` when the file is missing (ENOENT/ENOTDIR) or
+/// `Ok(false)` when the file is missing (ENOENT/ENOTDIR) or
 /// empty, so the search continues; other errors propagate.
 fn try_append(path: &Path, data: &[u8]) -> Result<bool> {
     use std::io::Write;
@@ -389,7 +384,6 @@ fn is_missing(error: &std::io::Error) -> bool {
         || error.kind() == std::io::ErrorKind::NotADirectory
 }
 
-/// `_append_to_session`.
 async fn append_to_session(session_id: &str, data: &str, directory: Option<&str>) -> Result<()> {
     let file_name = format!("{session_id}.jsonl");
     if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
@@ -423,7 +417,7 @@ pub async fn rename_session(session_id: &str, title: &str, directory: Option<&st
     if !is_valid_uuid(session_id) {
         return Err(invalid_session_id(session_id));
     }
-    let title = sanitize::py_strip(title);
+    let title = title.trim();
     if title.is_empty() {
         return Err(ClaudeSDKError::Session(
             "title must be non-empty".to_string(),
@@ -448,27 +442,33 @@ pub async fn tag_session(
     append_to_session(session_id, &line, directory).await
 }
 
-/// The exact line Python's `rename_session` appends (with trailing newline).
+/// The exact line `rename_session` appends (with trailing newline).
 pub(crate) fn custom_title_line(session_id: &str, title: &str) -> String {
     let entry = serde_json::json!({
         "type": "custom-title",
         "customTitle": title,
         "sessionId": session_id,
     });
-    format!("{}\n", py_json::dumps_compact(&entry))
+    format!(
+        "{}\n",
+        serde_json::to_string(&entry).expect("JSON values always serialize")
+    )
 }
 
-/// The exact line Python's `tag_session` appends (with trailing newline).
+/// The exact line `tag_session` appends (with trailing newline).
 pub(crate) fn tag_line(session_id: &str, tag: &str) -> String {
     let entry = serde_json::json!({
         "type": "tag",
         "tag": tag,
         "sessionId": session_id,
     });
-    format!("{}\n", py_json::dumps_compact(&entry))
+    format!(
+        "{}\n",
+        serde_json::to_string(&entry).expect("JSON values always serialize")
+    )
 }
 
-/// `_find_session_file_with_dir`: (non-empty file, its project dir).
+/// (non-empty file, its project dir).
 pub(crate) async fn find_session_file_with_dir(
     session_id: &str,
     directory: Option<&str>,

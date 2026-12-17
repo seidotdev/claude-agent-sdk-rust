@@ -49,7 +49,7 @@ pub struct MCPTool {
 
 /// Hints about a tool's behavior, plus `maxResultSizeChars`.
 ///
-/// Mirrors the Python SDK's `ToolAnnotations`: every hint is optional and
+/// MCP `ToolAnnotations`: every hint is optional and
 /// only the hints that were set reach the wire (under MCP, an absent
 /// `destructiveHint` or `openWorldHint` means `true`, so leaving a hint unset
 /// is different from setting it to `false`). Deserialization accepts both the
@@ -59,7 +59,7 @@ pub struct MCPTool {
 /// size, in characters, up to which Claude Code keeps this tool's result
 /// inline instead of persisting it to a file. In `tools/list` it travels to
 /// the CLI in the tool's `_meta` as `anthropic/maxResultSizeChars` (and is
-/// left out of the listed `annotations`, as in the Python SDK).
+/// left out of the listed `annotations`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MCPToolAnnotations {
@@ -136,7 +136,7 @@ impl MCPToolAnnotations {
 
 /// Content block returned by an SDK MCP tool.
 ///
-/// On the wire (see the Python SDK's `_convert_tool_content`), text and image
+/// On the wire, text and image
 /// blocks pass through, resource links and text resources are flattened to
 /// text because that is what the CLI renders, and binary resources and audio
 /// are dropped with a warning.
@@ -194,8 +194,7 @@ impl MCPContent {
 
 /// The result of an SDK MCP tool call: content plus an error flag.
 ///
-/// The Rust form of the Python handler's `{"content": [...], "is_error": bool}`
-/// return value. It is sent to the CLI as `{"content": [...], "isError": bool}`.
+/// A tool handler's return value. It is sent to the CLI as `{"content": [...], "isError": bool}`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SdkMcpToolResult {
     #[serde(default)]
@@ -246,7 +245,7 @@ impl From<MCPContent> for SdkMcpToolResult {
 }
 
 /// A handler error (an `Err` return) becomes an `isError` text result, the
-/// way the Python SDK reports an exception raised by a tool.
+/// way an exception raised by a tool is reported.
 impl<T, E> From<std::result::Result<T, E>> for SdkMcpToolResult
 where
     T: Into<SdkMcpToolResult>,
@@ -351,7 +350,7 @@ impl SdkMcpTool {
         }
     }
 
-    /// Build a tool from an async handler, like the Python SDK's `@tool`.
+    /// Build a tool from an async handler (TS `tool()`).
     ///
     /// The handler's output is anything convertible into an
     /// [`SdkMcpToolResult`]: a result, a `Vec<MCPContent>`, or a `Result` of
@@ -378,17 +377,16 @@ impl SdkMcpTool {
         }
     }
 
-    /// Run this tool's handler directly (no schema validation), like awaiting
-    /// `tool.handler(args)` in Python. A panicking handler is reported as an
+    /// Run this tool's handler directly (no schema validation). A panicking handler is reported as an
     /// `isError` result.
     pub async fn call(&self, input: Value) -> SdkMcpToolResult {
         crate::internal::sdk_mcp::run_handler(&self.handler, input).await
     }
 
     /// Whether `tools/call` arguments are checked against `input_schema`
-    /// before the handler runs (default `true`, like the Python SDK). Pass
+    /// before the handler runs (default `true`). Pass
     /// `false` for a handler that accepts or repairs arguments outside its
-    /// advertised schema; the MCP Python server's `validate_input=False`.
+    /// advertised schema.
     pub fn validate_input(mut self, validate: bool) -> Self {
         self.validate_input = validate;
         self
@@ -433,8 +431,8 @@ where
     SdkMcpTool::new(name, description, input_schema, Some(annotations), handler)
 }
 
-/// Construct an SDK MCP tool definition from an async handler (the Python
-/// SDK's `@tool` decorator).
+/// Construct an SDK MCP tool definition from an async handler (TS
+/// `tool()`).
 ///
 /// ```no_run
 /// use sei_claude_agent_sdk::mcp::{async_tool, SdkMcpToolResult};
@@ -480,8 +478,8 @@ where
     SdkMcpTool::new_async(name, description, input_schema, Some(annotations), handler)
 }
 
-/// A user-supplied in-process MCP server (the Python SDK's "bring your own
-/// `mcp.server.Server`").
+/// A user-supplied in-process MCP server (TS `McpSdkServerConfigWithInstance`
+/// with your own server instance).
 ///
 /// It receives every JSON-RPC message the CLI sends to the server
 /// (`initialize`, `ping`, `tools/*`, `resources/*`, `prompts/*`, ...) and

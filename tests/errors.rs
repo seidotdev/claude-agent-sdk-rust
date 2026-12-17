@@ -64,7 +64,7 @@ fn wrapper_variants_display_the_bare_message() {
 }
 
 #[test]
-fn cli_not_found_error_matches_python_format() {
+fn cli_not_found_error_format() {
     assert_eq!(
         CLINotFoundError::new("Claude Code not found", "/missing/claude").to_string(),
         "Claude Code not found: /missing/claude"

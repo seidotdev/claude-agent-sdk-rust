@@ -25,52 +25,18 @@ fn serialize_setting_sources(sources: &[SettingSource]) -> Result<String> {
         .map(|sources| sources.join(","))
 }
 
-/// Python `repr()` of a `str`, for error messages that quote values verbatim.
-pub(crate) fn py_repr(value: &str) -> String {
-    let quote = if value.contains('\'') && !value.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push(quote);
-    for c in value.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || (0x7f..=0xa0).contains(&(c as u32)) => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
-}
-
-/// Python `str.isspace` (Rust's White_Space set plus the C0 separators).
-fn py_isspace(c: char) -> bool {
-    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
-}
-
 fn is_invalid_skill_char(c: char) -> bool {
     matches!(c, '(' | ')' | ',' | '\u{feff}')
         || (c as u32) <= 0x1f
         || (0x7f..=0x9f).contains(&(c as u32))
 }
 
-/// Reject skill names that cannot ride safely in a `Skill(name)` rule
-/// (Python `_validate_skill_name`).
+/// Reject skill names that cannot ride safely in a `Skill(name)` rule, with
+/// the TS SDK's checks.
 pub(crate) fn validate_skill_name(name: &str) -> Result<()> {
     let err = |message: String| Err(ClaudeSDKError::Other(message));
-    let stripped = name.trim_matches(py_isspace);
-    let repr = py_repr(name);
+    let stripped = name.trim();
+    let repr = serde_json::Value::from(name);
     if stripped.is_empty() {
         return err("Skill names must be non-empty strings".to_string());
     }
@@ -134,12 +100,12 @@ pub(crate) fn reject_windows_cmd_metacharacters(
     }
     let bad = bad
         .iter()
-        .map(|c| py_repr(&c.to_string()))
+        .map(|c| serde_json::Value::from(c.to_string()).to_string())
         .collect::<Vec<_>>()
         .join(", ");
     Err(ClaudeSDKError::Other(format!(
         "{option_name} value {} contains characters that are unsafe to pass on a Windows command line: [{bad}]",
-        py_repr(value)
+        serde_json::Value::from(value)
     )))
 }
 
@@ -165,17 +131,6 @@ fn effective_allowed_tools(options: &TransportOptions) -> Result<Vec<String>> {
     Ok(allowed_tools)
 }
 
-fn effective_setting_sources(options: &TransportOptions) -> Option<Vec<SettingSource>> {
-    if let Some(sources) = &options.setting_sources {
-        return Some(sources.clone());
-    }
-
-    options
-        .skills
-        .as_ref()
-        .map(|_| vec![SettingSource::User, SettingSource::Project])
-}
-
 /// Load the caller's settings for the sandbox merge. Read a path as the CLI
 /// does: relative to `cwd`, with or without a BOM.
 fn load_settings_object(
@@ -191,7 +146,7 @@ fn load_settings_object(
     } else {
         let path = Path::new(cwd.unwrap_or("")).join(trimmed);
         let content = std::fs::read_to_string(&path)
-            .map_err(|e| format!("{e}: {}", py_repr(&path.to_string_lossy())))?;
+            .map_err(|e| format!("{e}: {:?}", path.to_string_lossy()))?;
         content
             .strip_prefix('\u{feff}')
             .map(str::to_string)
@@ -228,22 +183,12 @@ fn build_settings_value(options: &TransportOptions) -> Result<Option<String>> {
     Ok(Some(serde_json::Value::Object(settings).to_string()))
 }
 
-/// Python `str(float)`: integral values keep a trailing `.0`.
-fn python_float_str(value: f64) -> String {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e16 {
-        format!("{value:.1}")
-    } else {
-        value.to_string()
-    }
-}
-
 fn push_flag(args: &mut Vec<String>, flag: &str, value: impl Into<String>) {
     args.push(flag.to_string());
     args.push(value.into());
 }
 
-/// Build the CLI argv (without the executable), in the same order as the
-/// Python SDK's `_build_command`.
+/// Build the CLI argv (without the executable).
 pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> {
     let windows = cfg!(windows);
     let mut args = vec![
@@ -282,7 +227,7 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     }
 
     if let Some(budget) = options.max_budget_usd {
-        push_flag(&mut args, "--max-budget-usd", python_float_str(budget));
+        push_flag(&mut args, "--max-budget-usd", budget.to_string());
     }
 
     if !options.disallowed_tools.is_empty() {
@@ -352,8 +297,7 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     }
 
     // In-process servers always reach the CLI, whichever way the external
-    // servers were given: Python keeps both in one `mcp_servers` value, so
-    // registering one never silently drops the other.
+    // servers were given, so registering one never silently drops the other.
     let sdk_entries = || {
         options.sdk_mcp_servers.keys().map(|name| {
             (
@@ -418,8 +362,9 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
         args.push("--session-mirror".to_string());
     }
 
-    if let Some(setting_sources) = effective_setting_sources(options) {
-        let setting_sources = serialize_setting_sources(&setting_sources)?;
+    // Sent only when set, as in TS: an omitted list loads every source.
+    if let Some(setting_sources) = &options.setting_sources {
+        let setting_sources = serialize_setting_sources(setting_sources)?;
         args.push(format!("--setting-sources={setting_sources}"));
     }
 
@@ -482,7 +427,6 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
         }
     }
 
-    // Always last, matching the Python SDK.
     push_flag(&mut args, "--input-format", "stream-json");
 
     Ok(args)

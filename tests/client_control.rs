@@ -94,10 +94,10 @@ async fn client_connects_initializes_sends_query_and_receives_response() {
     assert_eq!(state.connected, 1);
     assert_eq!(state.writes[0]["type"], "control_request");
     assert_eq!(state.writes[0]["request"]["subtype"], "initialize");
-    // Python ClaudeSDKClient.query(str): exact frame and key order.
+    // query(str): exact frame and key order; TS writes session_id "".
     assert_eq!(
         serde_json::to_string(&state.writes[1]).unwrap(),
-        r#"{"type":"user","message":{"role":"user","content":"hi"},"parent_tool_use_id":null,"session_id":"default"}"#
+        r#"{"type":"user","message":{"role":"user","content":"hi"},"parent_tool_use_id":null,"session_id":""}"#
     );
 }
 
@@ -117,10 +117,10 @@ async fn client_prompts_use_default_session_not_options_session() {
         .expect("query");
 
     let users = transport.lock().writes_of("user");
-    assert_eq!(users[0]["session_id"], "default");
+    assert_eq!(users[0]["session_id"], "");
     assert_eq!(users[0]["message"]["content"], "first");
     assert!(users[0]["parent_tool_use_id"].is_null());
-    assert_eq!(users[1]["session_id"], "default");
+    assert_eq!(users[1]["session_id"], "");
     assert_eq!(users[2]["session_id"], "custom-session");
 }
 
@@ -147,7 +147,7 @@ async fn client_query_stream_sends_prompt_frames_and_defaults_session_id() {
 
     let users = transport.lock().writes_of("user");
     assert_eq!(users[0]["message"]["content"], "first");
-    assert_eq!(users[0]["session_id"], "default");
+    assert_eq!(users[0]["session_id"], "");
     assert_eq!(users[1]["message"]["content"], "second");
     assert_eq!(users[1]["session_id"], "custom");
 }
@@ -177,12 +177,12 @@ async fn verbatim_prompts_stamps_every_outgoing_user_message() {
 }
 
 #[tokio::test]
-async fn client_query_requires_explicit_connect_like_python_sdk() {
+async fn client_query_requires_explicit_connect() {
     let client = make_client(ClaudeAgentOptions::default(), &MockTransport::new());
 
     let err = client.query("hi").await.expect_err("not connected");
     assert!(err.to_string().contains("Not connected"));
-    let err = client.get_server_info().expect_err("not connected");
+    let err = client.initialization_result().expect_err("not connected");
     assert!(err.is_connection_error());
     let err = client
         .receive_response()
@@ -194,15 +194,15 @@ async fn client_query_requires_explicit_connect_like_python_sdk() {
 }
 
 #[tokio::test]
-async fn get_server_info_returns_initialize_response_and_clears_on_disconnect() {
+async fn initialization_result_returns_initialize_response_and_clears_on_disconnect() {
     let transport = MockTransport::new();
     transport.lock().init_response = Some(serde_json::json!({"commands": [], "output_style": "x"}));
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
     client.connect().await.unwrap();
-    let info = client.get_server_info().unwrap().unwrap();
+    let info = client.initialization_result().unwrap().unwrap();
     assert_eq!(info["output_style"], "x");
     client.disconnect().await.unwrap();
-    assert!(client.get_server_info().is_err());
+    assert!(client.initialization_result().is_err());
 }
 
 #[tokio::test]
@@ -273,7 +273,7 @@ async fn client_connect_with_prompt_sends_initial_user_message() {
     assert_eq!(state.writes[0]["request"]["subtype"], "initialize");
     assert_eq!(state.writes[1]["type"], "user");
     assert_eq!(state.writes[1]["message"]["content"], "hello");
-    assert_eq!(state.writes[1]["session_id"], "default");
+    assert_eq!(state.writes[1]["session_id"], "");
 }
 
 #[tokio::test]
@@ -294,7 +294,7 @@ async fn client_disconnect_closes_transport_and_allows_reconnect() {
 }
 
 #[tokio::test]
-async fn dynamic_control_methods_send_python_compatible_requests() {
+async fn dynamic_control_methods_send_requests() {
     let transport = MockTransport::new();
     transport.lock().auto_control_responses = true;
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
@@ -319,7 +319,7 @@ async fn dynamic_control_methods_send_python_compatible_requests() {
     assert_eq!(writes[3]["request"]["subtype"], "set_model");
     assert!(writes[3]["request"]["model"].is_null());
     assert_eq!(writes[4]["request"]["subtype"], "interrupt");
-    // Python request ids: req_{counter}_{8 hex}.
+    // Request ids: req_{counter}_{8 hex}.
     let id = writes[4]["request_id"].as_str().unwrap();
     assert!(id.starts_with("req_5_"), "{id}");
     assert_eq!(id.len(), "req_5_".len() + 8);
@@ -462,7 +462,7 @@ async fn control_handlers_run_concurrently() {
                 async move {
                     let rx = rx.lock().await.take().unwrap();
                     rx.await.unwrap();
-                    Ok(serde_json::json!({"continue_": true}))
+                    Ok(serde_json::json!({"continue": true}))
                 }
             })),
         )
@@ -555,7 +555,7 @@ async fn control_cancel_request_aborts_the_handler_without_a_response() {
 }
 
 #[tokio::test]
-async fn control_handler_errors_send_python_error_text() {
+async fn control_handler_errors_send_error_text() {
     let transport = MockTransport::new();
     let options = ClaudeAgentOptions::builder()
         .hook(
@@ -798,7 +798,7 @@ async fn pending_initialize_fails_with_the_result_error() {
     assert!(err.as_result_error().is_some(), "{err:?}");
     // The failed connect tore the session down.
     assert!(transport.lock().closed);
-    assert!(client.get_server_info().is_err());
+    assert!(client.initialization_result().is_err());
 }
 
 fn blocking_hook_options() -> ClaudeAgentOptions {

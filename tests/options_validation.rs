@@ -64,7 +64,7 @@ fn new_upstream_options_default_off_and_builder_sets_them() {
 }
 
 #[test]
-fn system_prompt_union_matches_python_json_shapes() {
+fn system_prompt_union_json_shapes() {
     use sei_claude_agent_sdk::{SystemPrompt, SystemPromptCustom};
 
     let custom = SystemPromptCustom::new("be terse").with_snapshot(true);

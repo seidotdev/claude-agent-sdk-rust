@@ -1,4 +1,4 @@
-//! One-shot queries (Python `query()`).
+//! One-shot queries (TS `query()`).
 //!
 //! Every entry point connects, sends the prompt, and reads messages until
 //! the CLI's output ends (so every result of a multi-prompt stream, and
@@ -48,8 +48,8 @@ pub struct QueryResult {
     pub finish_reason: String,
 }
 
-/// The prompt of a streaming one-shot query (Python
-/// `prompt: str | AsyncIterable[dict]`).
+/// The prompt of a streaming one-shot query (TS
+/// `prompt: string | AsyncIterable<SDKUserMessage>`).
 pub enum QueryPrompt {
     /// A single user prompt.
     Text(String),
@@ -129,7 +129,7 @@ pub async fn query(
     Ok(summarize_messages(messages))
 }
 
-/// Stream a one-shot query's messages as they arrive (Python `query()`).
+/// Stream a one-shot query's messages as they arrive (TS `query()`).
 ///
 /// The prompt is a string or a [`QueryPrompt::messages`] stream. The CLI is
 /// started on the first poll. The stream ends when the CLI's output ends;
@@ -248,7 +248,7 @@ struct QuerySession {
 }
 
 impl QuerySession {
-    /// Python `InternalClient.process_query` up to the prompt: validate,
+    /// Everything up to the prompt: validate,
     /// materialize a store-backed resume (default transport only), connect,
     /// start the reader and initialize. Tears everything down on failure.
     async fn open(
@@ -364,7 +364,7 @@ fn text_prompt(prompt: String) -> serde_json::Value {
 }
 
 /// Write the string prompt, then close stdin once the run ends. A failed
-/// prompt write fails the query (Python lets the write error propagate):
+/// prompt write fails the query:
 /// no result can follow, so waiting for the run to end would hang.
 async fn send_text_prompt(shared: Arc<Shared>, prompt: String) -> Result<()> {
     shared

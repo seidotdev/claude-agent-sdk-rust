@@ -1,5 +1,4 @@
-//! `SessionStore`-backed session helpers (upstream `_internal/sessions.py`
-//! and `_internal/session_mutations.py`, "SessionStore-backed" sections).
+//! `SessionStore`-backed session helpers.
 
 use crate::error::{ClaudeSDKError, Result};
 use crate::internal::sessions_fs::apply_sort_limit_offset;
@@ -17,7 +16,7 @@ use serde_json::Value;
 /// Upper bound on concurrent `store.load()` calls in `list_sessions_from_store`.
 const STORE_LIST_LOAD_CONCURRENCY: usize = 16;
 
-/// Session metadata (Python `SDKSessionInfo`), returned by `list_sessions()`,
+/// Session metadata (TS `SDKSessionInfo`), returned by `list_sessions()`,
 /// `get_session_info()` and their store-backed variants.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SDKSessionInfo {
@@ -51,7 +50,7 @@ pub struct SDKSessionInfo {
 }
 
 impl SDKSessionInfo {
-    /// A row with only the required fields set (Python dataclass defaults).
+    /// A row with only the required fields set.
     pub fn new(
         session_id: impl Into<String>,
         summary: impl Into<String>,
@@ -109,7 +108,7 @@ pub async fn rename_session_via_store(
     if !is_valid_uuid(session_id) {
         return Err(invalid_session_id(session_id));
     }
-    let title = sanitize::py_strip(title);
+    let title = title.trim();
     if title.is_empty() {
         return Err(ClaudeSDKError::Session(
             "title must be non-empty".to_string(),
@@ -178,7 +177,7 @@ fn into_entry(value: Value) -> SessionStoreEntry {
 // Listing / info
 // ---------------------------------------------------------------------------
 
-/// `_load_store_entries_as_jsonl`: `None` when the session has no entries.
+/// `None` when the session has no entries.
 async fn load_store_entries_as_jsonl(
     session_store: &SessionStoreHandle,
     project_key: &str,
@@ -192,7 +191,7 @@ async fn load_store_entries_as_jsonl(
         .map(|entries| lite::entries_to_jsonl(&entries)))
 }
 
-/// `_derive_infos_via_load`: bounded-concurrency `load()` + lite-parse per
+/// Bounded-concurrency `load()` + lite-parse per
 /// listing row. Adapter errors degrade the row to an empty summary; sidechain
 /// and no-summary sessions are dropped.
 async fn derive_infos_via_load(

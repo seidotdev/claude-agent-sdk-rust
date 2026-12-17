@@ -446,7 +446,7 @@ fn tool_annotations_take_either_spelling() {
 }
 
 #[test]
-fn input_schemas_are_normalized_like_python() {
+fn input_schemas_are_normalized() {
     // A full JSON Schema is sent verbatim.
     let full =
         json!({"type": "object", "properties": {"a": {"type": "number"}}, "required": ["a"]});
@@ -503,12 +503,12 @@ async fn invalid_arguments_are_rejected_before_the_handler_runs() {
     assert_eq!(missing["isError"], true);
     assert_eq!(
         texts(&missing),
-        ["Input validation error: 'b' is a required property"]
+        ["Input validation error: \"b\" is a required property"]
     );
     assert_eq!(wrong_type["isError"], true);
     let message = &texts(&wrong_type)[0];
     assert!(message.starts_with("Input validation error: "));
-    assert!(message.contains("'two'"));
+    assert!(message.contains("\"two\""));
     assert_eq!(texts(&fine), ["3"]);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
@@ -561,7 +561,7 @@ async fn missing_arguments_default_to_an_empty_object() {
 // --- Content conversion -------------------------------------------------------
 
 #[tokio::test]
-async fn content_is_converted_like_python() {
+async fn content_is_converted() {
     let mixed = tool("mixed", "Mixed content", json!({}), |_| {
         Ok(vec![
             MCPContent::text("Here is the document:"),
@@ -620,7 +620,7 @@ async fn content_is_converted_like_python() {
 }
 
 #[test]
-fn mcp_content_serde_uses_python_wire_names() {
+fn mcp_content_serde_uses_wire_names() {
     let image = MCPContent::image("abc", "image/png");
     assert_eq!(
         serde_json::to_value(&image).unwrap(),

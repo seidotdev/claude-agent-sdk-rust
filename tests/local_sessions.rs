@@ -100,7 +100,7 @@ fn new_id() -> String {
 }
 
 #[tokio::test]
-async fn list_and_info_return_python_sdk_session_info_from_lite_parse() {
+async fn list_and_info_return_session_info_from_lite_parse() {
     let _lock = env_lock().await;
     let root = unique_tmp("list");
     let config = root.join(".claude");
@@ -160,7 +160,7 @@ async fn list_and_info_return_python_sdk_session_info_from_lite_parse() {
         .expect("info");
     assert_eq!(&single, info);
 
-    // Python JSON shape of SDKSessionInfo.
+    // JSON shape of SDKSessionInfo.
     let value = serde_json::to_value(info).unwrap();
     let keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
     assert_eq!(
@@ -441,7 +441,7 @@ async fn messages_keep_every_parallel_tool_call_and_result() {
 }
 
 #[tokio::test]
-async fn rename_appends_python_custom_title_line_and_skips_empty_stubs() {
+async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
     let _lock = env_lock().await;
     let root = unique_tmp("rename");
     let config = root.join(".claude");
@@ -474,7 +474,7 @@ async fn rename_appends_python_custom_title_line_and_skips_empty_stubs() {
     assert_eq!(
         last,
         format!(
-            r#"{{"type":"custom-title","customTitle":"Caf\u00e9 title","sessionId":"{session_id}"}}"#
+            "{{\"type\":\"custom-title\",\"customTitle\":\"Caf\u{e9} title\",\"sessionId\":\"{session_id}\"}}"
         )
     );
     assert_eq!(std::fs::metadata(&stub).unwrap().len(), 0);
@@ -866,7 +866,7 @@ async fn git_worktree_sessions_are_listed_and_resolved() {
 }
 
 #[tokio::test]
-async fn fork_matches_python_build_fork_lines() {
+async fn fork_builds_fork_lines() {
     let _lock = env_lock().await;
     let root = unique_tmp("fork");
     let config = root.join(".claude");

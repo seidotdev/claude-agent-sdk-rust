@@ -44,7 +44,7 @@ impl HookCallback {
 
 /// Hook events accepted as keys of `ClaudeAgentOptions.hooks`.
 ///
-/// Mirrors the upstream Python `HookEvent` literal. [`HookMap`] keeps `String`
+/// Hook event names (TS `HookEvent`). [`HookMap`] keeps `String`
 /// keys for forward compatibility (the CLI also accepts events such as
 /// `SessionStart` or `PostToolBatch`); `HookEvent` converts into `String`, so
 /// `ClaudeAgentOptionsBuilder::hook` accepts either.
@@ -94,8 +94,7 @@ impl From<HookEvent> for String {
 
 /// What happens when a callback in a [`HookMatcher`] fails.
 ///
-/// Mirrors the upstream Python `HookMatcher.on_failure`
-/// (`Literal["continue", "block"]`). Sent on the initialize request as the
+/// TS `HookCallbackMatcher.onFailure` (`'continue' | 'block'`). Sent on the initialize request as the
 /// matcher's `onFailure` key. Unknown values are carried through verbatim in
 /// [`HookOnFailure::Other`]; the CLI reads any value other than `"continue"`
 /// as `"block"`.
@@ -223,7 +222,7 @@ pub type HookMap = HashMap<String, Vec<HookMatcher>>;
 /// Build the per-matcher object sent in the initialize request's `hooks`
 /// config: `{"matcher", "hookCallbackIds", "timeout"?, "onFailure"?}`.
 ///
-/// Mirrors upstream `_internal/query.py` `initialize()`: `timeout` and
+/// As the initialize request sends them: `timeout` and
 /// `onFailure` are emitted only when set.
 pub(crate) fn hook_matcher_wire_config(
     matcher: &HookMatcher,
@@ -259,7 +258,7 @@ pub(crate) fn hook_matcher_wire_config(
     serde_json::Value::Object(value)
 }
 
-/// Whether any matcher in `hooks` is set to fail closed. Mirrors upstream's
+/// Whether any matcher in `hooks` is set to fail closed. Mirrors the SDK's
 /// `blocks_on_failure` accumulator in `initialize()`.
 pub(crate) fn hooks_block_on_failure(hooks: &HookMap) -> bool {
     hooks.values().flatten().any(HookMatcher::blocks_on_failure)
@@ -275,7 +274,7 @@ pub(crate) const HOOKS_NOT_APPLIED_MESSAGE: &str =
      set to on_failure=\"block\" would never run. Start a new session, or remove \
      on_failure=\"block\" from your hooks.";
 
-/// Python truthiness of an optional JSON value.
+/// Truthiness of an optional JSON value.
 fn json_truthy(value: Option<&serde_json::Value>) -> bool {
     match value {
         None | Some(serde_json::Value::Null) => false,
@@ -313,11 +312,11 @@ pub(crate) fn check_initialize_response_hook_on_failure(
 }
 
 // ---------------------------------------------------------------------------
-// Typed hook input/output payloads (parity with the Python SDK type surface).
+// Typed hook input/output payloads (the TS SDK's hook types).
 //
 // The hook callback itself stays generic over `serde_json::Value` for
 // flexibility; these strongly-typed structs let callers deserialize a known
-// event or construct a structured response, mirroring the Python TypedDicts.
+// event or construct a structured response.
 // Input field names are snake_case on the wire; output field names are
 // camelCase, matching the CLI exactly.
 // ---------------------------------------------------------------------------
@@ -813,7 +812,7 @@ macro_rules! hook_specific_output_enum {
     ($($variant:ident($ty:ident)),* $(,)?) => {
         /// Event-specific hook output, discriminated by `hookEventName`.
         ///
-        /// Mirrors the upstream Python `HookSpecificOutput` union. Serializing
+        /// TS `hookSpecificOutput` union. Serializing
         /// a variant emits `{"hookEventName": "<Variant>", ...fields}`.
         #[derive(Debug, Clone, Serialize, Deserialize)]
         #[serde(tag = "hookEventName")]
@@ -985,7 +984,7 @@ mod tests {
     }
 
     #[test]
-    fn matcher_wire_config_matches_python_initialize_shape() {
+    fn matcher_wire_config_initialize_shape() {
         let bare = HookMatcher::new(noop());
         assert_eq!(
             hook_matcher_wire_config(&bare, vec!["hook_0".into()]),
@@ -1031,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn initialize_guard_matches_python_semantics() {
+    fn initialize_guard_semantics() {
         // Nothing to guard.
         assert!(check_initialize_response_hook_on_failure(false, &serde_json::json!({})).is_ok());
 

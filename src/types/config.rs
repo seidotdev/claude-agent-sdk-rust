@@ -40,8 +40,8 @@ pub struct SandboxNetworkConfig {
     pub socks_proxy_port: Option<i32>,
 }
 
-/// Sandbox violations to leave unreported (Python `SandboxIgnoreViolations`,
-/// `dict[str, list[str]]`).
+/// Sandbox violations to leave unreported (TS `SandboxIgnoreViolations`,
+/// `Record<string, string[]>`).
 ///
 /// Maps a command pattern to a list of strings. A violation is left
 /// unreported when the command's text contains the pattern and the
@@ -72,7 +72,7 @@ pub struct SandboxSettings {
     pub enable_weaker_nested_sandbox: Option<bool>,
 }
 
-/// A subagent definition (Python `AgentDefinition`), sent in the initialize
+/// A subagent definition (TS `AgentDefinition`), sent in the initialize
 /// request's `agents` map with `None` fields left out.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +97,7 @@ pub struct AgentDefinition {
     pub max_turns: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<bool>,
-    /// A named effort level or a token count (Python `EffortLevel | int`).
+    /// A named effort level or a token count (TS `EffortLevel | number`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<AgentEffort>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,8 +117,8 @@ impl AgentDefinition {
 }
 
 // ---------------------------------------------------------------------------
-// Permission update vocabulary (parity with the Python `PermissionBehavior`,
-// `PermissionUpdateDestination` and `PermissionUpdate.type` literals).
+// Permission update vocabulary (TS `PermissionBehavior`,
+// `PermissionUpdateDestination` and `PermissionUpdate.type`).
 //
 // Each enum keeps an `Other(String)` fallback so values from a newer CLI
 // round-trip instead of failing to deserialize.
@@ -245,7 +245,7 @@ open_string_enum! {
 
 /// `PermissionUpdate.mode`: a [`PermissionMode`], or a mode this SDK version
 /// does not know, kept verbatim so a suggestion from a newer CLI round-trips
-/// (Python passes the raw string through).
+/// (the raw string passes through).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PermissionUpdateMode {
     Known(PermissionMode),
@@ -329,7 +329,7 @@ impl<'de> Deserialize<'de> for PermissionUpdateMode {
 impl super::PermissionUpdate {
     /// Convert to the control-protocol dict format, validating it first.
     ///
-    /// Mirrors upstream `PermissionUpdate.to_dict` (#1502). Claude Code rejects
+    /// Claude Code rejects
     /// an update that lacks a field its type needs, or whose `ruleContent` is
     /// `null`, and then ignores every update in the same response. So this:
     ///
@@ -420,7 +420,7 @@ impl super::PermissionUpdate {
     /// Construct from the control-protocol dict format (inverse of
     /// [`to_dict`](Self::to_dict)).
     ///
-    /// Lenient like upstream `PermissionUpdate.from_dict`: only `type` (and
+    /// Lenient: only `type` (and
     /// `toolName` on each rule) is required; every other field is taken as-is
     /// and `destination` stays `None` when absent. Unknown `type`, `behavior`,
     /// `mode` and `destination` strings are kept verbatim (`Other`).
@@ -481,7 +481,7 @@ impl super::PermissionUpdate {
 
 /// Convert the permission updates of a `can_use_tool` allow result.
 ///
-/// Mirrors upstream `_permission_updates_to_wire`: returns `None`, and logs a
+/// Returns `None`, and logs a
 /// warning, if any update cannot be converted. The updates are sent all
 /// together or not at all, because the one that failed may be a restriction
 /// the others were meant to come with. An empty slice yields `Some([])`.
@@ -524,8 +524,7 @@ pub(crate) fn permission_suggestions_from_values(
 
 /// `can_use_tool` is set but some tool calls are auto-approved before it runs.
 ///
-/// Mirrors the upstream Python `CanUseToolShadowedWarning` (a `UserWarning`
-/// subclass). The SDK reports it through `tracing::warn!` when connecting or
+/// The SDK reports it through `tracing::warn!` when connecting or
 /// starting a query; it is advisory only, since shadowing can be intentional.
 /// Compute it ahead of time with [`can_use_tool_shadowed_warning`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -630,7 +629,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn whole_tool_allowed_mirrors_python() {
+    fn whole_tool_allowed_forms() {
         assert_eq!(whole_tool_allowed("Read"), Some("Read"));
         assert_eq!(whole_tool_allowed("Read()"), Some("Read"));
         assert_eq!(whole_tool_allowed("Read(*)"), Some("Read"));
@@ -672,7 +671,7 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0].r#type, PermissionUpdateType::SetMode);
-        // Unknown modes pass through like Python, so to_dict still sends them.
+        // Unknown modes pass through, so serialization still sends them.
         assert_eq!(
             parsed[0].mode,
             Some(PermissionUpdateMode::Other("futureMode".into()))

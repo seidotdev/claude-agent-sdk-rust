@@ -1,8 +1,6 @@
 //! Lite (head/tail) session metadata parsing shared by the local-disk and
-//! `SessionStore` paths. Ports the string-scanning helpers and
-//! `_parse_session_info_from_lite` from upstream `_internal/sessions.py`.
+//! `SessionStore` paths: string scans over the first and last 64 KiB.
 
-use crate::sessions::py_json;
 use crate::sessions::SDKSessionInfo;
 use chrono::TimeZone;
 use serde_json::Value;
@@ -21,7 +19,7 @@ pub(crate) struct LiteSessionFile {
     pub tail: String,
 }
 
-/// `_read_session_lite`: stat + first/last 64 KiB. `None` on any error or for
+/// Stat + first/last 64 KiB. `None` on any error or for
 /// an empty file.
 pub(crate) fn read_session_lite(file_path: &Path) -> Option<LiteSessionFile> {
     let mut file = std::fs::File::open(file_path).ok()?;
@@ -64,7 +62,7 @@ pub(crate) fn read_session_lite(file_path: &Path) -> Option<LiteSessionFile> {
     })
 }
 
-/// `_unescape_json_string`: decode a raw JSON string body extracted as text.
+/// Decode a raw JSON string body extracted as text.
 pub(crate) fn unescape_json_string(raw: &str) -> String {
     if !raw.contains('\\') {
         return raw.to_string();
@@ -93,7 +91,7 @@ fn field_patterns(key: &str) -> [String; 2] {
     [format!("\"{key}\":\""), format!("\"{key}\": \"")]
 }
 
-/// `_extract_json_string_field`: first `"key":"value"` (or `"key": "value"`).
+/// First `"key":"value"` (or `"key": "value"`).
 pub(crate) fn extract_json_string_field(text: &str, key: &str) -> Option<String> {
     let bytes = text.as_bytes();
     for pattern in field_patterns(key) {
@@ -108,7 +106,7 @@ pub(crate) fn extract_json_string_field(text: &str, key: &str) -> Option<String>
     None
 }
 
-/// `_extract_last_json_string_field`: like [`extract_json_string_field`] but
+/// Like [`extract_json_string_field`] but
 /// returns the LAST occurrence (the second pattern form wins when both match).
 pub(crate) fn extract_last_json_string_field(text: &str, key: &str) -> Option<String> {
     let bytes = text.as_bytes();
@@ -173,7 +171,7 @@ pub(crate) fn truncate_prompt(text: String) -> String {
         return text;
     }
     let mut truncated: String = text.chars().take(200).collect();
-    truncated.truncate(crate::sessions::sanitize::py_rstrip(&truncated).len());
+    truncated.truncate(truncated.trim_end().len());
     truncated.push('\u{2026}');
     truncated
 }
@@ -196,7 +194,7 @@ pub(crate) fn entry_text_blocks(entry: &serde_json::Map<String, Value>) -> Vec<S
     }
 }
 
-/// `_extract_first_prompt_from_head`. Returns `""` when nothing qualifies.
+/// Returns `""` when nothing qualifies.
 pub(crate) fn extract_first_prompt_from_head(head: &str) -> String {
     let mut command_fallback = String::new();
     for line in head.split('\n') {
@@ -218,7 +216,7 @@ pub(crate) fn extract_first_prompt_from_head(head: &str) -> String {
             continue;
         }
         for raw in entry_text_blocks(&entry) {
-            let result = crate::sessions::sanitize::py_strip(&raw.replace('\n', " ")).to_string();
+            let result = raw.replace('\n', " ").trim().to_string();
             if result.is_empty() {
                 continue;
             }
@@ -237,8 +235,8 @@ pub(crate) fn extract_first_prompt_from_head(head: &str) -> String {
     command_fallback
 }
 
-/// Python `datetime.fromisoformat(ts)` (trailing `Z` accepted) -> epoch ms.
-/// Offset-less values are interpreted in local time, like Python.
+/// ISO 8601 timestamp (trailing `Z` accepted) -> epoch ms. Offset-less
+/// values are interpreted in local time.
 pub(crate) fn iso_to_epoch_ms(timestamp: &str) -> Option<i64> {
     if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(timestamp) {
         return Some(parsed.timestamp_millis());
@@ -286,7 +284,7 @@ fn non_empty(value: Option<String>) -> Option<String> {
     value.filter(|value| !value.is_empty())
 }
 
-/// `_parse_session_info_from_lite`. `None` for sidechain sessions and
+/// `None` for sidechain sessions and
 /// metadata-only sessions with no extractable summary.
 pub(crate) fn parse_session_info_from_lite(
     session_id: &str,
@@ -342,7 +340,7 @@ pub(crate) fn parse_session_info_from_lite(
     })
 }
 
-/// `_entries_to_jsonl`: compact Python JSON, one entry per line, with `type`
+/// Compact JSON, one entry per line, with `type`
 /// hoisted to the first key, `\n`-joined plus a trailing newline.
 pub(crate) fn entries_to_jsonl(entries: &[serde_json::Map<String, Value>]) -> String {
     let mut out = String::new();
@@ -359,16 +357,20 @@ pub(crate) fn entries_to_jsonl(entries: &[serde_json::Map<String, Value>]) -> St
                         hoisted.insert(key.clone(), value.clone());
                     }
                 }
-                out.push_str(&py_json::dumps_compact(&hoisted));
+                out.push_str(
+                    &serde_json::to_string(&hoisted).expect("JSON values always serialize"),
+                );
             }
-            None => out.push_str(&py_json::dumps_compact(entry)),
+            None => {
+                out.push_str(&serde_json::to_string(entry).expect("JSON values always serialize"))
+            }
         }
     }
     out.push('\n');
     out
 }
 
-/// `_jsonl_to_lite`: head/tail slices of an in-memory JSONL string.
+/// Head/tail slices of an in-memory JSONL string.
 pub(crate) fn jsonl_to_lite(jsonl: &str, mtime: i64) -> LiteSessionFile {
     let bytes = jsonl.as_bytes();
     let size = bytes.len();
@@ -386,7 +388,7 @@ pub(crate) fn jsonl_to_lite(jsonl: &str, mtime: i64) -> LiteSessionFile {
     }
 }
 
-/// `_mtime_from_jsonl_tail`: the last line's `timestamp`, else now.
+/// The last line's `timestamp`, else now.
 pub(crate) fn mtime_from_jsonl_tail(jsonl: &str) -> i64 {
     let trimmed = jsonl.trim_end();
     let last_line = &trimmed[trimmed.rfind('\n').map(|idx| idx + 1).unwrap_or(0)..];
@@ -412,7 +414,7 @@ mod tests {
             extract_json_string_field(text, "customTitle").as_deref(),
             Some("one")
         );
-        // Python scans the compact pattern fully, then the spaced one: the
+        // The compact pattern is scanned fully, then the spaced one: the
         // spaced match is last.
         assert_eq!(
             extract_last_json_string_field(text, "customTitle").as_deref(),
@@ -447,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn iso_parse_accepts_python_fromisoformat_shapes() {
+    fn iso_parse_accepts_iso_8601_shapes() {
         assert_eq!(
             iso_to_epoch_ms("2026-01-01T00:00:00Z"),
             Some(1_767_225_600_000)
@@ -459,6 +461,69 @@ mod tests {
         assert!(iso_to_epoch_ms("2026-01-01T00:00:00").is_some());
         assert!(iso_to_epoch_ms("2026-01-01").is_some());
         assert_eq!(iso_to_epoch_ms("not a date"), None);
+    }
+
+    /// Old transcripts escape non-ASCII as `\uXXXX`, new ones hold raw UTF-8.
+    /// Both must read the same, also when a multi-byte char straddles the
+    /// head's end or the tail's start.
+    #[test]
+    fn lite_reads_escaped_and_raw_utf8_split_at_window_edges() {
+        let escape = |json: String| {
+            json.chars()
+                .map(|c| {
+                    if c.is_ascii() {
+                        return c.to_string();
+                    }
+                    let mut units = [0u16; 2];
+                    c.encode_utf16(&mut units)
+                        .iter()
+                        .map(|unit| format!("\\u{unit:04x}"))
+                        .collect()
+                })
+                .collect::<String>()
+        };
+        let line = |content: &str| {
+            serde_json::json!({"type": "user", "message": {"content": content}}).to_string()
+        };
+        let build = |pad_head: usize, pad_tail: usize| {
+            [
+                line("Caf\u{e9} prompt"),
+                line(&format!(
+                    "{}{}",
+                    "x".repeat(pad_head),
+                    "\u{e9}".repeat(40_000)
+                )),
+                line(&format!(
+                    "{}{}",
+                    "\u{1f600}".repeat(20_000),
+                    "x".repeat(pad_tail)
+                )),
+                serde_json::json!({"type": "custom-title", "customTitle": "Caf\u{e9} title"})
+                    .to_string(),
+            ]
+            .join("\n")
+                + "\n"
+        };
+        let raw = (0..4)
+            .flat_map(|head| (0..4).map(move |tail| build(head, tail)))
+            .find(|text| {
+                !text.is_char_boundary(LITE_READ_BUF_SIZE)
+                    && !text.is_char_boundary(text.len() - LITE_READ_BUF_SIZE)
+            })
+            .expect("some padding splits a char at both window edges");
+
+        let dir = std::env::temp_dir().join(format!("claude-rust-lite-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for text in [raw.clone(), escape(raw)] {
+            let path = dir.join("s.jsonl");
+            std::fs::write(&path, &text).unwrap();
+            for lite in [read_session_lite(&path).unwrap(), jsonl_to_lite(&text, 0)] {
+                let info = parse_session_info_from_lite("s", &lite, None).unwrap();
+                assert_eq!(info.custom_title.as_deref(), Some("Caf\u{e9} title"));
+                assert_eq!(info.first_prompt.as_deref(), Some("Caf\u{e9} prompt"));
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

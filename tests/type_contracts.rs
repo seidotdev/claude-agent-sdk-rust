@@ -7,7 +7,7 @@ use sei_claude_agent_sdk::{
 };
 
 #[test]
-fn permission_update_round_trips_python_wire_shapes() {
+fn permission_update_round_trips_wire_shapes() {
     let add_rules = PermissionUpdate {
         r#type: "addRules".into(),
         destination: Some("localSettings".into()),
@@ -79,7 +79,7 @@ fn message_content_blocks_round_trip_the_wire_shape() {
 }
 
 #[test]
-fn default_and_builder_options_cover_python_option_contracts() {
+fn default_and_builder_options_cover_option_contracts() {
     let default_options = ClaudeAgentOptions::default();
     assert!(default_options.allowed_tools.is_empty());
     assert!(default_options.system_prompt.is_none());
@@ -158,7 +158,7 @@ fn agent_definition_serializes_with_cli_camelcase_keys() {
 }
 
 #[test]
-fn mcp_status_types_accept_python_wire_shapes() {
+fn mcp_status_types_accept_wire_shapes() {
     let connected: MCPServerStatus = serde_json::from_value(serde_json::json!({
         "name": "my-server",
         "status": "connected",
@@ -211,8 +211,8 @@ fn mcp_status_types_accept_python_wire_shapes() {
 }
 
 #[test]
-fn mcp_status_parsing_is_lenient_like_python() {
-    // Python returns the raw dict; none of these may fail the whole call.
+fn mcp_status_parsing_is_lenient() {
+    // None of these may fail the whole call.
     let response: MCPStatusResponse = serde_json::from_value(serde_json::json!({
         "mcpServers": [
             {"name": "x", "status": "connected", "config": {"command": "foo", "args": ["a"]}},
@@ -254,7 +254,7 @@ fn mcp_status_parsing_is_lenient_like_python() {
 }
 
 #[test]
-fn effort_level_serializes_to_python_literal_strings() {
+fn effort_level_serializes_to_literal_strings() {
     // EffortLevel mirrors the upstream Literal["low","medium","high","xhigh","max"].
     for (level, wire) in [
         (EffortLevel::Low, "low"),
@@ -295,7 +295,7 @@ fn server_tool_use_block_keeps_its_name() {
 }
 
 #[test]
-fn hook_input_deserializes_python_wire_shapes() {
+fn hook_input_deserializes_wire_shapes() {
     // PreToolUse carries flattened base fields plus tool fields and is
     // discriminated by hook_event_name.
     let raw = serde_json::json!({
@@ -387,7 +387,7 @@ fn sandbox_ignore_violations_is_a_command_pattern_map() {
 }
 
 #[test]
-fn thinking_config_matches_python_typed_dicts() {
+fn thinking_config_matches_ts_shape() {
     use sei_claude_agent_sdk::{ThinkingConfig, ThinkingDisplay};
 
     assert_eq!(
@@ -397,30 +397,30 @@ fn thinking_config_matches_python_typed_dicts() {
     assert_eq!(
         serde_json::to_value(ThinkingConfig::enabled(4096).with_display(ThinkingDisplay::Omitted))
             .unwrap(),
-        serde_json::json!({"type": "enabled", "budget_tokens": 4096, "display": "omitted"})
+        serde_json::json!({"type": "enabled", "budgetTokens": 4096, "display": "omitted"})
     );
     assert_eq!(
         serde_json::to_value(ThinkingConfig::disabled()).unwrap(),
         serde_json::json!({"type": "disabled"})
     );
     let parsed: ThinkingConfig = serde_json::from_value(serde_json::json!({
-        "type": "enabled", "budget_tokens": 10, "display": "summarized"
+        "type": "enabled", "budgetTokens": 10, "display": "summarized"
     }))
     .unwrap();
     assert_eq!(
         parsed,
         ThinkingConfig::enabled(10).with_display(ThinkingDisplay::Summarized)
     );
-    // camelCase input is still accepted.
+    // snake_case input is still accepted.
     let legacy: ThinkingConfig =
-        serde_json::from_value(serde_json::json!({"type": "enabled", "budgetTokens": 7})).unwrap();
+        serde_json::from_value(serde_json::json!({"type": "enabled", "budget_tokens": 7})).unwrap();
     assert_eq!(legacy.budget_tokens, Some(7));
-    // ThinkingDisplay is a closed literal like Python's.
+    // ThinkingDisplay is a closed literal, as in TS.
     assert!(serde_json::from_value::<ThinkingDisplay>(serde_json::json!("full")).is_err());
 }
 
 #[test]
-fn system_prompt_preset_matches_python_typed_dict() {
+fn system_prompt_preset_matches_ts_shape() {
     use sei_claude_agent_sdk::SystemPromptPreset;
 
     let preset = SystemPromptPreset::claude_code()
@@ -433,12 +433,12 @@ fn system_prompt_preset_matches_python_typed_dict() {
             "type": "preset",
             "preset": "claude_code",
             "append": "extra",
-            "exclude_dynamic_sections": true,
+            "excludeDynamicSections": true,
             "snapshot": false
         })
     );
     let parsed: SystemPromptPreset = serde_json::from_value(serde_json::json!({
-        "type": "preset", "preset": "claude_code", "excludeDynamicSections": true
+        "type": "preset", "preset": "claude_code", "exclude_dynamic_sections": true
     }))
     .unwrap();
     assert_eq!(parsed.exclude_dynamic_sections, Some(true));
@@ -510,7 +510,7 @@ fn permission_update_fields_are_typed_and_keep_unknown_values() {
         Some(PermissionUpdateDestination::ProjectSettings)
     );
 
-    // A suggestion from a newer CLI round-trips verbatim (Python passes the
+    // A suggestion from a newer CLI round-trips verbatim (the SDK passes the
     // raw strings through).
     let future = serde_json::json!({
         "type": "setMode",

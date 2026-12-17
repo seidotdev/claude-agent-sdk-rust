@@ -1,5 +1,5 @@
-//! Main client for interactive sessions with Claude CLI (Python
-//! `ClaudeSDKClient`).
+//! Main client for interactive sessions with the Claude CLI (the TS SDK's
+//! `Query` handle).
 //!
 //! [`ClaudeAgentClient::connect`] starts a background runtime that reads the
 //! CLI's stdout for the rest of the session: control requests (`can_use_tool`,
@@ -35,15 +35,16 @@ use claude_codes::{ClaudeOutput, ContentBlock};
 
 type JsonMap = serde_json::Map<String, serde_json::Value>;
 
-/// Timeout for control requests other than `initialize` (Python default).
+/// Timeout for control requests other than `initialize`.
 const CONTROL_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-/// The `session_id` Python's client stamps on prompts unless told otherwise.
-const DEFAULT_SESSION_ID: &str = "default";
+/// The `session_id` stamped on prompts unless told otherwise; TS `query()`
+/// writes `""` for a string prompt.
+const DEFAULT_SESSION_ID: &str = "";
 
 pub struct ClaudeAgentClient {
     options: ClaudeAgentOptions,
     /// A caller-supplied transport: CLI-flag options and store-backed resume
-    /// do not apply to it (as upstream).
+    /// do not apply to it.
     custom_transport: bool,
     /// The transport while disconnected (a custom one is kept for reconnects;
     /// the subprocess transport is rebuilt on every connect).
@@ -289,8 +290,7 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
-    /// Connect and send `content` as the first prompt (Python
-    /// `connect(prompt: str)`).
+    /// Connect and send `content` as the first prompt.
     pub async fn connect_with_prompt(
         &mut self,
         content: impl Into<UserMessageInput>,
@@ -299,8 +299,7 @@ impl ClaudeAgentClient {
         self.query(content).await
     }
 
-    /// Connect and stream `stream` as the prompt (Python
-    /// `connect(prompt: AsyncIterable)`).
+    /// Connect and stream `stream` as the prompt.
     ///
     /// The messages are written by a background task, as given (apart from
     /// the `verbatim_prompts` stamp). Once the stream ends stdin is closed:
@@ -377,8 +376,8 @@ impl ClaudeAgentClient {
         })
     }
 
-    /// Send a prompt with `session_id` `"default"` (Python
-    /// `query(prompt: str)`).
+    /// Send a prompt with an empty `session_id`, as TS `query()` does for a
+    /// string prompt.
     pub async fn query(&self, content: impl Into<UserMessageInput>) -> Result<()> {
         self.query_with_session_id(content, DEFAULT_SESSION_ID)
             .await
@@ -396,8 +395,8 @@ impl ClaudeAgentClient {
         shared.write_json(&shared.stamp(message)).await
     }
 
-    /// Stream prompt messages, filling in `session_id` `"default"` where a
-    /// message has none (Python `query(prompt: AsyncIterable)`).
+    /// Stream prompt messages (TS `streamInput`), filling in an empty
+    /// `session_id` where a message has none.
     pub async fn query_stream<S>(&self, stream: S) -> Result<()>
     where
         S: Stream<Item = serde_json::Value>,
@@ -429,8 +428,7 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
-    /// Stream every message as it arrives until the CLI's output ends
-    /// (Python `receive_messages()`).
+    /// Stream every message as it arrives until the CLI's output ends.
     ///
     /// Unknown message types are skipped; a malformed known message is
     /// yielded as an `Err` and the stream goes on. A fatal reader error (the
@@ -440,8 +438,7 @@ impl ClaudeAgentClient {
         self.message_stream(false, false)
     }
 
-    /// Stream messages up to and including the next `ResultMessage` (Python
-    /// `receive_response()`).
+    /// Stream messages up to and including the next `ResultMessage`.
     pub fn receive_response(&self) -> MessageStream {
         self.message_stream(true, false)
     }
@@ -634,10 +631,11 @@ impl ClaudeAgentClient {
         Ok(serde_json::from_value(serde_json::Value::Object(response))?)
     }
 
-    /// The initialize response (commands, output styles, capabilities).
+    /// The initialize response (commands, output styles, capabilities): TS
+    /// `initializationResult()`.
     ///
-    /// Fails with `CLIConnectionError` when not connected, as upstream.
-    pub fn get_server_info(&self) -> Result<Option<&JsonMap>> {
+    /// Fails with `CLIConnectionError` when not connected.
+    pub fn initialization_result(&self) -> Result<Option<&JsonMap>> {
         if self.runtime.is_none() {
             return Err(CLIConnectionError::new("Not connected. Call connect() first.").into());
         }
@@ -675,7 +673,7 @@ impl Drop for ClaudeAgentClient {
     }
 }
 
-/// The user message Python's client writes for a prompt.
+/// The user message written for a prompt.
 fn user_message(content: &UserMessageInput, session_id: &str) -> serde_json::Value {
     // `content` is a JSON string for text-only prompts, or an array of
     // content blocks (text + images) for multimodal prompts.

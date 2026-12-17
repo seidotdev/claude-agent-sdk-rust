@@ -523,7 +523,7 @@ printf '%s\n' '{"type":"result","subtype":"success","duration_ms":1,"duration_ap
 
 #[cfg(unix)]
 #[tokio::test]
-async fn typed_option_literals_reach_argv_and_initialize_like_python() {
+async fn typed_option_literals_reach_argv_and_initialize() {
     use sei_claude_agent_sdk::{
         query_messages, AgentDefinition, AgentEffort, ClaudeAgentOptions, EffortLevel,
         SandboxSettings, SystemPromptPreset, ThinkingConfig, ThinkingDisplay,

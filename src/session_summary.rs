@@ -129,7 +129,7 @@ fn fold_entry(data: &mut serde_json::Map<String, serde_json::Value>, entry: &Ses
                 );
             }
             None => {
-                // Order-preserving, like Python's `dict.pop`.
+                // Order-preserving removal.
                 data.shift_remove("tag");
             }
         }
@@ -140,7 +140,8 @@ fn iso_to_epoch_ms(timestamp: &str) -> Option<i64> {
     lite::iso_to_epoch_ms(timestamp)
 }
 
-/// Replicates `_extract_first_prompt_from_head` for a single parsed entry.
+/// [`crate::sessions::lite::extract_first_prompt_from_head`] for a single
+/// parsed entry.
 fn fold_first_prompt(
     data: &mut serde_json::Map<String, serde_json::Value>,
     entry: &SessionStoreEntry,
@@ -159,7 +160,7 @@ fn fold_first_prompt(
     }
 
     for raw in lite::entry_text_blocks(entry) {
-        let prompt = crate::sessions::sanitize::py_strip(&raw.replace('\n', " ")).to_string();
+        let prompt = raw.replace('\n', " ").trim().to_string();
         if prompt.is_empty() {
             continue;
         }

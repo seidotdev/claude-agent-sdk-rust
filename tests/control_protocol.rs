@@ -333,7 +333,7 @@ async fn hook_callback_request_invokes_registered_callback() {
                 assert_eq!(input["tool_name"], "Bash");
                 assert_eq!(tool_use_id.as_deref(), Some("toolu_1"));
                 Ok(serde_json::json!({
-                    "continue_": true,
+                    "continue": true,
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "allow"
@@ -407,7 +407,7 @@ fn initialize_request_sends_snapshot_forward_subagent_text_and_on_failure() {
     let callbacks = ControlCallbacks::from_options(&options);
     assert!(callbacks.hooks_block_on_failure);
     let request = initialize_request(&callbacks);
-    // Python key order: subtype, hooks, agents?, excludeDynamicSections?,
+    // Key order: subtype, hooks, agents?, excludeDynamicSections?,
     // systemPromptSnapshot?, skills?, forwardSubagentText?.
     assert_eq!(
         serde_json::to_string(&request).unwrap(),
@@ -452,7 +452,7 @@ fn initialize_request_skips_events_without_matchers() {
 }
 
 #[tokio::test]
-async fn can_use_tool_permission_updates_use_python_wire_shape() {
+async fn can_use_tool_permission_updates_wire_shape() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, context| async move {
         // Suggestions are parsed with PermissionUpdate.from_dict semantics.
         assert_eq!(context.suggestions.len(), 1);

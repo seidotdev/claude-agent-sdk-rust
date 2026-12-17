@@ -25,7 +25,7 @@ const CLOSE_STAGE_TIMEOUT: Duration = Duration::from_secs(5);
 const STDERR_TAIL_LIMIT: usize = 64 * 1024;
 const STDERR_PLACEHOLDER: &str = "Check stderr output for details";
 
-/// The connection to a Claude Code process (Python `Transport`): the
+/// The connection to a Claude Code process (TS `Transport`): the
 /// extension point for custom transports.
 ///
 /// Once connected, the SDK moves the transport into a single background task
@@ -56,8 +56,7 @@ pub trait Transport: Send + Sync {
     /// the input stream is broken; it may come from an earlier write that
     /// failed after it returned.
     async fn write(&mut self, data: &[u8]) -> Result<()>;
-    /// End the input stream (close stdin for process transports); Python
-    /// `end_input()`. Data already written is still delivered before the end
+    /// End the input stream (close stdin for process transports). Data already written is still delivered before the end
     /// of input; like `write`, this must not wait for the peer to read it.
     async fn close_input(&mut self) -> Result<()>;
     /// The next stdout message as raw JSON bytes, or `None` at end of output.
@@ -73,8 +72,7 @@ pub trait Transport: Send + Sync {
     async fn abort(&mut self) -> Result<()> {
         self.close().await
     }
-    /// Whether the transport is ready for communication (Python
-    /// `is_ready()`).
+    /// Whether the transport is ready for communication.
     fn is_ready(&self) -> bool {
         true
     }
@@ -329,11 +327,11 @@ async fn pump_stdin(
             return;
         }
     }
-    // Closing is best effort, as in the Python SDK's end_input().
+    // Closing is best effort.
     let _ = stdin.shutdown().await;
 }
 
-/// Python `Popen.returncode`: the exit code, or `-signal` for a child killed
+/// The exit code, or `-signal` for a child killed
 /// by a signal.
 fn exit_code(status: std::process::ExitStatus) -> i32 {
     if let Some(code) = status.code() {
@@ -371,7 +369,7 @@ pub(crate) fn resolve_user_uid(user: &str) -> std::result::Result<u32, String> {
     let not_found = || {
         format!(
             "getpwnam(): name not found: {}",
-            crate::internal::cli_args::py_repr(user)
+            serde_json::Value::from(user)
         )
     };
     let name = std::ffi::CString::new(user).map_err(|_| not_found())?;
@@ -401,8 +399,7 @@ pub(crate) fn resolve_user_uid(user: &str) -> std::result::Result<u32, String> {
     if !result.is_null() {
         return Ok(pwd.pw_uid);
     }
-    // A Rust option is always a string, so accept a numeric uid too (Python
-    // takes an int for that).
+    // The option is a string, so accept a numeric uid too.
     user.parse::<u32>().map_err(|_| not_found())
 }
 
@@ -878,7 +875,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn process_env_matches_python_sdk_subprocess_defaults() {
+    fn process_env_subprocess_defaults() {
         let options = crate::types::ClaudeAgentOptions::builder()
             .env_var("CLAUDE_CODE_ENTRYPOINT", "custom-entrypoint")
             .env_var("TRACEPARENT", "explicit-trace")
@@ -918,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn process_env_injects_active_otel_context_like_python_sdk() {
+    fn process_env_injects_active_otel_context() {
         let options = crate::types::ClaudeAgentOptions::builder().build();
         let transport_options = TransportOptions::from(&options);
         let mut env = build_process_env(
@@ -1258,7 +1255,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn nonzero_exit_and_write_after_exit_match_python_messages() {
+    async fn nonzero_exit_and_write_after_exit_messages() {
         let (dir, script) = fake_cli("exit 3\n");
         let options = crate::types::ClaudeAgentOptions::builder()
             .cli_path(script.to_string_lossy().to_string())
@@ -1502,7 +1499,10 @@ mod tests {
         assert_eq!(resolve_user_uid("root"), Ok(0));
         assert_eq!(resolve_user_uid("4242"), Ok(4242));
         let err = resolve_user_uid("no-such-user-claude-sdk").unwrap_err();
-        assert_eq!(err, "getpwnam(): name not found: 'no-such-user-claude-sdk'");
+        assert_eq!(
+            err,
+            r#"getpwnam(): name not found: "no-such-user-claude-sdk""#
+        );
     }
 
     #[cfg(unix)]
@@ -1520,7 +1520,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn connect_error_messages_match_python_sdk() {
+    async fn connect_error_messages() {
         let options = crate::types::ClaudeAgentOptions::builder()
             .cli_path("/definitely/not/a/claude")
             .build();

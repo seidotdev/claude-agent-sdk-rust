@@ -1,8 +1,7 @@
 //! Transcript chain reconstruction shared by the local-disk and
-//! `SessionStore` message readers. Ports `_parse_transcript_entries`,
-//! `_filter_transcript_entries`, `_build_conversation_chain`,
-//! `_recover_orphaned_parallel_tool_results` (#1422), `_build_subagent_chain`
-//! and the agent-metadata helpers (#1207) from upstream `_internal/sessions.py`.
+//! `SessionStore` message readers: entry parsing and filtering, the
+//! conversation and subagent chains, orphaned parallel tool results, and
+//! agent-metadata sidecars.
 
 use crate::sessions::SessionMessage;
 use serde_json::{Map, Value};
@@ -15,7 +14,8 @@ pub(crate) type Entry = Map<String, Value>;
 pub(crate) const TRANSCRIPT_ENTRY_TYPES: [&str; 5] =
     ["user", "assistant", "progress", "system", "attachment"];
 
-/// Python truthiness of an optional JSON value.
+/// Truthiness of an optional JSON value: absent, `null`, `false`, `0`, `""`,
+/// `[]` and `{}` are false.
 pub(crate) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
@@ -51,7 +51,7 @@ fn is_transcript_entry(entry: &Entry) -> bool {
         && entry.get("uuid").is_some_and(Value::is_string)
 }
 
-/// `_parse_transcript_entries`: JSON-object lines of a transcript type with a
+/// JSON-object lines of a transcript type with a
 /// string `uuid`; corrupt lines are skipped.
 pub(crate) fn parse_transcript_entries(content: &str) -> Vec<Entry> {
     content
@@ -65,13 +65,13 @@ pub(crate) fn parse_transcript_entries(content: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// `_filter_transcript_entries`: the already-parsed (store) counterpart of
+/// The already-parsed (store) counterpart of
 /// [`parse_transcript_entries`].
 pub(crate) fn filter_transcript_entries(entries: Vec<Entry>) -> Vec<Entry> {
     entries.into_iter().filter(is_transcript_entry).collect()
 }
 
-/// Python `dict` keyed by uuid: last value wins, first-insertion order kept.
+/// Entries keyed by uuid: last value wins, first-insertion order kept.
 struct UuidIndex<'a> {
     order: Vec<&'a str>,
     by_uuid: HashMap<&'a str, usize>,
@@ -100,7 +100,7 @@ impl<'a> UuidIndex<'a> {
     }
 }
 
-/// `_build_conversation_chain`: indices into `entries`, root -> leaf, with
+/// Indices into `entries`, root -> leaf, with
 /// orphaned parallel tool calls/results restored.
 pub(crate) fn build_conversation_chain(entries: &[Entry]) -> Vec<usize> {
     if entries.is_empty() {
@@ -180,7 +180,7 @@ pub(crate) fn build_conversation_chain(entries: &[Entry]) -> Vec<usize> {
     recover_orphaned_parallel_tool_results(entries, &index, chain, &mut seen)
 }
 
-/// `_assistant_message_id`: the API `message.id` of an assistant entry.
+/// The API `message.id` of an assistant entry.
 fn assistant_message_id(entry: &Entry) -> Option<&str> {
     if entry_type(entry) != Some("assistant") {
         return None;
@@ -193,7 +193,6 @@ fn assistant_message_id(entry: &Entry) -> Option<&str> {
         .filter(|id| !id.is_empty())
 }
 
-/// `_content_block_ids`.
 fn content_block_ids<'a>(entry: &'a Entry, block_type: &str, id_field: &str) -> Vec<&'a str> {
     let Some(content) = entry
         .get("message")
@@ -211,7 +210,6 @@ fn content_block_ids<'a>(entry: &'a Entry, block_type: &str, id_field: &str) -> 
         .collect()
 }
 
-/// `_is_tool_result_entry`.
 fn is_tool_result_entry(entry: &Entry) -> bool {
     if entry_type(entry) != Some("user") || parent_of(entry).is_none() {
         return false;
@@ -233,7 +231,6 @@ fn none_if_null(value: Option<&Value>) -> Option<&Value> {
     value.filter(|value| !value.is_null())
 }
 
-/// `_same_writer`.
 fn same_writer(a: &Entry, b: &Entry) -> bool {
     truthy(a.get("isSidechain")) == truthy(b.get("isSidechain"))
         && none_if_null(a.get("agentId")) == none_if_null(b.get("agentId"))
@@ -246,7 +243,7 @@ fn timestamp_key(entry: &Entry) -> &str {
         .unwrap_or_default()
 }
 
-/// `_recover_orphaned_parallel_tool_results` (#1422): puts back the parallel
+/// Puts back the parallel
 /// tool calls and results a `parentUuid` walk leaves off the chain. `seen`
 /// holds the chain's uuids; recovered uuids are added to it.
 fn recover_orphaned_parallel_tool_results(
@@ -454,7 +451,6 @@ fn recover_orphaned_parallel_tool_results(
     result_chain
 }
 
-/// `_is_visible_message`.
 pub(crate) fn is_visible_message(entry: &Entry) -> bool {
     matches!(entry_type(entry), Some("user" | "assistant"))
         && !truthy(entry.get("isMeta"))
@@ -462,7 +458,6 @@ pub(crate) fn is_visible_message(entry: &Entry) -> bool {
         && !truthy(entry.get("teamName"))
 }
 
-/// `_to_session_message`.
 pub(crate) fn to_session_message(
     entry: &Entry,
     parent_tool_use_id: Option<&str>,
@@ -496,7 +491,7 @@ pub(crate) fn page<T>(items: Vec<T>, limit: Option<usize>, offset: usize) -> Vec
     }
 }
 
-/// `_entries_to_session_messages`: chain + visibility filter + paging.
+/// Chain + visibility filter + paging.
 pub(crate) fn entries_to_session_messages(
     entries: &[Entry],
     limit: Option<usize>,
@@ -511,7 +506,7 @@ pub(crate) fn entries_to_session_messages(
     page(messages, limit, offset)
 }
 
-/// `_build_subagent_chain`: leaf = last user/assistant entry; walk parents.
+/// Leaf = last user/assistant entry; walk parents.
 pub(crate) fn build_subagent_chain(entries: &[Entry]) -> Vec<usize> {
     let index = UuidIndex::new(entries);
     let Some(leaf) = entries
@@ -535,7 +530,7 @@ pub(crate) fn build_subagent_chain(entries: &[Entry]) -> Vec<usize> {
     chain
 }
 
-/// `_entries_to_subagent_messages`: subagent chain (type filter only) with the
+/// Subagent chain (type filter only) with the
 /// shared parent ids stamped on every message.
 pub(crate) fn entries_to_subagent_messages(
     entries: &[Entry],
@@ -553,7 +548,7 @@ pub(crate) fn entries_to_subagent_messages(
     page(messages, limit, offset)
 }
 
-/// `_agent_metadata_sidecar_path`: `agent-<id>.jsonl` -> `agent-<id>.meta.json`.
+/// `agent-<id>.jsonl` -> `agent-<id>.meta.json`.
 pub(crate) fn agent_metadata_sidecar_path(transcript_path: &Path) -> PathBuf {
     let name = transcript_path
         .file_name()
@@ -563,7 +558,7 @@ pub(crate) fn agent_metadata_sidecar_path(transcript_path: &Path) -> PathBuf {
     transcript_path.with_file_name(format!("{stem}.meta.json"))
 }
 
-/// `_read_agent_metadata_sidecar`: `Ok(None)` when the sidecar is missing,
+/// `Ok(None)` when the sidecar is missing,
 /// not valid JSON or not an object; other IO errors propagate.
 pub(crate) fn read_agent_metadata_sidecar(
     transcript_path: &Path,
@@ -582,7 +577,7 @@ pub(crate) fn read_agent_metadata_sidecar(
     })
 }
 
-/// `_split_agent_metadata`: (last `agent_metadata` entry, remaining entries).
+/// (last `agent_metadata` entry, remaining entries).
 pub(crate) fn split_agent_metadata(entries: Vec<Entry>) -> (Option<Entry>, Vec<Entry>) {
     let mut metadata = None;
     let mut transcript = Vec::new();
@@ -596,7 +591,7 @@ pub(crate) fn split_agent_metadata(entries: Vec<Entry>) -> (Option<Entry>, Vec<E
     (metadata, transcript)
 }
 
-/// `_parent_ids_from_agent_metadata`: (`toolUseId`, `parentAgentId`).
+/// (`toolUseId`, `parentAgentId`).
 pub(crate) fn parent_ids_from_agent_metadata(
     meta: Option<&Entry>,
 ) -> (Option<String>, Option<String>) {

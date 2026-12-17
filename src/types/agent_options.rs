@@ -13,8 +13,7 @@ pub struct ClaudeAgentOptions {
     pub system_prompt: Option<String>,
     pub system_prompt_preset: Option<SystemPromptPreset>,
     pub system_prompt_file: Option<SystemPromptFile>,
-    /// A custom system prompt that can also set `snapshot` (Python
-    /// `SystemPromptCustom`). Sent as `--system-prompt <prompt>`.
+    /// A custom system prompt that can also set `snapshot`. Sent as `--system-prompt <prompt>`.
     pub system_prompt_custom: Option<SystemPromptCustom>,
     pub mcp_servers: HashMap<String, MCPServerConfig>,
     pub mcp_servers_config: Option<String>,
@@ -154,8 +153,7 @@ impl Default for ClaudeAgentOptions {
     }
 }
 
-/// A custom system prompt, in the form that can also set `snapshot`
-/// (Python `SystemPromptCustom`).
+/// A custom system prompt, in the form that can also set `snapshot`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SystemPromptCustom {
     /// Always `"custom"`.
@@ -182,12 +180,11 @@ impl SystemPromptCustom {
     }
 }
 
-/// The Python `system_prompt` union: `str | SystemPromptPreset |
-/// SystemPromptCustom | SystemPromptFile`.
+/// The system prompt forms: text, [`SystemPromptPreset`],
+/// [`SystemPromptCustom`] or [`SystemPromptFile`] (a Rust extension).
 ///
 /// `ClaudeAgentOptions` stores each form in its own field; the builder setters
-/// keep them mutually exclusive (the last one set wins, as with the Python
-/// union). When several fields are set directly, the precedence is
+/// keep them mutually exclusive (the last one set wins). When several fields are set directly, the precedence is
 /// file > custom > preset > text.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -279,8 +276,7 @@ impl ClaudeAgentOptions {
         }
     }
 
-    /// Apply `verbatim_prompts` to an outgoing user message (Python
-    /// `stamp_user_message`): unchanged when the option is off, otherwise
+    /// Apply `verbatim_prompts` to an outgoing user message: unchanged when the option is off, otherwise
     /// `client_composed` is set to `true`, overwriting any caller value.
     pub fn stamp_user_message(&self, mut message: serde_json::Value) -> serde_json::Value {
         if self.verbatim_prompts {

@@ -104,9 +104,9 @@ async fn resume_temp_dir_is_private_and_subkeys_keep_extension_suffix() {
     assert!(name.starts_with("claude-resume-"), "{name}");
     let project_dir = materialized.config_dir.join("projects").join(&project_key);
     let main = project_dir.join(format!("{session_id}.jsonl"));
-    // Compact Python JSON with ensure_ascii.
+    // Standard JSON: non-ASCII is written as raw UTF-8.
     let content = std::fs::read_to_string(&main).unwrap();
-    assert!(content.contains(&format!("caf{}u00e9", '\\')), "{content}");
+    assert!(content.contains("caf\u{e9}"), "{content}");
     let sub = project_dir
         .join(&session_id)
         .join("subagents/agent-a.b.jsonl");
@@ -116,7 +116,7 @@ async fn resume_temp_dir_is_private_and_subkeys_keep_extension_suffix() {
     assert!(sub.exists());
     assert_eq!(
         std::fs::read_to_string(&meta).unwrap(),
-        r#"{"agentType": "new", "toolUseId": "t"}"#
+        r#"{"agentType":"new","toolUseId":"t"}"#
     );
     #[cfg(unix)]
     {
@@ -205,7 +205,7 @@ async fn copy_auth_files_seeds_credentials_claude_json_and_stripped_settings() {
 
     assert_eq!(
         std::fs::read_to_string(dest.join(".credentials.json")).unwrap(),
-        r#"{"claudeAiOauth": {"accessToken": "a"}}"#
+        r#"{"claudeAiOauth":{"accessToken":"a"}}"#
     );
     assert_eq!(
         std::fs::read_to_string(dest.join(".claude.json")).unwrap(),
@@ -233,7 +233,7 @@ async fn copy_auth_files_seeds_credentials_claude_json_and_stripped_settings() {
 }
 
 #[test]
-fn settings_strip_and_credential_redaction_match_python() {
+fn settings_strip_and_credential_redaction() {
     // BOM-prefixed settings parse; non-object / invalid content is untouched.
     let bom = b"\xef\xbb\xbf{\"extraKnownMarketplaces\":{},\"a\":1}";
     assert_eq!(strip_settings_for_resume(bom), b"{\"a\":1}".to_vec());

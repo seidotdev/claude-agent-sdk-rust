@@ -1,4 +1,4 @@
-//! Control protocol payloads and handlers (Python `_internal/query.py`).
+//! Control protocol payloads and handlers.
 //!
 //! The SDK and the CLI exchange `control_request` / `control_response`
 //! frames over stdin/stdout. This module builds the payloads, answers the
@@ -64,7 +64,7 @@ impl ControlCallbacks {
     }
 }
 
-/// The `initialize` control request body (Python `Query.initialize`).
+/// The `initialize` control request body.
 pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
     let mut request = serde_json::Map::new();
     request.insert(
@@ -200,7 +200,7 @@ pub(crate) async fn send_control_request_with_callbacks_and_timeout(
     }
 }
 
-/// `req_{counter}_{8 hex}` (Python `f"req_{n}_{os.urandom(4).hex()}"`).
+/// `req_{counter}_{8 hex}`; the CLI treats request ids as opaque.
 pub(crate) fn new_request_id(counter: u64) -> String {
     let random = uuid::Uuid::new_v4().simple().to_string();
     format!("req_{counter}_{}", &random[..8])
@@ -311,8 +311,8 @@ pub(crate) async fn respond_to_control_request(
     transport.write(&encoded).await
 }
 
-/// Build the `control_response` frame for one incoming `control_request`
-/// (Python `Query._handle_control_request`). `None` when the frame carries
+/// Build the `control_response` frame for one incoming `control_request`.
+/// `None` when the frame carries
 /// no `request_id` to answer.
 pub async fn control_request_response(
     callbacks: &ControlCallbacks,
@@ -345,8 +345,8 @@ pub async fn control_request_response(
     })
 }
 
-/// The text sent in a control error response: the error's own message
-/// (Python `str(e)`), without the SDK's category prefix.
+/// The text sent in a control error response: the error's own message,
+/// without the SDK's category prefix.
 pub(crate) fn control_error_text(error: &ClaudeSDKError) -> String {
     match error {
         ClaudeSDKError::ControlRequest { message, .. } => message.clone(),
@@ -360,7 +360,7 @@ pub(crate) fn control_error_text(error: &ClaudeSDKError) -> String {
 }
 
 /// Build the initialize `hooks` config: one entry per event with at least
-/// one matcher (Python skips empty lists), `None` when no event remains.
+/// one matcher (empty lists are skipped), `None` when no event remains.
 fn build_hooks_config(
     options: &ClaudeAgentOptions,
 ) -> (Option<serde_json::Value>, HashMap<String, HookCallback>) {
@@ -420,29 +420,20 @@ async fn answer_hook_callback(
     let output = callback
         .call(input, tool_use_id, HookContext::default())
         .await?;
-    convert_hook_output_for_cli(output)
+    hook_output_object(output)
 }
 
-/// Rename the Python-safe `async_` / `continue_` keys. A hook must return a
-/// JSON object; anything else is a failed hook (an error response), which a
-/// matcher with `on_failure: "block"` turns into a block.
-fn convert_hook_output_for_cli(output: serde_json::Value) -> Result<serde_json::Value> {
-    let serde_json::Value::Object(map) = output else {
+/// A hook must return a JSON object; anything else is a failed hook (an
+/// error response), which a matcher with `on_failure: "block"` turns into a
+/// block.
+fn hook_output_object(output: serde_json::Value) -> Result<serde_json::Value> {
+    if !output.is_object() {
         return Err(ClaudeSDKError::ControlRequest {
             subtype: "hook_callback".to_string(),
             message: "hook callback must return a JSON object".to_string(),
         });
-    };
-    let mut converted = serde_json::Map::new();
-    for (key, value) in map {
-        let key = match key.as_str() {
-            "async_" => "async".to_string(),
-            "continue_" => "continue".to_string(),
-            _ => key,
-        };
-        converted.insert(key, value);
     }
-    Ok(serde_json::Value::Object(converted))
+    Ok(output)
 }
 
 async fn answer_can_use_tool(
@@ -570,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn request_ids_follow_python_shape() {
+    fn request_ids_have_counter_and_random_suffix() {
         let id = new_request_id(7);
         let (prefix, random) = id.rsplit_once('_').unwrap();
         assert_eq!(prefix, "req_7");
@@ -599,12 +590,7 @@ mod tests {
 
     #[test]
     fn hook_output_must_be_an_object() {
-        assert!(convert_hook_output_for_cli(serde_json::Value::Null).is_err());
-        assert!(convert_hook_output_for_cli(serde_json::json!([1])).is_err());
-        assert_eq!(
-            convert_hook_output_for_cli(serde_json::json!({"async_": true, "continue_": false}))
-                .unwrap(),
-            serde_json::json!({"async": true, "continue": false})
-        );
+        assert!(hook_output_object(serde_json::Value::Null).is_err());
+        assert!(hook_output_object(serde_json::json!([1])).is_err());
     }
 }

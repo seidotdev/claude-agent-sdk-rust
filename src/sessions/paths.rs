@@ -1,7 +1,6 @@
 //! Config/project directory resolution shared by every local-disk session
-//! helper. Ports `_get_claude_config_home_dir`, `_get_projects_dir`,
-//! `_canonicalize_path`, `_sanitize_path`, `_find_project_dir` and
-//! `_get_worktree_paths` from upstream `_internal/sessions.py`.
+//! helper: config home, projects dir, path sanitizing, project lookup and
+//! git worktrees.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -91,12 +90,12 @@ pub(crate) fn realpath(path: &Path) -> PathBuf {
     resolved
 }
 
-/// `_canonicalize_path`: realpath + NFC.
+/// Realpath + NFC.
 pub(crate) fn canonicalize_path(directory: &str) -> String {
     nfc(&realpath(Path::new(directory)).to_string_lossy())
 }
 
-/// 32-bit JS-style string hash rendered in base 36 (`_simple_hash`).
+/// 32-bit JS-style string hash rendered in base 36.
 pub(crate) fn simple_hash(value: &str) -> String {
     let mut hash = 0i32;
     for ch in value.chars() {
@@ -118,7 +117,7 @@ pub(crate) fn simple_hash(value: &str) -> String {
     out.iter().rev().collect()
 }
 
-/// `_sanitize_path`: every non-ASCII-alphanumeric code point becomes `-`;
+/// Every non-ASCII-alphanumeric code point becomes `-`;
 /// long names are truncated and suffixed with a hash.
 pub(crate) fn sanitize_path(name: &str) -> String {
     let sanitized: String = name
@@ -136,7 +135,7 @@ pub(crate) fn sanitize_path(name: &str) -> String {
     }
 }
 
-/// `_find_project_dir`: exact sanitized match, else (for names longer than
+/// Exact sanitized match, else (for names longer than
 /// [`MAX_SANITIZED_LENGTH`]) the first directory sharing the truncated prefix.
 pub(crate) fn find_project_dir(project_path: &str) -> Option<PathBuf> {
     let projects = projects_dir(None);
@@ -162,7 +161,7 @@ pub(crate) fn find_project_dir(project_path: &str) -> Option<PathBuf> {
         })
 }
 
-/// `_get_worktree_paths`: `git worktree list --porcelain` (5 s timeout) run in
+/// `git worktree list --porcelain` (5 s timeout) run in
 /// `cwd`. Returns an empty list when git is unavailable or `cwd` is not a repo.
 pub(crate) async fn get_worktree_paths(cwd: &str) -> Vec<String> {
     let child = tokio::process::Command::new("git")
@@ -207,7 +206,7 @@ pub(crate) fn project_dir_entries(only_dirs: bool) -> Option<Vec<PathBuf>> {
 /// Candidate project directories for a session lookup with an explicit
 /// `directory`: the canonical project dir first, then each other git
 /// worktree's project dir. Git is only consulted when `probe` finds nothing in
-/// the primary dir, matching the upstream lookup order. `probe` receives the
+/// the primary dir, matching the CLI's lookup order. `probe` receives the
 /// project dir and the project path it belongs to.
 pub(crate) async fn probe_directory_candidates<T, F>(
     directory: &str,
@@ -252,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitizes_like_python() {
+    fn sanitizes_project_paths() {
         assert_eq!(
             sanitize_path("/Users/alice/my project"),
             "-Users-alice-my-project"

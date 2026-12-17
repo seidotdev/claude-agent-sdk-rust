@@ -312,7 +312,7 @@ pub fn project_key_for_directory(directory: Option<&Path>) -> String {
 /// subagent transcripts:
 /// `<projects_dir>/<project_key>/<session_id>/subagents/agent-<id>.jsonl`.
 ///
-/// Like Python's `os.path.relpath`, both paths are made absolute (against
+/// Both paths are made absolute (against
 /// the current directory) and normalized lexically (`.` and `..` resolved)
 /// before comparing, so a relative or non-normalized `CLAUDE_CONFIG_DIR`
 /// still matches the CLI's reported paths. Returns `None` when `file_path`
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitizes_project_keys_like_python_sdk() {
+    fn sanitizes_project_keys() {
         assert_eq!(
             sanitize_path("/Users/alice/my project"),
             "-Users-alice-my-project"

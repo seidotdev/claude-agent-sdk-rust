@@ -1,5 +1,5 @@
 //! Batching layer between `transcript_mirror` stdout frames and a
-//! `SessionStore` (upstream `_internal/transcript_mirror_batcher.py`).
+//! `SessionStore`.
 //!
 //! [`TranscriptMirrorBatcher::enqueue_value`] never waits on the store: it
 //! buffers the frame and, once a threshold is crossed (or on every frame in
@@ -38,7 +38,7 @@ const MIRROR_APPEND_MAX_ATTEMPTS: usize = 3;
 const MIRROR_APPEND_BACKOFF: [Duration; 2] =
     [Duration::from_millis(200), Duration::from_millis(800)];
 
-/// Receives each `mirror_error` message (Python `on_error`). Called from the
+/// Receives each `mirror_error` message. Called from the
 /// drain task; it must not block.
 pub type MirrorErrorSink = Arc<dyn Fn(Message) + Send + Sync>;
 
@@ -305,7 +305,7 @@ impl Drainer {
                         "[TranscriptMirrorBatcher] append timed out after {:?} -- not retrying",
                         self.send_timeout
                     );
-                    // Python reports `str(TimeoutError())`, an empty message.
+                    // A timeout carries an empty message.
                     return Err(String::new());
                 }
             };

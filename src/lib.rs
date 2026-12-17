@@ -1,14 +1,14 @@
-//! Async Rust SDK for the Claude Code CLI, a port of the Python
-//! [`claude-agent-sdk`](https://github.com/anthropics/claude-agent-sdk-python)
-//! (parity target: v0.2.189).
+//! Async Rust SDK for the Claude Code CLI, following the TypeScript
+//! [`@anthropic-ai/claude-agent-sdk`](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk)
+//! (parity target: [`TS_SDK_PARITY_VERSION`]).
 //!
 //! The SDK spawns an authenticated local `claude` CLI and talks to it over the
 //! stream-json control protocol. Entry points:
 //!
-//! - [`query()`] / [`stream_query`]: one-shot runs (the Python `query()`);
+//! - [`query()`] / [`stream_query`]: one-shot runs (the TS `query()`);
 //!   [`stream_query`] yields each [`Message`] as a [`MessageStream`], and
 //!   [`query_messages`] collects them.
-//! - [`ClaudeAgentClient`] (alias [`ClaudeSDKClient`]): an interactive session
+//! - [`ClaudeAgentClient`]: an interactive session
 //!   with [`receive_response`](ClaudeAgentClient::receive_response) /
 //!   [`receive_messages`](ClaudeAgentClient::receive_messages) streams,
 //!   [`collect_response`](ClaudeAgentClient::collect_response), event
@@ -59,6 +59,10 @@ pub mod types;
 
 /// SDK crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The `@anthropic-ai/claude-agent-sdk` version whose `sdk.d.ts` this crate
+/// tracks (see `parity/CHECKLIST.md`).
+pub const TS_SDK_PARITY_VERSION: &str = "0.3.350";
 
 pub mod internal {
     pub mod cli_args;
@@ -116,15 +120,12 @@ pub use query::{
 /// [`ClaudeAgentClient::receive_messages`]).
 pub use internal::runtime::MessageStream;
 
-// The transport extension point (Python exports `Transport` at the root).
+// The transport extension point.
 pub use internal::transport::{SubprocessCLITransport, Transport, TransportOptions};
 
 // Re-export client types
 pub use client::{ClaudeAgentClient, SpawnedStream, SpawnedStreamCleanup};
 pub use client_types::{MessageResponse, StreamEvent};
-
-/// Python SDK-compatible alias for the interactive client.
-pub type ClaudeSDKClient = ClaudeAgentClient;
 
 // Re-export in-process MCP helpers
 pub use mcp::{async_tool, async_tool_with_annotations, SdkMcpServer, SdkMcpToolResult};
@@ -150,7 +151,7 @@ pub use sessions::{
     SessionMutationOptions, SessionQueryOptions,
 };
 
-// Store adapters call this inside append() (Python exports it at the root).
+// Store adapters call this inside append() (TS `foldSessionSummary`).
 pub use session_summary::fold_session_summary;
 
 // Compile the README's code examples as doctests.

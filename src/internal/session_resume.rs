@@ -1,5 +1,4 @@
-//! Materialize a `SessionStore`-backed resume into a temp `CLAUDE_CONFIG_DIR`
-//! (upstream `_internal/session_resume.py`).
+//! Materialize a `SessionStore`-backed resume into a temp `CLAUDE_CONFIG_DIR`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,7 +11,6 @@ use crate::session_store::{
 };
 use crate::sessions::chain::{agent_metadata_sidecar_path, split_agent_metadata};
 use crate::sessions::paths::{is_valid_uuid, realpath};
-use crate::sessions::py_json;
 use crate::types::ClaudeAgentOptions;
 
 /// Default macOS Keychain service name for OAuth credentials when
@@ -41,8 +39,7 @@ impl MaterializedResume {
 
 /// Removes a half-built resume directory (it may already hold
 /// `.credentials.json`) unless disarmed, including when the future building
-/// it is dropped mid-flight (upstream catches `BaseException`, so
-/// cancellation cleans up too).
+/// it is dropped mid-flight, so cancellation cleans up too.
 struct TempDirGuard {
     path: Option<PathBuf>,
 }
@@ -260,7 +257,12 @@ async fn materialize_subkeys(
             if let Some(parent) = meta_file.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            write_private(&meta_file, py_json::dumps_default(&metadata).as_bytes())?;
+            write_private(
+                &meta_file,
+                serde_json::to_string(&metadata)
+                    .expect("JSON values always serialize")
+                    .as_bytes(),
+            )?;
         }
     }
     Ok(())
@@ -297,14 +299,14 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     file.write_all(data)
 }
 
-/// `_write_jsonl`: one compact JSON line per entry, mode 0600.
+/// One compact JSON line per entry, mode 0600.
 fn write_jsonl(path: &Path, entries: &[SessionStoreEntry]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut out = String::new();
     for entry in entries {
-        out.push_str(&py_json::dumps_compact(entry));
+        out.push_str(&serde_json::to_string(entry).expect("JSON values always serialize"));
         out.push('\n');
     }
     write_private(path, out.as_bytes())?;
@@ -341,7 +343,7 @@ fn env_truthy(env: &HashMap<String, String>, name: &str) -> bool {
     env_lookup(env, name).is_some_and(|value| !value.is_empty())
 }
 
-/// `_copy_auth_files`: seed the temp config dir with `.credentials.json`
+/// Seed the temp config dir with `.credentials.json`
 /// (refreshToken redacted; from the macOS Keychain when applicable),
 /// `.claude.json`, and user `settings.json` / `cowork_settings.json` with
 /// plugin declarations stripped.
@@ -382,7 +384,7 @@ pub(crate) async fn copy_auth_files(config_dir: &Path, env: &HashMap<String, Str
     }
 }
 
-/// `_strip_settings_for_resume`: drop `enabledPlugins`,
+/// Drop `enabledPlugins`,
 /// `extraKnownMarketplaces` and `env.CLAUDE_CONFIG_DIR`. Content that is not a
 /// JSON object (or needs no change) is returned untouched.
 pub(crate) fn strip_settings_for_resume(content: &[u8]) -> Vec<u8> {
@@ -408,10 +410,12 @@ pub(crate) fn strip_settings_for_resume(content: &[u8]) -> Vec<u8> {
     if !stripped {
         return content.to_vec();
     }
-    py_json::dumps_compact(&parsed).into_bytes()
+    serde_json::to_string(&parsed)
+        .expect("JSON values always serialize")
+        .into_bytes()
 }
 
-/// `_write_redacted_credentials`: rewrite only when
+/// Rewrite only when
 /// `claudeAiOauth.refreshToken` was present; otherwise write the original.
 fn write_redacted_credentials(creds_json: Option<&str>, dst: &Path) {
     let Some(creds_json) = creds_json else {
@@ -430,10 +434,10 @@ pub(crate) fn redact_refresh_token(content: &str) -> Option<String> {
     let mut value = serde_json::from_str::<serde_json::Value>(content).ok()?;
     let oauth = value.get_mut("claudeAiOauth")?.as_object_mut()?;
     oauth.shift_remove("refreshToken")?;
-    Some(py_json::dumps_default(&value))
+    Some(serde_json::to_string(&value).expect("JSON values always serialize"))
 }
 
-/// `_read_if_present`: read a regular file. Missing is skipped silently;
+/// Read a regular file. Missing is skipped silently;
 /// anything else unreadable (EACCES, a directory or FIFO, ...) is logged and
 /// skipped.
 fn read_if_present(src: &Path) -> Option<Vec<u8>> {
@@ -463,7 +467,7 @@ fn read_if_present(src: &Path) -> Option<Vec<u8>> {
 /// A content transform applied while copying a file.
 type Transform = fn(&[u8]) -> Vec<u8>;
 
-/// `_copy_if_present`: copy through an optional transform (mode 0600); a
+/// Copy through an optional transform (mode 0600); a
 /// partially written destination is removed on failure.
 fn copy_if_present(src: &Path, dst: &Path, transform: Option<Transform>) {
     let Some(content) = read_if_present(src) else {
@@ -482,7 +486,7 @@ fn copy_if_present(src: &Path, dst: &Path, transform: Option<Transform>) {
     }
 }
 
-/// `_read_keychain_credentials`: macOS only; best-effort.
+/// MacOS only; best-effort.
 async fn read_keychain_credentials() -> Option<String> {
     if !cfg!(target_os = "macos") {
         return None;
@@ -517,7 +521,7 @@ async fn read_keychain_credentials() -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// `_is_safe_subpath`: reject subpaths that are empty, absolute,
+/// Reject subpaths that are empty, absolute,
 /// drive-prefixed, contain `.`/`..` segments (either separator) or NUL, or
 /// whose resolved `<target>.jsonl` escapes `session_dir`.
 pub(crate) fn is_safe_subpath(subpath: &str, session_dir: &Path) -> bool {

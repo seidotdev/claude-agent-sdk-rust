@@ -1,4 +1,4 @@
-//! `fork_session_via_store` (upstream `_internal/session_mutations.py`).
+//! `fork_session_via_store`.
 
 use crate::error::{ClaudeSDKError, Result};
 use crate::session_store::{project_key_for_directory, SessionKey, SessionStoreHandle};

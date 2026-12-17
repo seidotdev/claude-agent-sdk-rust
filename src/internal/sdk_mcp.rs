@@ -1,9 +1,8 @@
 //! In-process (SDK) MCP servers: the JSON-RPC side of the CLI's `mcp_message`
 //! control requests.
 //!
-//! Mirrors the Python SDK's `create_sdk_mcp_server` / `SdkMcpBridge` /
-//! `Query._handle_sdk_mcp_request`, which delegate to a real `mcp` lowlevel
-//! `Server`: `initialize` (with protocol-version negotiation), `ping`,
+//! Answers the CLI's `mcp_message` requests for in-process servers (TS
+//! `createSdkMcpServer`), as an MCP server does: `initialize` (with protocol-version negotiation), `ping`,
 //! `tools/list`, `tools/call` (input-schema validation, `isError` results,
 //! content conversion), notification acks, `notifications/cancelled`, and
 //! refusing a request id that is already in flight.
@@ -88,7 +87,7 @@ fn is_valid_request_id(id: &Value) -> bool {
 ///
 /// Returns the control response body `{"mcp_response": ...}`, or the error
 /// text for a control error response when `server_name` or `message` is
-/// missing (as in the Python SDK's `_handle_control_request`).
+/// missing.
 pub async fn answer_mcp_control_request(
     servers: &HashMap<String, SimpleMCPServer>,
     request: &Map<String, Value>,
@@ -211,7 +210,7 @@ async fn handle_request(
             return Some(jsonrpc_error(
                 id.clone(),
                 INTERNAL_ERROR,
-                &format!("Request id {} is already in flight", py_repr(&id)),
+                &format!("Request id {id} is already in flight"),
             ));
         }
         table.insert(
@@ -319,7 +318,7 @@ async fn dispatch_builtin(
 // Tools
 // ---------------------------------------------------------------------------
 
-/// Run a tool the way `tools/call` does (Python `run_tool`): unknown tools,
+/// Run a tool the way `tools/call` does: unknown tools,
 /// invalid arguments, handler errors and panics are all `isError` results.
 pub(crate) async fn run_tool(
     server: &SimpleMCPServer,
@@ -374,8 +373,7 @@ pub fn result_to_wire(result: SdkMcpToolResult) -> Value {
     })
 }
 
-/// Map a tool's content to the MCP content blocks the CLI renders (Python
-/// `_convert_tool_content`).
+/// Map a tool's content to the MCP content blocks the CLI renders.
 pub fn convert_tool_content(content: Vec<MCPContent>) -> Vec<Value> {
     let mut converted = Vec::with_capacity(content.len());
     for item in content {
@@ -437,13 +435,12 @@ pub fn tool_to_wire(tool: &MCPTool) -> Value {
     value
 }
 
-/// Turn a tool's declared input schema into the JSON Schema sent on the wire
-/// (Python `_build_input_schema`).
+/// Turn a tool's declared input schema into the JSON Schema sent on the wire.
 ///
 /// - A JSON Schema (an object with a string `type` and `properties`) is sent
 ///   verbatim. As a Rust-side allowance, `{"type": "object", ...}` without
 ///   `properties` is also treated as a JSON Schema, with `properties: {}`
-///   added (Python would read it as a one-parameter map).
+///   added (not read as a one-parameter map).
 /// - Any other object is a `{param: type}` map: each value is a JSON type name
 ///   (`"string"`, `"integer"`, `"number"`, `"boolean"`, `"array"`,
 ///   `"object"`, `"null"`) or a JSON Schema object for that parameter, and
@@ -493,7 +490,7 @@ fn jsonrpc_error(id: Value, code: i64, message: &str) -> Value {
 }
 
 // ---------------------------------------------------------------------------
-// Argument validation (a JSON Schema subset, Python `jsonschema` messages)
+// Argument validation (a JSON Schema subset, `jsonschema`-style messages)
 // ---------------------------------------------------------------------------
 
 const JSON_TYPES: &[&str] = &[
@@ -503,16 +500,14 @@ const JSON_TYPES: &[&str] = &[
 /// Why a tool's arguments were not accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationFailure {
-    /// The tool's own schema is unusable (Python `jsonschema.SchemaError`).
+    /// The tool's own schema is unusable.
     Schema(String),
-    /// The arguments do not match the schema (Python
-    /// `jsonschema.ValidationError.message`).
+    /// The arguments do not match the schema.
     Instance(String),
 }
 
-/// Validate tool arguments against an input schema the way the Python SDK's
-/// `jsonschema.validate` does, reporting the most relevant error with
-/// jsonschema's wording.
+/// Validate tool arguments against an input schema, reporting the most
+/// relevant error with jsonschema's wording (values quoted as JSON).
 ///
 /// Supported keywords: `type`, `enum`, `const`, `properties`, `required`,
 /// `additionalProperties`, `minProperties`, `maxProperties`,
@@ -520,8 +515,7 @@ pub enum ValidationFailure {
 /// `uniqueItems`, `minLength`, `maxLength`, `minimum`, `maximum`,
 /// `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `allOf`, `anyOf`,
 /// `oneOf`, `not`, `if`/`then`/`else`, `pattern`, `patternProperties`,
-/// local `$ref`s and boolean schemas. `format` is not checked (Python's
-/// `jsonschema.validate` does not check it by default either).
+/// local `$ref`s and boolean schemas. `format` is not checked.
 ///
 /// Patterns use `re.search` semantics (unanchored). They are compiled with
 /// the `regex` crate; a pattern it cannot compile (for example one using
@@ -539,8 +533,7 @@ pub fn validate_arguments(instance: &Value, schema: &Value) -> Result<(), Valida
     if validator.overflowed.get() {
         // A `$ref` cycle that never consumes the instance (e.g. `{"$ref":
         // "#"}`) would otherwise recurse until the stack overflows and the
-        // process aborts. Python hits RecursionError and reports it as an
-        // error result.
+        // process aborts; report it as an error result instead.
         return Err(ValidationFailure::Schema(
             "maximum recursion depth exceeded".to_string(),
         ));
@@ -563,10 +556,7 @@ fn check_schema(schema: &Value) -> Result<(), String> {
         if schema.is_boolean() {
             return Ok(());
         }
-        return Err(format!(
-            "{} is not of type 'object', 'boolean'",
-            py_repr(schema)
-        ));
+        return Err(format!("{} is not of type 'object', 'boolean'", schema));
     };
     if let Some(schema_type) = object.get("type") {
         let valid = match schema_type {
@@ -579,7 +569,7 @@ fn check_schema(schema: &Value) -> Result<(), String> {
         if !valid {
             return Err(format!(
                 "{} is not valid under any of the given schemas",
-                py_repr(schema_type)
+                schema_type
             ));
         }
     }
@@ -588,7 +578,7 @@ fn check_schema(schema: &Value) -> Result<(), String> {
             .as_array()
             .is_some_and(|items| items.iter().all(Value::is_string));
         if !valid {
-            return Err(format!("{} is not of type 'array'", py_repr(required)));
+            return Err(format!("{} is not of type 'array'", required));
         }
     }
     for keyword in [
@@ -604,19 +594,19 @@ fn check_schema(schema: &Value) -> Result<(), String> {
     ] {
         if let Some(value) = object.get(keyword) {
             if !value.is_number() {
-                return Err(format!("{} is not of type 'number'", py_repr(value)));
+                return Err(format!("{} is not of type 'number'", value));
             }
         }
     }
     if let Some(pattern) = object.get("pattern") {
         let Some(pattern) = pattern.as_str() else {
-            return Err(format!("{} is not of type 'string'", py_repr(pattern)));
+            return Err(format!("{} is not of type 'string'", pattern));
         };
         compile_pattern(pattern)?;
     }
     if let Some(value) = object.get("patternProperties") {
         let Some(map) = value.as_object() else {
-            return Err(format!("{} is not of type 'object'", py_repr(value)));
+            return Err(format!("{} is not of type 'object'", value));
         };
         for (pattern, sub) in map {
             compile_pattern(pattern)?;
@@ -626,7 +616,7 @@ fn check_schema(schema: &Value) -> Result<(), String> {
     for keyword in ["properties", "$defs", "definitions"] {
         if let Some(value) = object.get(keyword) {
             let Some(map) = value.as_object() else {
-                return Err(format!("{} is not of type 'object'", py_repr(value)));
+                return Err(format!("{} is not of type 'object'", value));
             };
             for sub in map.values() {
                 check_schema(sub)?;
@@ -636,7 +626,7 @@ fn check_schema(schema: &Value) -> Result<(), String> {
     for keyword in ["allOf", "anyOf", "oneOf", "prefixItems"] {
         if let Some(value) = object.get(keyword) {
             let Some(items) = value.as_array() else {
-                return Err(format!("{} is not of type 'array'", py_repr(value)));
+                return Err(format!("{} is not of type 'array'", value));
             };
             for sub in items {
                 check_schema(sub)?;
@@ -660,12 +650,8 @@ fn check_schema(schema: &Value) -> Result<(), String> {
 /// Compile a JSON Schema pattern, reporting an unusable one the way
 /// jsonschema's schema check does.
 fn compile_pattern(pattern: &str) -> Result<regex::Regex, String> {
-    regex::Regex::new(pattern).map_err(|_| {
-        format!(
-            "{} is not a 'regex'",
-            py_repr(&Value::String(pattern.to_string()))
-        )
-    })
+    regex::Regex::new(pattern)
+        .map_err(|_| format!("{} is not a 'regex'", Value::from(pattern.to_string())))
 }
 
 /// `re.search(pattern, text)`; patterns were already checked by
@@ -741,10 +727,7 @@ impl<'a> Validator<'a> {
         let object = match schema {
             Value::Bool(true) => return,
             Value::Bool(false) => {
-                push(
-                    errors,
-                    format!("False schema does not allow {}", py_repr(instance)),
-                );
+                push(errors, format!("False schema does not allow {}", instance));
                 return;
             }
             Value::Object(object) => object,
@@ -766,13 +749,10 @@ impl<'a> Validator<'a> {
             if !types.is_empty() && !types.iter().any(|t| is_type(instance, t)) {
                 let names = types
                     .iter()
-                    .map(|t| py_repr(&Value::String((*t).to_string())))
+                    .map(|t| Value::from((*t).to_string()).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
-                push(
-                    errors,
-                    format!("{} is not of type {names}", py_repr(instance)),
-                );
+                push(errors, format!("{} is not of type {names}", instance));
             }
         }
 
@@ -782,15 +762,15 @@ impl<'a> Validator<'a> {
                     errors,
                     format!(
                         "{} is not one of {}",
-                        py_repr(instance),
-                        py_repr(&Value::Array(options.clone()))
+                        instance,
+                        Value::Array(options.clone())
                     ),
                 );
             }
         }
         if let Some(expected) = object.get("const") {
             if !json_equal(expected, instance) {
-                push(errors, format!("{} was expected", py_repr(expected)));
+                push(errors, format!("{} was expected", expected));
             }
         }
 
@@ -806,7 +786,7 @@ impl<'a> Validator<'a> {
                         } else {
                             "is too short"
                         };
-                        push(errors, format!("{} {message}", py_repr(instance)));
+                        push(errors, format!("{} {message}", instance));
                     }
                 }
                 if let Some(max) = number(object, "maxLength") {
@@ -816,7 +796,7 @@ impl<'a> Validator<'a> {
                         } else {
                             "is too long"
                         };
-                        push(errors, format!("{} {message}", py_repr(instance)));
+                        push(errors, format!("{} {message}", instance));
                     }
                 }
                 if let Some(pattern) = object.get("pattern").and_then(|v| v.as_str()) {
@@ -825,8 +805,8 @@ impl<'a> Validator<'a> {
                             errors,
                             format!(
                                 "{} does not match {}",
-                                py_repr(instance),
-                                py_repr(&Value::String(pattern.to_string()))
+                                instance,
+                                Value::from(pattern.to_string())
                             ),
                         );
                     }
@@ -834,12 +814,12 @@ impl<'a> Validator<'a> {
             }
             Value::Number(value) => {
                 let value = value.as_f64().unwrap_or_default();
-                let repr = py_repr(instance);
+                let repr = instance.to_string();
                 if let Some(min) = object.get("minimum").filter(|v| v.is_number()) {
                     if value < min.as_f64().unwrap_or_default() {
                         push(
                             errors,
-                            format!("{repr} is less than the minimum of {}", py_repr(min)),
+                            format!("{repr} is less than the minimum of {}", min),
                         );
                     }
                 }
@@ -847,7 +827,7 @@ impl<'a> Validator<'a> {
                     if value > max.as_f64().unwrap_or_default() {
                         push(
                             errors,
-                            format!("{repr} is greater than the maximum of {}", py_repr(max)),
+                            format!("{repr} is greater than the maximum of {}", max),
                         );
                     }
                 }
@@ -855,10 +835,7 @@ impl<'a> Validator<'a> {
                     if value <= min.as_f64().unwrap_or_default() {
                         push(
                             errors,
-                            format!(
-                                "{repr} is less than or equal to the minimum of {}",
-                                py_repr(min)
-                            ),
+                            format!("{repr} is less than or equal to the minimum of {}", min),
                         );
                     }
                 }
@@ -866,10 +843,7 @@ impl<'a> Validator<'a> {
                     if value >= max.as_f64().unwrap_or_default() {
                         push(
                             errors,
-                            format!(
-                                "{repr} is greater than or equal to the maximum of {}",
-                                py_repr(max)
-                            ),
+                            format!("{repr} is greater than or equal to the maximum of {}", max),
                         );
                     }
                 }
@@ -878,10 +852,7 @@ impl<'a> Validator<'a> {
                     if d != 0.0 {
                         let quotient = value / d;
                         if (quotient - quotient.round()).abs() > 1e-9 {
-                            push(
-                                errors,
-                                format!("{repr} is not a multiple of {}", py_repr(divisor)),
-                            );
+                            push(errors, format!("{repr} is not a multiple of {}", divisor));
                         }
                     }
                 }
@@ -899,10 +870,7 @@ impl<'a> Validator<'a> {
                 errors.push(SchemaError {
                     depth,
                     weak: true,
-                    message: format!(
-                        "{} is not valid under any of the given schemas",
-                        py_repr(instance)
-                    ),
+                    message: format!("{} is not valid under any of the given schemas", instance),
                 });
             }
         }
@@ -915,22 +883,19 @@ impl<'a> Validator<'a> {
                 errors.push(SchemaError {
                     depth,
                     weak: true,
-                    message: format!(
-                        "{} is not valid under any of the given schemas",
-                        py_repr(instance)
-                    ),
+                    message: format!("{} is not valid under any of the given schemas", instance),
                 });
             } else if matching.len() > 1 {
                 let reprs = matching
                     .iter()
                     .take(2)
-                    .map(|sub| py_repr(sub))
+                    .map(|sub| sub.to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
                 errors.push(SchemaError {
                     depth,
                     weak: true,
-                    message: format!("{} is valid under each of {reprs}", py_repr(instance)),
+                    message: format!("{} is valid under each of {reprs}", instance),
                 });
             }
         }
@@ -938,11 +903,7 @@ impl<'a> Validator<'a> {
             if self.is_valid(instance, not_schema) {
                 push(
                     errors,
-                    format!(
-                        "{} should not be valid under {}",
-                        py_repr(instance),
-                        py_repr(not_schema)
-                    ),
+                    format!("{} should not be valid under {}", instance, not_schema),
                 );
             }
         }
@@ -986,10 +947,7 @@ impl<'a> Validator<'a> {
                 if !map.contains_key(name) {
                     push(
                         errors,
-                        format!(
-                            "{} is a required property",
-                            py_repr(&Value::String(name.to_string()))
-                        ),
+                        format!("{} is a required property", Value::from(name.to_string())),
                     );
                 }
             }
@@ -1014,7 +972,7 @@ impl<'a> Validator<'a> {
                 })
                 .collect();
             extras.sort();
-            let repr_key = |key: &String| py_repr(&Value::String(key.clone()));
+            let repr_key = |key: &String| Value::from(key.clone()).to_string();
             match additional {
                 Value::Bool(false) if !extras.is_empty() => {
                     let listed = extras
@@ -1058,7 +1016,7 @@ impl<'a> Validator<'a> {
                 } else {
                     "does not have enough properties"
                 };
-                push(errors, format!("{} {message}", py_repr(instance)));
+                push(errors, format!("{} {message}", instance));
             }
         }
         if let Some(max) = number(object, "maxProperties") {
@@ -1068,7 +1026,7 @@ impl<'a> Validator<'a> {
                 } else {
                     "has too many properties"
                 };
-                push(errors, format!("{} {message}", py_repr(instance)));
+                push(errors, format!("{} {message}", instance));
             }
         }
         if let Some(Value::Object(dependent)) = object.get("dependentRequired") {
@@ -1083,8 +1041,8 @@ impl<'a> Validator<'a> {
                                 errors,
                                 format!(
                                     "{} is a dependency of {}",
-                                    py_repr(&Value::String(each.to_string())),
-                                    py_repr(&Value::String(property.clone()))
+                                    Value::from(each.to_string()),
+                                    Value::from(property.clone())
                                 ),
                             );
                         }
@@ -1138,7 +1096,7 @@ impl<'a> Validator<'a> {
                 } else {
                     "is too short"
                 };
-                push(errors, format!("{} {message}", py_repr(instance)));
+                push(errors, format!("{} {message}", instance));
             }
         }
         if let Some(max) = number(object, "maxItems") {
@@ -1148,7 +1106,7 @@ impl<'a> Validator<'a> {
                 } else {
                     "is too long"
                 };
-                push(errors, format!("{} {message}", py_repr(instance)));
+                push(errors, format!("{} {message}", instance));
             }
         }
         if object.get("uniqueItems") == Some(&Value::Bool(true)) {
@@ -1157,10 +1115,7 @@ impl<'a> Validator<'a> {
                 .enumerate()
                 .any(|(i, a)| items[i + 1..].iter().any(|b| json_equal(a, b)));
             if duplicate {
-                push(
-                    errors,
-                    format!("{} has non-unique elements", py_repr(instance)),
-                );
+                push(errors, format!("{} has non-unique elements", instance));
             }
         }
     }
@@ -1204,70 +1159,9 @@ fn json_equal(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Python `repr()` of a JSON value, as used in jsonschema messages.
-pub fn py_repr(value: &Value) -> String {
-    match value {
-        Value::Null => "None".to_string(),
-        Value::Bool(true) => "True".to_string(),
-        Value::Bool(false) => "False".to_string(),
-        Value::Number(number) => number.to_string(),
-        Value::String(text) => py_repr_str(text),
-        Value::Array(items) => format!(
-            "[{}]",
-            items.iter().map(py_repr).collect::<Vec<_>>().join(", ")
-        ),
-        Value::Object(map) => format!(
-            "{{{}}}",
-            map.iter()
-                .map(|(key, value)| format!("{}: {}", py_repr_str(key), py_repr(value)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
-}
-
-fn py_repr_str(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push(quote);
-    for ch in text.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn py_repr_matches_python() {
-        assert_eq!(py_repr(&json!("two")), "'two'");
-        assert_eq!(py_repr(&json!("it's")), "\"it's\"");
-        assert_eq!(py_repr(&json!(1)), "1");
-        assert_eq!(py_repr(&json!(1.5)), "1.5");
-        assert_eq!(py_repr(&json!(null)), "None");
-        assert_eq!(py_repr(&json!([true, false])), "[True, False]");
-        assert_eq!(py_repr(&json!({"a": "b"})), "{'a': 'b'}");
-    }
 
     #[test]
     fn validation_messages_match_jsonschema() {
@@ -1279,13 +1173,13 @@ mod tests {
         assert_eq!(
             validate_arguments(&json!({"a": 1}), &schema),
             Err(ValidationFailure::Instance(
-                "'b' is a required property".to_string()
+                "\"b\" is a required property".to_string()
             ))
         );
         assert_eq!(
             validate_arguments(&json!({"a": 1, "b": "two"}), &schema),
             Err(ValidationFailure::Instance(
-                "'two' is not of type 'number'".to_string()
+                "\"two\" is not of type \"number\"".to_string()
             ))
         );
         assert_eq!(
@@ -1297,7 +1191,7 @@ mod tests {
         assert_eq!(
             validate_arguments(&json!({"x": 1, "y": 2}), &strict),
             Err(ValidationFailure::Instance(
-                "Additional properties are not allowed ('x', 'y' were unexpected)".to_string()
+                "Additional properties are not allowed (\"x\", \"y\" were unexpected)".to_string()
             ))
         );
 
@@ -1305,7 +1199,9 @@ mod tests {
             json!({"type": "object", "properties": {"name": {"type": "string", "minLength": 2}}});
         assert_eq!(
             validate_arguments(&json!({"name": "x"}), &short),
-            Err(ValidationFailure::Instance("'x' is too short".to_string()))
+            Err(ValidationFailure::Instance(
+                "\"x\" is too short".to_string()
+            ))
         );
 
         let integer = json!({"type": "integer"});
@@ -1347,7 +1243,7 @@ mod tests {
         assert_eq!(
             validate_arguments(&tree, &schema),
             Err(ValidationFailure::Instance(
-                "'x' is not of type 'integer'".to_string()
+                "\"x\" is not of type \"integer\"".to_string()
             ))
         );
     }
@@ -1371,7 +1267,7 @@ mod tests {
         assert_eq!(
             validate_arguments(&json!({"id": "../../etc/passwd"}), &schema),
             Err(ValidationFailure::Instance(
-                "'../../etc/passwd' does not match '^[a-z0-9-]+$'".to_string()
+                "\"../../etc/passwd\" does not match \"^[a-z0-9-]+$\"".to_string()
             ))
         );
         assert_eq!(validate_arguments(&json!({"id": "abc-1"}), &schema), Ok(()));
@@ -1402,19 +1298,19 @@ mod tests {
         assert_eq!(
             validate_arguments(&json!({"x-a": "one"}), &schema),
             Err(ValidationFailure::Instance(
-                "'one' is not of type 'integer'".to_string()
+                "\"one\" is not of type \"integer\"".to_string()
             ))
         );
         assert_eq!(
             validate_arguments(&json!({"other": 1}), &schema),
             Err(ValidationFailure::Instance(
-                "'other' does not match any of the regexes: '^x-'".to_string()
+                "\"other\" does not match any of the regexes: \"^x-\"".to_string()
             ))
         );
         assert_eq!(
             validate_arguments(&json!({"b": 1, "a": 2}), &schema),
             Err(ValidationFailure::Instance(
-                "'a', 'b' do not match any of the regexes: '^x-'".to_string()
+                "\"a\", \"b\" do not match any of the regexes: \"^x-\"".to_string()
             ))
         );
         // additionalProperties as a schema applies only to non-matching keys.
@@ -1430,7 +1326,7 @@ mod tests {
         assert_eq!(
             validate_arguments(&json!({"s": 1}), &typed),
             Err(ValidationFailure::Instance(
-                "1 is not of type 'string'".to_string()
+                "1 is not of type \"string\"".to_string()
             ))
         );
     }

@@ -56,7 +56,7 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
 
 ### Streaming one-shot query
 
-`stream_query` is the Python `query()` async iterator: it yields each
+`stream_query` is the TS `query()` async iterator: it yields each
 `Message` as it arrives. The prompt is a string or a `QueryPrompt::messages`
 stream of raw stream-json frames.
 
@@ -109,7 +109,7 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
 
 ## Interactive client
 
-`ClaudeAgentClient` (alias `ClaudeSDKClient`) mirrors the Python client:
+`ClaudeAgentClient` is the TS `Query` handle:
 `connect()`, send prompts and control requests, read messages, then
 `disconnect()`. `receive_response()` and `receive_messages()` return a
 `MessageStream` (a `BoxStream` of `Result<Message>`) that does not borrow the
@@ -149,7 +149,7 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
 
 Control methods take `&self`: `interrupt`, `set_permission_mode`, `set_model`,
 `rewind_files`, `reconnect_mcp_server`, `toggle_mcp_server`, `stop_task`,
-`get_mcp_status`, `get_context_usage` and `get_server_info`. Prompts accept
+`get_mcp_status`, `get_context_usage` and `initialization_result`. Prompts accept
 `impl Into<UserMessageInput>`, so text and images can be combined:
 
 ```rust,no_run
@@ -206,7 +206,8 @@ without managing a client yourself.
 
 ## Configuration
 
-`ClaudeAgentOptions::builder()` covers the Python `ClaudeAgentOptions` fields.
+`ClaudeAgentOptions::builder()` covers the TS `Options` fields (see
+`parity/CHECKLIST.md` for gaps).
 
 ```rust
 use sei_claude_agent_sdk::{
@@ -251,7 +252,7 @@ Option areas include:
 - model, fallback model, betas, thinking, effort, task/USD budgets, output format
 - system prompt: text, `SystemPromptPreset`, `SystemPromptCustom`
   (`system_prompt_custom`, with `with_snapshot`) or `SystemPromptFile`; the
-  setters are mutually exclusive, like the Python union
+  setters are mutually exclusive, like the TS union
 - tools / tools preset, allowed/disallowed tools, permission mode,
   `can_use_tool`, `permission_prompt_tool_name`
 - hooks (with `on_failure`) and hook event forwarding
@@ -267,8 +268,8 @@ Option areas include:
 ## SDK MCP servers
 
 Tools run in-process and are served to the CLI over the control protocol.
-Handlers can be sync (`tool`) or async (`async_tool`, the Python `@tool`
-decorator) and return an `SdkMcpToolResult`. Arguments are validated against
+Handlers can be sync (`tool`) or async (`async_tool`, like TS
+`tool()`) and return an `SdkMcpToolResult`. Arguments are validated against
 the input schema before the handler runs.
 
 ```rust
@@ -332,7 +333,7 @@ let options = ClaudeAgentOptions::builder()
 `can_use_tool` works with both the client and one-shot queries; the SDK keeps
 the control channel open for the callback. It cannot be combined with
 `permission_prompt_tool_name`, and a `tracing` warning is logged when
-`allowed_tools` or `BypassPermissions` would shadow it, as in Python.
+`allowed_tools` or `BypassPermissions` would shadow it, as in TS.
 
 ## Hooks
 
@@ -381,7 +382,7 @@ instead of counting as no decision.
 
 ## Sessions
 
-Local transcript helpers read `~/.claude/projects` and return the Python
+Local transcript helpers read `~/.claude/projects` and return the TS
 shapes: `SDKSessionInfo` and `SessionMessage`.
 
 ```rust,no_run

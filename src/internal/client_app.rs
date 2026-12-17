@@ -1,9 +1,8 @@
-//! App label handling for the Claude Code subprocess (Python
-//! `_internal/_client_app.py`).
+//! App label handling for the Claude Code subprocess.
 //!
 //! `CLAUDE_AGENT_SDK_CLIENT_APP` carries the developer's explicit
 //! `ClaudeAgentOptions::client_app`. `CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP`
-//! carries a label the SDK works out itself; upstream gates derivation on a
+//! carries a label the SDK works out itself; the TS SDK gates derivation on a
 //! Claude Code version no release meets yet (`999.0.0`), so the Rust SDK never
 //! derives one. It still strips an inherited derived label, which names an
 //! outer SDK session's app rather than this one.

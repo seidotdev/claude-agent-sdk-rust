@@ -1,4 +1,4 @@
-//! Background control-protocol runtime (Python `_internal/query.py` `Query`).
+//! Background control-protocol runtime (the TS `Query` internals).
 //!
 //! Once connected, a session is driven by two tasks:
 //!
@@ -67,11 +67,11 @@ const DEFERRING_TASK_TYPES: [&str; 2] = ["local_agent", "local_workflow"];
 const RUN_END_CEILING_ENV: &str = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS";
 /// The CLI's default wait for background work once stdin is closed.
 pub(crate) const DEFAULT_RUN_END_CEILING_MS: u64 = 600_000;
-/// The longest ceiling honored (~24.8 days), as upstream.
+/// The longest ceiling honored (~24.8 days): the largest 32-bit signed millisecond timer.
 const MAX_RUN_END_CEILING_MS: u64 = (1 << 31) - 1;
 
-/// Read `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` as the CLI will see it
-/// (Python `run_end_ceiling_ms`): `options.env` overrides the process env;
+/// Read `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` as the CLI will see it:
+/// `options.env` overrides the process env;
 /// `0` means no limit; anything that is not a non-negative integer means the
 /// 10-minute default.
 pub(crate) fn run_end_ceiling_ms(options_env: &HashMap<String, String>) -> u64 {
@@ -97,13 +97,13 @@ pub(crate) struct RuntimeConfig {
     pub verbatim_prompts: bool,
     /// SDK MCP servers, hooks or `can_use_tool` are configured: the CLI may
     /// send control requests that need a reply, so stdin stays open until
-    /// the run ends (Python `_has_bidirectional_needs`).
+    /// the run ends.
     pub bidirectional: bool,
 }
 
 impl RuntimeConfig {
     /// `default_transport` enables the version check the subprocess
-    /// transport performs upstream (it does not apply to custom transports).
+    /// transport performs (it does not apply to custom transports).
     pub(crate) fn from_options(options: &ClaudeAgentOptions, default_transport: bool) -> Self {
         Self {
             callbacks: ControlCallbacks::from_options(options),
@@ -184,7 +184,7 @@ impl Event {
     }
 }
 
-/// When the run is over (Python's `_run_ended_event` bookkeeping).
+/// When the run is over.
 struct RunState {
     result_received: bool,
     /// The CLI's latest `session_state_changed` state; `None` while it sends
@@ -253,7 +253,7 @@ impl RunState {
         }
     }
 
-    /// Python `_track_task_lifecycle`.
+    /// Track background task start and end from task messages.
     fn track_task_lifecycle(&mut self, message: &Value) {
         let Some(task_id) = message.get("task_id").and_then(truthy_key) else {
             return;
@@ -359,7 +359,7 @@ impl Shared {
         rx.await.map_err(|_| not_ready_error())?
     }
 
-    /// Close stdin (Python `transport.end_input()`).
+    /// Close stdin.
     pub(crate) async fn end_input(&self) -> Result<()> {
         let (reply, rx) = oneshot::channel();
         self.cmd_tx
@@ -434,8 +434,7 @@ impl Shared {
         }
     }
 
-    /// Send a control request and wait for its response (Python
-    /// `Query._send_control_request`).
+    /// Send a control request and wait for its response.
     pub(crate) async fn send_control_request(
         &self,
         request: Value,
@@ -445,7 +444,7 @@ impl Shared {
         self.finish_control_request(call, timeout).await
     }
 
-    /// Restart the run-end ceiling (Python `_arm_run_end_ceiling`).
+    /// Restart the run-end ceiling.
     fn arm_ceiling(self: &Arc<Self>, run: &mut RunState) {
         run.clear_ceiling();
         if self.ceiling_ms == 0
@@ -481,14 +480,14 @@ impl Shared {
         run.ceiling_task = Some(task.abort_handle());
     }
 
-    /// Python `_rearm_run_end_ceiling_between_turns`.
+    /// Re-arm the run-end ceiling between turns.
     fn rearm_ceiling_between_turns(self: &Arc<Self>, run: &mut RunState) {
         if run.result_received && !run.state_is_none_or_idle() && !run.state_is("requires_action") {
             self.arm_ceiling(run);
         }
     }
 
-    /// Python `_on_session_state`.
+    /// Record a `session_state_changed` state.
     fn on_session_state(self: &Arc<Self>, run: &mut RunState, state: Option<&Value>) {
         run.session_state = state.filter(|state| !state.is_null()).cloned();
         if run.state_is("idle") {
@@ -505,8 +504,7 @@ impl Shared {
         }
     }
 
-    /// Wait for the end of the run (when bidirectional), then close stdin
-    /// (Python `wait_for_result_and_end_input`).
+    /// Wait for the end of the run (when bidirectional), then close stdin.
     pub(crate) async fn wait_for_result_and_end_input(&self) -> Result<()> {
         if self.bidirectional {
             let event = Arc::clone(&lock(&self.run).run_ended);
@@ -521,7 +519,7 @@ impl Shared {
     }
 
     /// Write every prompt from `stream`, then close stdin once the run ends,
-    /// or at once if nothing was written (Python `stream_input`).
+    /// or at once if nothing was written.
     pub(crate) async fn stream_input<S>(&self, stream: S)
     where
         S: Stream<Item = Value>,
@@ -529,8 +527,8 @@ impl Shared {
         futures::pin_mut!(stream);
         let mut written = 0usize;
         loop {
-            // A panicking prompt stream is the Rust form of upstream's
-            // raising iterator: stop reading it, but still close stdin, or
+            // A panicking prompt stream is like a throwing async iterator:
+            // stop reading it, but still close stdin, or
             // the CLI would wait for input forever.
             let message = match AssertUnwindSafe(stream.next()).catch_unwind().await {
                 Ok(Some(message)) => message,
@@ -762,11 +760,11 @@ impl Runtime {
         background.push(task.abort_handle());
     }
 
-    /// Close the session (Python `Query.close`): stop the router (final
+    /// Close the session: stop the router (final
     /// transcript-mirror flush), cancel in-flight handlers and background
     /// tasks, then close the transport. Returns the transport.
     ///
-    /// The close runs in its own task (Python shields `Query.close`): a
+    /// The close runs in its own task: a
     /// caller that stops waiting, for example under a timeout, must not
     /// leave the handlers, the ceiling and the CLI process half torn down.
     pub(crate) async fn close(self) -> (Result<()>, Option<Box<dyn Transport>>) {
@@ -853,7 +851,7 @@ pub(crate) struct InitCall {
 /// awaited, never between items: a stream that is kept alive but no longer
 /// polled (say, a `receive_response()` loop the caller broke out of to
 /// interrupt) must not block a later receive. Streams polled concurrently
-/// share the queue, as upstream's iterators share one memory stream.
+/// share the queue.
 fn message_stream(
     messages: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<StreamItem>>>,
     stop_at_result: bool,
@@ -1006,7 +1004,7 @@ async fn router_loop(
         }
     };
 
-    // Python's reader `finally`: flush what the mirror still holds (its
+    // Reader teardown: flush what the mirror still holds (its
     // errors reach the consumer before any fatal error), end the run for
     // good, and close the message stream.
     if AssertUnwindSafe(flush_mirror(&mut state))
@@ -1070,7 +1068,7 @@ impl Drop for RouterTeardown<'_> {
     }
 }
 
-/// Route one stdout frame (Python `Query._read_messages` loop body).
+/// Route one stdout frame.
 async fn route_frame(
     shared: &Arc<Shared>,
     state: &mut RouterState,

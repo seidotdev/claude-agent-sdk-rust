@@ -1,4 +1,4 @@
-//! Ports of upstream `tests/test_sessions.py::TestBuildConversationChain`.
+//! Conversation-chain tests.
 
 use super::chain::{build_conversation_chain, Entry};
 use serde_json::{json, Value};
@@ -7,7 +7,7 @@ fn obj(value: Value) -> Entry {
     value.as_object().unwrap().clone()
 }
 
-/// `_parallel_tool_turn`: one response with `tools` parallel calls, results
+/// One response with `tools` parallel calls, results
 /// written in `result_order`.
 fn parallel_turn(parent: &str, tools: usize, result_order: &[usize]) -> (Vec<Entry>, Vec<Entry>) {
     let mut calls: Vec<Entry> = Vec::new();

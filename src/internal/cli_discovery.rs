@@ -116,12 +116,12 @@ pub(crate) fn reject_windows_batch_cli(cli_path: &str, windows: bool) -> Result<
     }
     Err(CLIConnectionError::new(format!(
         "Refusing to execute batch script {}: Windows runs .bat/.cmd files via cmd.exe, which can execute commands injected through CLI arguments, and no reliable escaping for cmd.exe exists. Use a native claude executable instead: install Claude Code natively (irm https://claude.ai/install.ps1 | iex), or point ClaudeAgentOptions::cli_path at a claude.exe.",
-        crate::internal::cli_args::py_repr(cli_path)
+        serde_json::Value::from(cli_path)
     ))
     .into())
 }
 
-/// Python `re.match(r"(\d{1,9})\.(\d{1,9})\.(\d{1,9})", version)`.
+/// The leading `MAJOR.MINOR.PATCH` of a version string (up to 9 digits each).
 pub(crate) fn parse_version_prefix(version: &str) -> Option<(u64, u64, u64)> {
     fn digits(s: &str, then_dot: bool) -> Option<(u64, &str)> {
         let len = s.bytes().take_while(u8::is_ascii_digit).count();
@@ -148,7 +148,7 @@ pub(crate) fn version_check_skipped() -> bool {
     std::env::var_os(SKIP_VERSION_CHECK_ENV).is_some_and(|value| !value.is_empty())
 }
 
-/// The warnings the Python SDK logs for a `system`/`init` message's
+/// The warnings the SDK logs for a `system`/`init` message's
 /// `claude_code_version`. Returns `None` when `message` is not an init
 /// message.
 pub(crate) fn claude_version_warnings(
@@ -243,7 +243,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fallback_locations_match_python_sdk_order() {
+    fn fallback_locations_order() {
         let home = PathBuf::from("/home/alice");
         let locations = fallback_cli_locations(&home);
 
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn not_found_messages_match_python_sdk() {
+    fn not_found_messages() {
         let unix = cli_not_found_message(false);
         assert!(unix.starts_with("Claude Code not found. Install with:\n  npm install -g @anthropic-ai/claude-code\n\nIf already installed locally, try:\n  export PATH=\"$HOME/node_modules/.bin:$PATH\"\n\nOr provide the path via ClaudeAgentOptions:\n"));
         let windows = cli_not_found_message(true);
@@ -295,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn batch_cli_detection_matches_python_rules() {
+    fn batch_cli_detection() {
         for path in [
             "claude.cmd",
             "C:\\npm\\claude.CMD",
@@ -317,11 +317,11 @@ mod tests {
         let err = reject_windows_batch_cli("claude.cmd", true).unwrap_err();
         assert!(err
             .to_string()
-            .contains("Refusing to execute batch script 'claude.cmd'"));
+            .contains(r#"Refusing to execute batch script "claude.cmd""#));
     }
 
     #[test]
-    fn parses_version_like_python_regex_match() {
+    fn parses_version_prefix() {
         assert_eq!(parse_version_prefix("2.1.110"), Some((2, 1, 110)));
         assert_eq!(parse_version_prefix("2.0.0 (Claude Code)"), Some((2, 0, 0)));
         assert_eq!(

@@ -1,4 +1,4 @@
-//! Local-disk `fork_session` (upstream `_internal/session_mutations.py`).
+//! Local-disk `fork_session`.
 
 use crate::error::{ClaudeSDKError, Result};
 use crate::internal::sessions_fs::find_session_file_with_dir;
@@ -7,7 +7,6 @@ use crate::sessions::fork_core::{
     ForkSessionResult,
 };
 use crate::sessions::paths::is_valid_uuid;
-use crate::sessions::py_json;
 
 /// Fork a session into a new branch with fresh UUIDs. The fork is written next
 /// to the source transcript as `<new id>.jsonl` (mode 0600, never
@@ -62,7 +61,7 @@ pub async fn fork_session(
 
     let mut data = entries
         .iter()
-        .map(py_json::dumps_compact)
+        .map(|entry| serde_json::to_string(entry).expect("JSON values always serialize"))
         .collect::<Vec<_>>()
         .join("\n");
     data.push('\n');

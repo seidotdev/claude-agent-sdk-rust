@@ -13,7 +13,7 @@ impl ClaudeAgentOptionsBuilder {
     }
 
     /// Explicit tool list (`--tools a,b`). Replaces any preset set earlier
-    /// (Python's single `tools` field: last assignment wins).
+    /// (one `tools` option, as in TS: last assignment wins).
     pub fn tools(mut self, tools: Vec<String>) -> Self {
         self.options.tools = tools;
         self.options.tools_set = true;
@@ -63,15 +63,14 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
-    /// Set the system prompt from any form of the Python union.
+    /// Set the system prompt from any of its forms.
     pub fn system_prompt_config(mut self, prompt: impl Into<SystemPrompt>) -> Self {
         self.options.set_system_prompt(prompt);
         self
     }
 
-    /// Add or replace one external MCP server. Like assigning a key in
-    /// Python's `mcp_servers` dict, this replaces an SDK server of the same
-    /// name.
+    /// Add or replace one external MCP server. Like assigning a key in TS
+    /// `mcpServers`, this replaces an SDK server of the same name.
     pub fn mcp_server(mut self, name: impl Into<String>, config: MCPServerConfig) -> Self {
         let name = name.into();
         if !matches!(config, MCPServerConfig::Sdk { .. }) {
@@ -94,8 +93,8 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
-    /// Register a user-implemented in-process MCP server (Python passes any
-    /// `McpServer` instance in `McpSdkServerConfig.instance`). Every JSON-RPC
+    /// Register a user-implemented in-process MCP server (TS passes an
+    /// `McpServer` instance in `McpSdkServerConfigWithInstance.instance`). Every JSON-RPC
     /// message from the CLI is forwarded to `server`; the SDK still answers
     /// notifications, rejects duplicate in-flight ids and handles
     /// cancellation. Equivalent to
@@ -314,7 +313,7 @@ impl ClaudeAgentOptionsBuilder {
     }
 
     /// Add an extra CLI flag. Setting a flag again replaces its value in
-    /// place, keeping its original position (Python dict semantics).
+    /// place, keeping its original position.
     pub fn extra_arg(mut self, key: impl Into<String>, value: Option<String>) -> Self {
         let key = key.into();
         if let Some(entry) = self

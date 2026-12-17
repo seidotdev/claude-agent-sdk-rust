@@ -5,7 +5,7 @@ type JsonMap = serde_json::Map<String, serde_json::Value>;
 /// Base error type for SDK-specific failures.
 ///
 /// `Display` of the wrapper variants is the wrapped error's own message
-/// (Python's `str(e)` is the bare message, with no category prefix).
+/// (the bare message, with no category prefix).
 #[derive(Debug, Error)]
 pub enum ClaudeSDKError {
     #[error(transparent)]
@@ -63,8 +63,7 @@ impl From<CLINotFoundError> for ClaudeSDKError {
 }
 
 impl ClaudeSDKError {
-    /// `true` for errors Python raises as `CLIConnectionError` (including its
-    /// `CLINotFoundError` subclass).
+    /// `true` for connection errors, `CLINotFoundError` included.
     pub fn is_connection_error(&self) -> bool {
         matches!(
             self,
@@ -72,8 +71,7 @@ impl ClaudeSDKError {
         )
     }
 
-    /// `true` for errors Python raises as `ProcessError` (including its
-    /// `ResultError` subclass), so `except ProcessError` style handling
+    /// `true` for process errors, `ResultError` included, so one check
     /// catches both.
     pub fn is_process_error(&self) -> bool {
         matches!(self, ClaudeSDKError::Process(_) | ClaudeSDKError::Result(_))
@@ -141,7 +139,7 @@ impl Default for CLINotFoundError {
 
 impl CLINotFoundError {
     /// Build an error with a message and CLI path; an empty path is treated as
-    /// absent (Python's falsy `cli_path`).
+    /// absent.
     pub fn new(message: impl Into<String>, cli_path: impl Into<String>) -> Self {
         let cli_path = cli_path.into();
         Self {
@@ -196,8 +194,8 @@ impl ProcessError {
     }
 }
 
-/// Normalize the `errors` field of a `result` frame to clean strings
-/// (Python `_normalize_result_errors`): a bare string becomes `[s]`, a
+/// Normalize the `errors` field of a `result` frame to clean strings:
+/// a bare string becomes `[s]`, a
 /// non-list becomes `[]`, non-string and blank entries are dropped, the rest
 /// are trimmed.
 pub(crate) fn normalize_result_errors(raw: Option<&serde_json::Value>) -> Vec<String> {
@@ -221,8 +219,8 @@ pub(crate) fn normalize_result_errors(raw: Option<&serde_json::Value>) -> Vec<St
     }
 }
 
-/// Pick the most informative text from a `result` frame with `is_error`
-/// (Python `_internal/query.py::_error_result_text`): normalized `errors`
+/// Pick the most informative text from a `result` frame with `is_error`:
+/// normalized `errors`
 /// joined with `"; "`, then the trimmed `result`, then a non-`"success"`
 /// `subtype`, then `"API error (HTTP {status})"`, else `"unknown error"`.
 pub(crate) fn error_result_text(data: &JsonMap) -> String {
@@ -334,8 +332,7 @@ impl ResultError {
 }
 
 /// Tracks the most recent `result` frame with `is_error: true` so the
-/// trailing [`ProcessError`] can be replaced by a [`ResultError`] (Python
-/// `Query._last_error_result`).
+/// trailing [`ProcessError`] can be replaced by a [`ResultError`].
 ///
 /// Feed every non-control message to [`ErrorResultTracker::observe`]; pass
 /// the transport's terminal error through [`ErrorResultTracker::replace`].
@@ -352,8 +349,8 @@ impl ErrorResultTracker {
     /// Record a raw stdout message. A result sets (is_error) or clears the
     /// remembered payload; any other message except `system` /
     /// `session_state_changed` clears it. Control frames and
-    /// `transcript_mirror` frames are ignored (upstream routes them before
-    /// this bookkeeping).
+    /// `transcript_mirror` frames are ignored (they are routed before this
+    /// bookkeeping).
     pub(crate) fn observe(&mut self, message: &serde_json::Value) {
         let msg_type = message.get("type").and_then(|value| value.as_str());
         match msg_type {

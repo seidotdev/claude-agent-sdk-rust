@@ -5,11 +5,11 @@ use sei_claude_agent_sdk::{
     get_subagent_messages, get_subagent_messages_from_store, initialize_server, list_sessions,
     list_sessions_from_store, list_subagents, list_subagents_from_store, query_messages,
     rename_session, rename_session_via_store, tag_session, tag_session_via_store,
-    tool_with_annotations, ClaudeSDKClient, ContextUsageCategory, ContextUsageResponse,
-    ForkSessionResult, ListSessionsOptions, LocalForkSessionResult, MCPToolAnnotations,
-    McpServerInfo, McpServerStatus, McpStatusResponse, McpToolAnnotations, McpToolInfo,
-    SDKSessionInfo, SDKSessionMessage, SdkMcpTool, SessionInfo, SessionMessage,
-    SessionMutationOptions, SessionQueryOptions, SimpleMCPServer, StderrCallback, VERSION,
+    tool_with_annotations, ContextUsageCategory, ContextUsageResponse, ForkSessionResult,
+    ListSessionsOptions, LocalForkSessionResult, MCPToolAnnotations, McpServerInfo,
+    McpServerStatus, McpStatusResponse, McpToolAnnotations, McpToolInfo, SDKSessionInfo,
+    SDKSessionMessage, SdkMcpTool, SessionInfo, SessionMessage, SessionMutationOptions,
+    SessionQueryOptions, SimpleMCPServer, StderrCallback, TS_SDK_PARITY_VERSION, VERSION,
 };
 
 #[test]
@@ -68,7 +68,6 @@ fn session_helpers_are_exported_at_crate_root() {
     let _ = std::mem::size_of::<SimpleMCPServer>();
     let _ = std::mem::size_of::<SdkMcpTool>();
     let _ = std::mem::size_of::<StderrCallback>();
-    let _ = std::mem::size_of::<ClaudeSDKClient>();
     let _ = std::mem::size_of::<McpServerStatus>();
     let _ = std::mem::size_of::<McpServerInfo>();
     let _ = std::mem::size_of::<McpStatusResponse>();
@@ -110,6 +109,7 @@ fn session_helpers_are_exported_at_crate_root() {
     assert_eq!(payload["isAutoCompactEnabled"], true);
     assert_eq!(payload["deferredBuiltinTools"], serde_json::json!([]));
     assert!(!VERSION.is_empty());
+    let _: &str = TS_SDK_PARITY_VERSION;
 
     // task_updated lifecycle helpers.
     assert!(sei_claude_agent_sdk::is_terminal_task_status("completed"));

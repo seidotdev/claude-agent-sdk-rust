@@ -14,7 +14,6 @@ pub(crate) mod chain;
 pub(crate) mod fork_core;
 pub(crate) mod lite;
 pub(crate) mod paths;
-pub(crate) mod py_json;
 pub(crate) mod sanitize;
 
 pub mod store;
@@ -30,13 +29,13 @@ pub use fork_core::ForkSessionResult;
 mod chain_tests;
 
 /// Former name of the local session metadata type; local listings now return
-/// the same [`SDKSessionInfo`] shape as Python's `list_sessions()`.
+/// the same [`SDKSessionInfo`] shape as `list_sessions()`.
 pub type SessionInfo = SDKSessionInfo;
 
 /// Former name of the fork result returned by [`fork_session`].
 pub type LocalForkSessionResult = ForkSessionResult;
 
-/// A user or assistant message from a session transcript (Python
+/// A user or assistant message from a session transcript (TS
 /// `SessionMessage`), returned by the local and store-backed readers.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionMessage {

@@ -143,8 +143,8 @@ pub enum ThinkingConfigType {
     Disabled,
 }
 
-/// How thinking content is returned (Python `ThinkingDisplay`,
-/// `"summarized" | "omitted"`). Sent as `--thinking-display`.
+/// How thinking content is returned (TS `ThinkingConfig.display`,
+/// `'summarized' | 'omitted'`). Sent as `--thinking-display`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThinkingDisplay {
@@ -164,8 +164,7 @@ impl ThinkingDisplay {
 
 /// Controls how much effort Claude puts into its response.
 ///
-/// Mirrors the upstream Python `EffortLevel` literal
-/// (`"low" | "medium" | "high" | "xhigh" | "max"`). Serializes to the bare
+/// TS `EffortLevel` (`'low' | 'medium' | 'high' | 'xhigh' | 'max'`). Serializes to the bare
 /// lowercase string the CLI expects for `--effort`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -190,7 +189,7 @@ impl EffortLevel {
     }
 }
 
-/// `AgentDefinition.effort` (Python `EffortLevel | int`): a named effort
+/// `AgentDefinition.effort` (TS `EffortLevel | number`): a named effort
 /// level or an explicit token count. Serializes to the bare string or number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -233,8 +232,7 @@ pub fn is_terminal_task_status(status: &str) -> bool {
 open_string_enum! {
     /// Connection status of an MCP server in a `get_mcp_status` response.
     /// Unknown values are preserved in [`MCPServerConnectionStatus::Other`]
-    /// (Python returns the raw dict, so a new CLI status never fails the
-    /// whole call).
+    /// (so a new CLI status never fails the whole call).
     pub enum MCPServerConnectionStatus {
         Connected => "connected",
         Failed => "failed",
@@ -246,10 +244,10 @@ open_string_enum! {
 
 // MCP Server Config Types (tagged enum pattern)
 
-/// An external MCP server (Python `McpServerConfig` minus the in-process
+/// An external MCP server (TS `McpServerConfig` minus the in-process
 /// `sdk` instance, which lives in `ClaudeAgentOptions::sdk_mcp_servers`).
 ///
-/// Like Python's `McpStdioServerConfig`, `type` is optional for stdio
+/// As in TS `McpStdioServerConfig`, `type` is optional for stdio
 /// servers on input: `{"command": "..."}` deserializes as [`Self::Stdio`].
 /// Serialization always writes `type`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -309,10 +307,10 @@ pub struct ToolsPreset {
     pub preset: String,
 }
 
-/// System prompt preset configuration (Python `SystemPromptPreset`).
+/// System prompt preset configuration (TS `systemPrompt: {type: 'preset'}`).
 ///
-/// Serde keys match the Python TypedDict (`exclude_dynamic_sections`, snake
-/// case); the camelCase `excludeDynamicSections` is also accepted on input.
+/// Serde keys are camelCase as in TS (`excludeDynamicSections`); the snake
+/// case `exclude_dynamic_sections` is also accepted on input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SystemPromptPreset {
     /// Always `"preset"`.
@@ -326,7 +324,8 @@ pub struct SystemPromptPreset {
     /// initialize request's `excludeDynamicSections`.
     #[serde(
         default,
-        alias = "excludeDynamicSections",
+        rename = "excludeDynamicSections",
+        alias = "exclude_dynamic_sections",
         skip_serializing_if = "Option::is_none"
     )]
     pub exclude_dynamic_sections: Option<bool>,
@@ -379,19 +378,19 @@ pub struct SystemPromptFile {
     pub path: String,
 }
 
-/// Extended thinking configuration (the Python `ThinkingConfigAdaptive |
-/// ThinkingConfigEnabled | ThinkingConfigDisabled` union, discriminated by
-/// `type`).
+/// Extended thinking configuration (the TS `ThinkingConfig` union,
+/// discriminated by `type`).
 ///
-/// Serde keys match the Python TypedDicts (`budget_tokens`, snake case); the
-/// camelCase `budgetTokens` is also accepted on input.
+/// Serde keys are camelCase as in TS (`budgetTokens`); the snake case
+/// `budget_tokens` is also accepted on input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThinkingConfig {
     pub r#type: ThinkingConfigType,
     /// Required by `enabled` (sent as `--max-thinking-tokens`).
     #[serde(
         default,
-        alias = "budgetTokens",
+        rename = "budgetTokens",
+        alias = "budget_tokens",
         skip_serializing_if = "Option::is_none"
     )]
     pub budget_tokens: Option<i32>,
@@ -410,7 +409,7 @@ impl ThinkingConfig {
         }
     }
 
-    /// `{"type": "enabled", "budget_tokens": budget_tokens}`.
+    /// `{"type": "enabled", "budgetTokens": budget_tokens}`.
     pub fn enabled(budget_tokens: i32) -> Self {
         Self {
             r#type: ThinkingConfigType::Enabled,
@@ -447,7 +446,7 @@ pub struct PermissionRuleValue {
     pub rule_content: Option<String>,
 }
 
-/// A permission update (Python `PermissionUpdate`).
+/// A permission update (TS `PermissionUpdate`).
 ///
 /// Every enum-typed field keeps values from a newer CLI verbatim (`Other`), so
 /// suggestions round-trip unchanged. Use [`PermissionUpdate::to_dict`] to
@@ -691,10 +690,10 @@ pub struct ContextUsageResponse {
 
 // MCP Server Status Config (tagged enum)
 
-/// Server configuration as reported by `get_mcp_status` (Python
+/// Server configuration as reported by `get_mcp_status` (TS
 /// `McpServerStatusConfig`).
 ///
-/// Deserialization is lenient, like Python (which returns the raw dict): a
+/// Deserialization is lenient: a
 /// stdio config without `type` parses as [`Self::Stdio`], and a config of
 /// any other or unexpected shape is kept as [`Self::Other`] rather than
 /// failing the whole response.

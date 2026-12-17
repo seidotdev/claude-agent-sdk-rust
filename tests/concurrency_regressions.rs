@@ -245,7 +245,7 @@ async fn cancelled_connect_leaves_the_client_disconnected_not_wedged() {
 
     // The half-started session is torn down, not left behind.
     transport.wait_until("transport closed", |s| s.closed).await;
-    assert!(client.get_server_info().is_err());
+    assert!(client.initialization_result().is_err());
     // A later connect must not report success over a dead session.
     let reconnect = client.connect().await;
     assert!(

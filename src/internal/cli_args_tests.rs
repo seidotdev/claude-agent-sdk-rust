@@ -6,7 +6,7 @@ use crate::types::{
 };
 
 #[test]
-fn empty_tools_list_serializes_to_disable_all_tools_like_python_sdk() {
+fn empty_tools_list_serializes_to_disable_all_tools() {
     let args = args_for(ClaudeAgentOptions::builder().tools(Vec::new()).build());
 
     assert_eq!(
@@ -45,7 +45,7 @@ fn serializes_permission_mode_and_betas_as_cli_wire_values() {
 }
 
 #[test]
-fn serializes_thinking_and_json_schema_like_python_sdk() {
+fn serializes_thinking_and_json_schema() {
     let mut schema = serde_json::Map::new();
     schema.insert(
         "type".to_string(),
@@ -116,7 +116,7 @@ fn disabled_thinking_does_not_forward_display() {
 }
 
 #[test]
-fn serializes_current_python_sdk_session_and_control_flags() {
+fn serializes_session_and_control_flags() {
     let options = ClaudeAgentOptions::builder()
         .session_id("session-123")
         .task_budget_total(100_000)
@@ -161,7 +161,7 @@ fn can_use_tool_defaults_permission_prompt_tool_to_stdio() {
 }
 
 #[test]
-fn serializes_mcp_servers_raw_config_like_python_sdk() {
+fn serializes_mcp_servers_raw_config() {
     let json_config = r#"{"mcpServers":{"server":{"type":"stdio","command":"test"}}}"#;
     let args = args_for(
         ClaudeAgentOptions::builder()
@@ -191,7 +191,7 @@ fn serializes_mcp_servers_raw_config_like_python_sdk() {
 }
 
 #[test]
-fn skills_config_adds_skill_tool_and_default_setting_sources() {
+fn skills_config_adds_skill_tool_without_setting_sources() {
     let options = ClaudeAgentOptions::builder()
         .allowed_tools(vec!["Read".to_string()])
         .skills(vec!["reviewer".to_string(), "planner".to_string()])
@@ -205,9 +205,8 @@ fn skills_config_adds_skill_tool_and_default_setting_sources() {
             .map(|window| window[1].as_str()),
         Some("Read,Skill(reviewer),Skill(planner)")
     );
-    assert!(args
-        .iter()
-        .any(|arg| arg == "--setting-sources=user,project"));
+    // TS sends --setting-sources only when set; skills do not imply it.
+    assert!(!args.iter().any(|arg| arg.starts_with("--setting-sources")));
 }
 
 #[test]
@@ -334,7 +333,7 @@ fn resume_and_session_id_use_single_equals_token_and_skip_empty() {
 }
 
 #[test]
-fn resume_session_at_and_drops_turn_flags_like_python_sdk() {
+fn resume_session_at_and_drops_turn_flags() {
     let args = args_for(
         ClaudeAgentOptions::builder()
             .resume("s1")
@@ -368,7 +367,7 @@ fn resume_session_at_and_drops_turn_flags_like_python_sdk() {
 }
 
 #[test]
-fn windows_metacharacter_check_matches_python_message() {
+fn windows_metacharacter_check_message() {
     use super::cli_args::reject_windows_cmd_metacharacters;
 
     assert!(reject_windows_cmd_metacharacters("resume", "a&b|c", false).is_ok());
@@ -376,7 +375,7 @@ fn windows_metacharacter_check_matches_python_message() {
     let err = reject_windows_cmd_metacharacters("session_id", "x|y&z&\n", true).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "session_id value 'x|y&z&\\n' contains characters that are unsafe to pass on a Windows command line: ['\\n', '&', '|']"
+        r#"session_id value "x|y&z&\n" contains characters that are unsafe to pass on a Windows command line: ["\n", "&", "|"]"#
     );
 }
 
@@ -405,7 +404,7 @@ fn extra_args_keep_insertion_order_position_and_equals_for_dash_values() {
 }
 
 #[test]
-fn argv_order_matches_python_build_command() {
+fn argv_order_is_stable() {
     let options = ClaudeAgentOptions::builder()
         .system_prompt("sys")
         .tools(vec!["Read".to_string()])
@@ -464,12 +463,12 @@ fn argv_order_matches_python_build_command() {
             "--input-format",
         ]
     );
-    assert_eq!(flag_value(&args, "--max-budget-usd"), Some("1.0"));
+    assert_eq!(flag_value(&args, "--max-budget-usd"), Some("1"));
     assert_eq!(&args[args.len() - 2..], &["--input-format", "stream-json"]);
 }
 
 #[test]
-fn truthiness_gates_match_python_sdk() {
+fn empty_values_are_not_sent() {
     let args = args_for(
         ClaudeAgentOptions::builder()
             .max_turns(0)
@@ -563,15 +562,15 @@ fn custom_system_prompt_uses_system_prompt_flag_and_setters_are_exclusive() {
 }
 
 #[test]
-fn skill_names_are_validated_like_python_sdk() {
+fn skill_names_are_validated() {
     let cases: &[(&str, &str)] = &[
         ("", "Skill names must be non-empty strings"),
         ("  ", "Skill names must be non-empty strings"),
         (
             " a",
-            "Invalid skill name ' a': leading or trailing whitespace",
+            "Invalid skill name \" a\": leading or trailing whitespace",
         ),
-        ("a,b", "Invalid skill name 'a,b': parentheses, commas"),
+        ("a,b", "Invalid skill name \"a,b\": parentheses, commas"),
         ("a(b)", "parentheses, commas, control characters"),
         ("a\u{7}b", "parentheses, commas, control characters"),
         ("a\u{feff}", "parentheses, commas, control characters"),

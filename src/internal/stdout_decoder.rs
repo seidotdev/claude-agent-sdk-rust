@@ -1,5 +1,4 @@
-//! NDJSON framing for the CLI's stdout, mirroring the Python SDK's
-//! `_LineFramer` + `_parse_stdout_line` (`_internal/transport/subprocess_cli.py`).
+//! NDJSON framing for the CLI's stdout.
 //!
 //! The CLI writes one JSON message per line. Bytes are buffered raw and split
 //! on `b'\n'`, so a multi-byte UTF-8 character straddling two reads is never
@@ -8,8 +7,8 @@
 //! does not parse as exactly one JSON value is an error. At EOF a residual
 //! tail is parsed, and dropped (not raised) when it is truncated JSON.
 //!
-//! A bad line does not cost the frames before it: as upstream yields each
-//! line as it is parsed, the frames that precede a corrupt or oversized line
+//! A bad line does not cost the frames before it: each line is yielded as
+//! it is parsed, so the frames that precede a corrupt or oversized line
 //! in the same chunk are delivered first, then the error. Decoding stops at
 //! the error.
 
