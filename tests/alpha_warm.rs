@@ -3,11 +3,12 @@
 
 mod support;
 
+use futures::channel::mpsc;
 use futures::StreamExt;
 use sei_claude_agent_sdk::alpha::{
     prewarm, prewarm_with_transport, startup_with_transport, ClaimOptions, SpareProcess,
 };
-use sei_claude_agent_sdk::{ClaudeAgentOptions, PermissionMode};
+use sei_claude_agent_sdk::{ClaudeAgentOptions, PermissionMode, QueryPrompt};
 use serde_json::{json, Value};
 use std::time::Duration;
 use support::{MockTransport, ReadItem};
@@ -62,6 +63,130 @@ async fn startup_initializes_before_the_prompt_then_runs_one_turn() {
         .wait_until("stdin closed", |state| state.input_closed)
         .await;
     drop(client);
+}
+
+fn user(text: &str) -> Value {
+    json!({"type": "user", "session_id": "", "parent_tool_use_id": null,
+           "message": {"role": "user", "content": text}})
+}
+
+/// A prompt stream the test feeds: each message is written as it comes,
+/// and stdin stays open until the stream ends.
+async fn assert_streamed_prompt(transport: &MockTransport, tx: mpsc::UnboundedSender<Value>) {
+    for (n, text) in ["one", "two"].into_iter().enumerate() {
+        tx.unbounded_send(user(text)).unwrap();
+        transport
+            .wait_until("prompt written", |state| {
+                state.writes_of("user").len() == n + 1
+            })
+            .await;
+        transport.push(support::result_frame());
+    }
+    let prompts: Vec<Value> = transport
+        .lock()
+        .writes_of("user")
+        .iter()
+        .map(|w| w["message"]["content"].clone())
+        .collect();
+    assert_eq!(prompts, [json!("one"), json!("two")]);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!transport.lock().input_closed, "stdin closed mid-stream");
+    drop(tx);
+    transport
+        .wait_until("stdin closed", |state| state.input_closed)
+        .await;
+}
+
+#[tokio::test]
+async fn startup_query_streams_messages_until_the_stream_ends() {
+    let transport = MockTransport::new();
+    let warm = startup_with_transport(ClaudeAgentOptions::default(), transport.boxed(), None)
+        .await
+        .unwrap();
+    let (tx, rx) = mpsc::unbounded();
+    let _client = warm.query(QueryPrompt::messages(rx)).await.unwrap();
+    assert_streamed_prompt(&transport, tx).await;
+}
+
+#[tokio::test]
+async fn streamed_claim_writes_messages_until_the_stream_ends() {
+    let transport = MockTransport::new();
+    transport.lock().auto_control_responses = true;
+    let mut spare = mock_spare(&transport).await;
+    let (tx, rx) = mpsc::unbounded();
+    let _client = spare
+        .claim(QueryPrompt::messages(rx), claim_at("/work"))
+        .await
+        .unwrap();
+    assert_streamed_prompt(&transport, tx).await;
+    tokio::time::timeout(WAIT, spare.claimed())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+fn startup_hook(subtype: &str, id: &str) -> Value {
+    json!({"type": "system", "subtype": subtype, "hook_id": id,
+           "hook_name": "SessionStart:startup", "hook_event": "SessionStart",
+           "uuid": "u", "session_id": "s"})
+}
+
+/// A CLI that has not answered initialize, with a SessionStart hook running
+/// when `hook` is set.
+fn stalled(hook: bool) -> MockTransport {
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    if hook {
+        transport.push(startup_hook("hook_started", "h1"));
+    }
+    transport
+}
+
+async fn startup_error(transport: &MockTransport, timeout_ms: Option<u64>) -> (String, u64) {
+    let started = tokio::time::Instant::now();
+    let error =
+        startup_with_transport(ClaudeAgentOptions::default(), transport.boxed(), timeout_ms)
+            .await
+            .err()
+            .expect("startup times out");
+    (error.to_string(), started.elapsed().as_secs())
+}
+
+#[tokio::test(start_paused = true)]
+async fn startup_does_not_count_startup_hook_time() {
+    let transport = stalled(true);
+    let startup = tokio::spawn(startup_with_transport(
+        ClaudeAgentOptions::default(),
+        transport.boxed(),
+        None,
+    ));
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    assert!(!startup.is_finished());
+    transport.lock().init_response = Some(json!({"commands": []}));
+    transport.push(startup_hook("hook_response", "h1"));
+    startup.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn startup_counts_a_stall_an_explicit_timeout_and_hooks_past_ten_minutes() {
+    let (message, secs) = startup_error(&stalled(false), None).await;
+    assert_eq!(secs, 60);
+    assert!(
+        message.contains("did not complete within 60000ms.")
+            && message.contains("reported no SessionStart or Setup hook running"),
+        "{message}"
+    );
+    // A value that is passed counts throughout.
+    let (_, secs) = startup_error(&stalled(true), Some(1_000)).await;
+    assert_eq!(secs, 1);
+    // Hook time is not counted for at most 10 minutes.
+    let (message, secs) = startup_error(&stalled(true), None).await;
+    assert_eq!(secs, 660);
+    assert!(
+        message.contains("Not counted: 600 seconds")
+            && message.contains("reported 1 SessionStart hook, which had not finished"),
+        "{message}"
+    );
 }
 
 #[tokio::test]
@@ -386,6 +511,34 @@ async fn real_claude_cli_prewarm_and_claim() {
     tokio::time::timeout(Duration::from_secs(60), spare.exited())
         .await
         .expect("the process exits after the single turn");
+}
+
+/// Live: a streamed claim runs each message as its own turn and the process
+/// exits once the stream has ended.
+#[tokio::test]
+#[ignore]
+async fn real_claude_cli_streamed_claim() {
+    let mut spare = prewarm(ClaudeAgentOptions::default(), None).await.unwrap();
+    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let (tx, rx) = mpsc::unbounded();
+    let client = spare
+        .claim(QueryPrompt::messages(rx), claim_at(&cwd))
+        .await
+        .unwrap();
+    for word in ["ping", "pong"] {
+        tx.unbounded_send(user(&format!("Reply with the single word: {word}")))
+            .unwrap();
+        let messages: Vec<_> = client.receive_response().collect().await;
+        assert!(
+            format!("{messages:?}").to_lowercase().contains(word),
+            "{messages:?}"
+        );
+    }
+    spare.claimed().await.unwrap();
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(60), spare.exited())
+        .await
+        .expect("the process exits once the stream has ended");
 }
 
 /// Live: the real CLI refuses a claim on a missing folder and answers the

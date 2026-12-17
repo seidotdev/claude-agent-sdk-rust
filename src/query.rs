@@ -9,6 +9,7 @@
 //! or the result with no tracked background task in flight, bounded by
 //! `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`).
 
+use crate::client::user_message;
 use crate::error::Result;
 use crate::internal::control::initialize_timeout_duration;
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
@@ -18,7 +19,7 @@ use crate::internal::session_resume::{
 use crate::internal::session_store_validation::validate_session_store_options;
 use crate::internal::transport::{SubprocessCLITransport, Transport, TransportOptions};
 use crate::types::config::warn_if_can_use_tool_shadowed;
-use crate::types::{ClaudeAgentOptions, Message};
+use crate::types::{ClaudeAgentOptions, InputContentBlock, Message, UserMessageInput};
 use claude_codes::{ClaudeOutput, ContentBlock, UsageInfo};
 use futures::stream::BoxStream;
 use futures::{Stream, StreamExt};
@@ -86,6 +87,23 @@ impl From<String> for QueryPrompt {
 impl From<&str> for QueryPrompt {
     fn from(text: &str) -> Self {
         QueryPrompt::Text(text.to_string())
+    }
+}
+
+/// Content blocks are sent as one user message, which, like a string,
+/// is a single turn.
+impl From<UserMessageInput> for QueryPrompt {
+    fn from(input: UserMessageInput) -> Self {
+        match input {
+            UserMessageInput::Text(text) => QueryPrompt::Text(text),
+            blocks => QueryPrompt::messages(futures::stream::iter([user_message(&blocks, "")])),
+        }
+    }
+}
+
+impl From<Vec<InputContentBlock>> for QueryPrompt {
+    fn from(blocks: Vec<InputContentBlock>) -> Self {
+        UserMessageInput::Blocks(blocks).into()
     }
 }
 
@@ -289,7 +307,7 @@ impl QuerySession {
         );
         let runtime = session.runtime.insert(runtime);
         if let Err(error) = runtime
-            .finish_initialize(init, initialize_timeout_duration())
+            .finish_initialize(init, Some(initialize_timeout_duration()))
             .await
         {
             session.close().await;

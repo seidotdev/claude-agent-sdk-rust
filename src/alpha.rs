@@ -13,6 +13,7 @@ pub use settings::{
     ProvenanceEntry, ResolveSettingsOptions, ResolvedSettingSource, ResolvedSettings,
     ResolvedSettingsSource,
 };
+pub(crate) use warm::StartupHooks;
 pub use warm::{
     prewarm, prewarm_with_transport, startup, startup_with_transport, ClaimError, ClaimInfo,
     ClaimOptions, SpareProcess, WarmQuery,

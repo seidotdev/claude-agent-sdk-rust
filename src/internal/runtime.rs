@@ -36,6 +36,7 @@ use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::task::{AbortHandle, JoinHandle};
 
+use crate::alpha::StartupHooks;
 use crate::error::{
     CLIConnectionError, CLIJSONDecodeError, CLINotFoundError, ClaudeSDKError, ErrorResultTracker,
     MessageParseError, ProcessError, Result,
@@ -99,6 +100,9 @@ pub(crate) struct RuntimeConfig {
     /// send control requests that need a reply, so stdin stays open until
     /// the run ends.
     pub bidirectional: bool,
+    /// Fed the SessionStart/Setup hooks the CLI reports while it has a
+    /// receiver (`startup`'s timeout accounting).
+    pub startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
 }
 
 impl RuntimeConfig {
@@ -122,6 +126,7 @@ impl RuntimeConfig {
             bidirectional: !options.sdk_mcp_servers.is_empty()
                 || !options.hooks.is_empty()
                 || options.can_use_tool.is_some(),
+            startup_hooks: None,
         }
     }
 }
@@ -351,6 +356,7 @@ pub(crate) struct Shared {
     bidirectional: bool,
     ceiling_ms: u64,
     verbatim_prompts: bool,
+    startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -597,6 +603,17 @@ impl Shared {
         self.end_input().await
     }
 
+    /// Run `future` as a background task, aborted when the runtime closes.
+    pub(crate) fn spawn_background<F>(&self, future: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let task = tokio::spawn(future);
+        let mut background = lock(&self.background);
+        background.retain(|task| !task.is_finished());
+        background.push(task.abort_handle());
+    }
+
     /// Write every prompt from `stream`, then close stdin once the run ends,
     /// or at once if nothing was written.
     pub(crate) async fn stream_input<S>(&self, stream: S)
@@ -758,6 +775,7 @@ impl Runtime {
             run_end_ceiling_ms,
             verbatim_prompts,
             bidirectional,
+            startup_hooks,
         } = config;
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (frame_tx, frame_rx) = mpsc::unbounded_channel();
@@ -790,6 +808,7 @@ impl Runtime {
             bidirectional,
             ceiling_ms: run_end_ceiling_ms,
             verbatim_prompts,
+            startup_hooks,
         });
         let init = InitCall {
             call: shared.begin_control_request(init_request),
@@ -836,11 +855,11 @@ impl Runtime {
     pub(crate) async fn finish_initialize(
         &self,
         init: InitCall,
-        timeout: Duration,
+        timeout: Option<Duration>,
     ) -> Result<JsonMap> {
         let response = self
             .shared()
-            .finish_control_request(init.call?, Some(timeout))
+            .finish_control_request(init.call?, timeout)
             .await?;
         self.shared().check_initialize(&response, true)?;
         Ok(response)
@@ -884,11 +903,7 @@ impl Runtime {
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        let shared = self.shared();
-        let task = tokio::spawn(future);
-        let mut background = lock(&shared.background);
-        background.retain(|task| !task.is_finished());
-        background.push(task.abort_handle());
+        self.shared().spawn_background(future);
     }
 
     /// Close the session: stop the router (final
@@ -1264,6 +1279,13 @@ async fn route_frame(
 
     let subtype = value.get("subtype").and_then(Value::as_str);
     if msg_type.as_deref() == Some("system") {
+        if let Some(hooks) = shared
+            .startup_hooks
+            .as_ref()
+            .filter(|h| h.receiver_count() > 0)
+        {
+            hooks.send_if_modified(|hooks| hooks.note(&value));
+        }
         let mut run = lock(&shared.run);
         let had_tasks_in_flight = !run.inflight_tasks.is_empty();
         run.track_task_lifecycle(&value);
