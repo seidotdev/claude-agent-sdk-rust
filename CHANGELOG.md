@@ -112,7 +112,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that fails does not load); `managedSourcesBehavior: "merge"`, WSL's
   inherited Windows policy, the cloud cowork session's held managed files
   and TS's 30-minute process-wide MDM read cache are ported. Managed
-  documents are not yet checked with the CLI's policy-tolerant schema.
+  documents (managed files, MDM, server-managed settings, `managed_settings`,
+  the override) are read with the CLI's policy-tolerant schema: a field that
+  fails is dropped, a lock reads as its restrictive value, a list keeps its
+  valid entries, and a document of substitutes only binds beside the next
+  source instead of winning.
   New dependencies: `sha2` (checkout markers), `url` (schema URL checks),
   `fancy-regex` (credential-mask `extract` patterns with lookaround or
   backreferences, which JS accepts). Merged admin tiers re-pair

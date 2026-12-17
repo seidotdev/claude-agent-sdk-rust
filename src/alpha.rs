@@ -1,6 +1,7 @@
 //! Alpha exports of the TS SDK (`@alpha` in sdk.d.ts; DECISIONS Q8): their
 //! shape may change with the TS SDK.
 
+mod managed;
 mod models;
 mod policy;
 mod schema;

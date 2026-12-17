@@ -31,15 +31,15 @@ const UNSCANNED: [&str; 9] = [
     "modelSettings",
 ];
 
-struct Schema {
-    doc: Value,
+pub(super) struct Schema {
+    pub(super) doc: Value,
     /// Hook event names (TS `De`), from the `hooks` record's keys.
     hook_events: Vec<String>,
     /// Keys whose `null` value is dropped before parsing (TS `cl`).
     null_dropped: Vec<String>,
 }
 
-fn schema() -> &'static Schema {
+pub(super) fn schema() -> &'static Schema {
     static SCHEMA: OnceLock<Schema> = OnceLock::new();
     SCHEMA.get_or_init(|| {
         let doc: Value =
@@ -76,7 +76,7 @@ fn schema() -> &'static Schema {
 }
 
 /// The first node of kind `t` under `node`, through wrappers.
-fn find<'a>(node: &'a Value, t: &str) -> &'a Value {
+pub(super) fn find<'a>(node: &'a Value, t: &str) -> &'a Value {
     let mut node = node;
     while node["t"] != t {
         node = match node["t"].as_str() {
@@ -98,7 +98,7 @@ fn enum_values(node: &Value) -> Vec<String> {
         .collect()
 }
 
-fn field(key: &str) -> &'static Value {
+pub(super) fn field(key: &str) -> &'static Value {
     &schema().doc["shape"][key]
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn parse_settings_document(doc: JsonMap) -> Option<JsonMap> {
     if cut.contains("hooks") && doc.get("hooks").is_some_and(Value::is_array) {
         return None;
     }
-    if !sanitize(&mut doc) {
+    if !sanitize(&mut doc, false) {
         return None;
     }
     // TS `forDocument`: a passthrough object of the fields present.
@@ -132,7 +132,7 @@ pub(crate) fn parse_settings_document(doc: JsonMap) -> Option<JsonMap> {
 /// Copy `doc` with every container nested deeper than [`MAX_DEPTH`]
 /// replaced by `null` (left out when it is an object holding only empty
 /// objects); also the top-level keys a cut fell under.
-fn depth_cut(doc: JsonMap) -> (JsonMap, HashSet<String>) {
+pub(super) fn depth_cut(doc: JsonMap) -> (JsonMap, HashSet<String>) {
     fn copy(value: Value, depth: usize, top: &str, cut: &mut HashSet<String>) -> Option<Value> {
         let container = |v: &Value| v.is_object() || v.is_array();
         match value {
@@ -182,7 +182,7 @@ fn depth_cut(doc: JsonMap) -> (JsonMap, HashSet<String>) {
 }
 
 /// TS `vT`: an object whose values are all such objects.
-fn all_empty_objects(value: &Value) -> bool {
+pub(super) fn all_empty_objects(value: &Value) -> bool {
     value
         .as_object()
         .is_some_and(|map| map.values().all(all_empty_objects))
@@ -191,10 +191,10 @@ fn all_empty_objects(value: &Value) -> bool {
 // ---- zod interpreter -------------------------------------------------------
 
 /// A parse result: `Ok(None)` is JS `undefined`; `Err` is a failed parse.
-type Parsed = Result<Option<Value>, ()>;
+pub(super) type Parsed = Result<Option<Value>, ()>;
 
 /// TS zod `optin` / `optout`: may the key be absent going in / coming out.
-fn optional_in(node: &Value) -> bool {
+pub(super) fn optional_in(node: &Value) -> bool {
     match node["t"].as_str() {
         Some("optional" | "catch" | "default" | "undefined") => true,
         Some("nullable" | "check") => optional_in(&node["inner"]),
@@ -205,7 +205,7 @@ fn optional_in(node: &Value) -> bool {
         _ => false,
     }
 }
-fn optional_out(node: &Value) -> bool {
+pub(super) fn optional_out(node: &Value) -> bool {
     match node["t"].as_str() {
         Some("optional" | "undefined") => true,
         Some("nullable" | "check" | "catch") => optional_out(&node["inner"]),
@@ -258,7 +258,7 @@ fn parse_object_fields(input: &JsonMap, shape: &JsonMap, mode: &str, present_onl
     Ok(Some(Value::Object(out)))
 }
 
-fn parse(node: &Value, input: Option<Value>) -> Parsed {
+pub(super) fn parse(node: &Value, input: Option<Value>) -> Parsed {
     let fail = Err(());
     match node["t"].as_str().unwrap_or("") {
         "optional" => match input {
@@ -474,7 +474,7 @@ fn js_regex(source: &str, flags: &str) -> regex::Regex {
         .unwrap_or_else(|err| panic!("schema regex {source}: {err}"))
 }
 
-fn js_regex_source(source: &str, flags: &str) -> String {
+pub(super) fn js_regex_source(source: &str, flags: &str) -> String {
     let mut out = String::new();
     if flags.contains('i') {
         out.push_str("(?i)");
@@ -1572,10 +1572,13 @@ fn mcp_param_content(content: &str) -> bool {
         .is_some_and(|c| !c.is_whitespace())
 }
 
-// ---- sanitizers (TS `Fs` for a file the user can edit) ---------------------
+// ---- sanitizers (TS `Fs`) --------------------------------------------------
 
 /// Run the sanitizers in TS order; `false` when one reports a fatal error.
-fn sanitize(doc: &mut JsonMap) -> bool {
+/// `policy` is TS's `{policySource, skipMcpServerEntryFilter}` for a
+/// managed document: no list rewrites, unknown enum values read as their
+/// restrictive value, MCP entries left to the policy-tolerant schema.
+pub(super) fn sanitize(doc: &mut JsonMap, policy: bool) -> bool {
     // TS `Yp`: an alias is renamed unless its canonical key is set.
     for (alias, canonical) in [
         ("additionalMarketplaces", "extraKnownMarketplaces"),
@@ -1597,7 +1600,10 @@ fn sanitize(doc: &mut JsonMap) -> bool {
         }
     }
     // TS `zN`, `BN`.
-    for key in ["enabledMcpjsonServers", "disabledMcpjsonServers"] {
+    for key in ["enabledMcpjsonServers", "disabledMcpjsonServers"]
+        .into_iter()
+        .filter(|_| !policy)
+    {
         if let Some(Value::String(name)) = doc.get(key) {
             if !name.is_empty()
                 && name
@@ -1609,7 +1615,7 @@ fn sanitize(doc: &mut JsonMap) -> bool {
             }
         }
     }
-    match doc.get("disableDeepLinkRegistration") {
+    match doc.get("disableDeepLinkRegistration").filter(|_| !policy) {
         Some(Value::Bool(true)) => {
             doc.insert("disableDeepLinkRegistration".into(), json!("disable"));
         }
@@ -1618,8 +1624,15 @@ fn sanitize(doc: &mut JsonMap) -> bool {
         }
         _ => {}
     }
-    sanitize_permissions(doc);
-    if misplaced_hooks(doc) || !sanitize_hooks(doc) {
+    sanitize_permissions(doc, policy);
+    if policy {
+        // shortcut: a fatal hook entry drops the whole `hooks` block. TS
+        // keeps the block for the schema, whose catch drops it whenever
+        // the entry is invalid there; port TS's walk if one is not.
+        if !sanitize_hooks(doc) {
+            doc.remove("hooks");
+        }
+    } else if misplaced_hooks(doc) || !sanitize_hooks(doc) {
         return false;
     }
     sanitize_marketplaces(doc);
@@ -1631,32 +1644,45 @@ fn sanitize(doc: &mut JsonMap) -> bool {
         !v.as_str()
             .is_some_and(|s| allowed(s, field("crossSessionInbound")))
     }) {
-        doc.remove("crossSessionInbound");
+        if policy {
+            doc.insert("crossSessionInbound".into(), json!("refuse"));
+        } else {
+            doc.remove("crossSessionInbound");
+        }
     }
     if let Some(remote) = doc.get_mut("remoteControl") {
         match remote {
             Value::Object(map) => {
                 let profile = &find(field("remoteControl"), "object")["shape"]["shareHostProfile"];
-                if map
+                let unknown = map.keys().any(|key| key != "shareHostProfile");
+                let invalid = map
                     .get("shareHostProfile")
-                    .is_some_and(|v| !v.as_str().is_some_and(|s| allowed(s, profile)))
-                {
+                    .is_some_and(|v| !v.as_str().is_some_and(|s| allowed(s, profile)));
+                if policy && (unknown || invalid) {
+                    map.insert("shareHostProfile".into(), json!("off"));
+                } else if invalid {
                     map.remove("shareHostProfile");
                 }
             }
+            _ if policy => *remote = json!({"shareHostProfile": "off"}),
             _ => {
                 doc.remove("remoteControl");
             }
         }
     }
-    if doc.get("teammateMode").is_some_and(|v| {
-        !v.as_str()
-            .is_some_and(|s| allowed(s, field("teammateMode")))
-    }) {
+    if !policy
+        && doc.get("teammateMode").is_some_and(|v| {
+            !v.as_str()
+                .is_some_and(|s| allowed(s, field("teammateMode")))
+        })
+    {
         doc.remove("teammateMode");
     }
     // TS `mN`: invalid MCP server allow/deny entries are dropped.
-    for key in ["allowedMcpServers", "deniedMcpServers"] {
+    for key in ["allowedMcpServers", "deniedMcpServers"]
+        .into_iter()
+        .filter(|_| !policy)
+    {
         match doc.get_mut(key) {
             Some(Value::Array(items)) => {
                 let entry = &find(field(key), "array")["items"];
@@ -1671,17 +1697,26 @@ fn sanitize(doc: &mut JsonMap) -> bool {
     true
 }
 
-/// TS `lN`: non-string and invalid permission rules are dropped.
-fn sanitize_permissions(doc: &mut JsonMap) {
+/// TS `lN`: non-string and invalid permission rules are dropped. In a
+/// managed document a deny or ask list with no valid rule stays whole, for
+/// the schema to refuse.
+fn sanitize_permissions(doc: &mut JsonMap, policy: bool) {
     let Some(Value::Object(permissions)) = doc.get_mut("permissions") else {
         return;
     };
     for list in ["allow", "deny", "ask"] {
         if let Some(Value::Array(rules)) = permissions.get_mut(list) {
-            rules.retain(|rule| {
-                rule.as_str()
-                    .is_some_and(|rule| permission_rule_is_valid(rule, Some(list)))
-            });
+            let kept: Vec<Value> = rules
+                .iter()
+                .filter(|rule| {
+                    rule.as_str()
+                        .is_some_and(|rule| permission_rule_is_valid(rule, Some(list)))
+                })
+                .cloned()
+                .collect();
+            if !(policy && list != "allow" && !rules.is_empty() && kept.is_empty()) {
+                *rules = kept;
+            }
         }
     }
 }

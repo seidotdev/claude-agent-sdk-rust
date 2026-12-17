@@ -155,12 +155,12 @@ pub struct ResolveSettingsOptions {
 /// cache file is not read (only `server_managed_settings` feeds `remote`).
 /// MDM is read once per process and again as TS re-reads it (every 30
 /// minutes, sooner after a read that got no answer). Files are checked
-/// against the CLI's settings schema (a file that fails does not load).
+/// against the CLI's settings schema (a file that fails does not load);
+/// managed documents against its policy-tolerant reading of that schema (a
+/// field that fails is dropped, or read as its restrictive value).
 ///
-/// shortcut: in a cloud cowork session the per-file warnings, sign-in pin
-/// loss and WSL held registry documents are not ported, and the CLI's
-/// policy-tolerant schema for managed documents is not applied; port them
-/// when a caller needs them.
+/// The CLI's per-file warnings are not reported; port them when a caller
+/// needs them.
 pub async fn resolve_settings(options: ResolveSettingsOptions) -> Result<ResolvedSettings> {
     let roots = Roots {
         config_home: crate::sessions::paths::claude_config_home_dir(),
@@ -872,6 +872,54 @@ mod tests {
             })
             .await;
         assert_eq!(resolved.effective["permissions"], json!({"deny": ["Read"]}));
+    }
+
+    #[tokio::test]
+    async fn managed_documents_read_with_the_policy_tolerant_schema() {
+        let fx = Fixture::new();
+        fx.write(
+            "managed/managed-settings.json",
+            r#"{"model":5,"allowManagedHooksOnly":"yes","availableModels":["a",3],
+                "permissions":{"defaultMode":"plan","deny":[5],"allow":["Bash"]},
+                "sandbox":{"credentials":{"awsPairs":[
+                    {"accessKeyIdVar":"AWS_ACCESS_KEY_ID","secretAccessKeyVar":"bad-name"}]}}}"#,
+        );
+        // A substitute does not displace the mode an earlier file set.
+        fx.write(
+            "managed/managed-settings.d/10-a.json",
+            r#"{"permissions":{"defaultMode":"bogus"}}"#,
+        );
+        let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+        let effective = &resolved.effective;
+        // A field that fails is dropped, a lock reads as its restrictive
+        // value, and a list keeps its valid entries.
+        assert!(!effective.contains_key("model"));
+        assert_eq!(effective["allowManagedHooksOnly"], true);
+        assert_eq!(effective["availableModels"], json!(["a"]));
+        // An unreadable deny list withholds the block's grants.
+        assert_eq!(effective["permissions"]["defaultMode"], "plan");
+        assert!(effective["permissions"].get("allow").is_none());
+        // An unreadable AWS pair keeps its AWS name out of implicit pairing.
+        let pair = &effective["sandbox"]["credentials"]["awsPairs"][0];
+        assert_eq!(pair["accessKeyIdVar"], "AWS_ACCESS_KEY_ID");
+        assert!(pair["secretAccessKeyVar"]
+            .as_str()
+            .unwrap()
+            .starts_with("_INVALID_PAIR_SECRET_ACCESS_KEY_"));
+    }
+
+    #[tokio::test]
+    async fn a_document_of_substitutes_only_binds_beside_the_next_source() {
+        let fx = Fixture::new();
+        fx.write("managed/managed-settings.json", r#"{"model":"file"}"#);
+        let resolved = fx
+            .resolve(ResolveSettingsOptions {
+                server_managed_settings: Some(map(json!({"allowManagedHooksOnly": "yes"}))),
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(resolved.effective["model"], "file");
+        assert_eq!(resolved.effective["allowManagedHooksOnly"], true);
     }
 
     #[tokio::test]

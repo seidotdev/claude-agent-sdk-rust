@@ -2,6 +2,7 @@
 //! first-wins composition as the TS SDK runs it on a host (`gq` → `Bl` /
 //! `zo` in the 0.3.350 bundle).
 
+use super::managed::parse_managed_document;
 use super::settings::{env_flag, is_missing, merge, read_settings_file, FileRead, JsonMap};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -176,6 +177,9 @@ pub(crate) struct PolicyDoc {
     pub held_only: bool,
     /// The allow-lists only held files set (TS `heldAllowLists`).
     pub held_lists: Vec<&'static str>,
+    /// Its only content is substitutes for unreadable locks (TS
+    /// `onlySubstitutes`): it binds, but ranks as a document without policy.
+    pub only_substitutes: bool,
 }
 
 /// What the policy tier resolved to.
@@ -224,23 +228,39 @@ async fn resolve_policy_with(
     held: Held<'_>,
 ) -> PolicyResult {
     let mut result = PolicyResult::default();
+    // TS `Ys`: every managed document is read with the policy-tolerant
+    // schema; one that is empty afterwards is none.
+    let tolerant = |settings: JsonMap, label: &str| {
+        let parsed = parse_managed_document(settings, label);
+        PolicyDoc {
+            settings: Some(parsed.settings).filter(|s| !s.is_empty()),
+            only_substitutes: parsed.only_substitutes,
+            ..PolicyDoc::default()
+        }
+    };
     // TS `ym`: an override replaces this machine's own documents and the
     // server's, and reads as a managed file.
     let (remote, mdm, file, hkcu) = if let Some(over) = inputs.managed_settings_override {
         let (taken, ignored, refused) = split_override(over);
         result.override_report = Some((ignored, refused));
-        let file = PolicyDoc {
-            settings: Some(taken).filter(|taken| !taken.is_empty()),
-            ..PolicyDoc::default()
-        };
-        (None, PolicyDoc::default(), file, None)
+        let file = tolerant(taken, "Claude Desktop's managed settings for this session");
+        (PolicyDoc::default(), PolicyDoc::default(), file, None)
     } else {
         let remote = inputs
             .server_managed_settings
             .filter(|settings| !settings.is_empty())
-            .cloned();
+            .map(|settings| tolerant(settings.clone(), "remote managed settings"))
+            .unwrap_or_default();
         let reading = cached_mdm(inputs.read_registry_policy, roots).await;
-        let mdm = reading.mdm;
+        // shortcut: the label seeds only the placeholder names of unreadable
+        // AWS pairs; TS names the plist or registry key it read.
+        let mdm = match reading.mdm.settings {
+            Some(settings) => PolicyDoc {
+                failed: reading.mdm.failed,
+                ..tolerant(settings, "MDM managed settings")
+            },
+            None => reading.mdm,
+        };
         if mdm.failed {
             result.did_not_load.push(if mdm_origin(roots) == "hklm" {
                 MachinePolicySource::Registry
@@ -280,30 +300,34 @@ async fn resolve_policy_with(
         if file.failed {
             result.did_not_load.push(MachinePolicySource::File);
         }
-        (remote, mdm, file, reading.hkcu)
+        let hkcu = reading
+            .hkcu
+            .and_then(|settings| tolerant(settings, "HKCU managed settings").settings);
+        (remote, mdm, file, hkcu)
     };
+    let remote_only_substitutes = remote.only_substitutes;
+    let remote = remote.settings;
 
     // First-wins (TS `zo` / `Hi`): server-managed, then MDM, then the file.
-    let rank = |settings: &Option<JsonMap>| match settings {
+    // TS `cp` with `sa`: a document of substitutes only does not count.
+    let rank = |doc: &PolicyDoc| match &doc.settings {
         None => -1,
-        Some(settings) if has_content(settings) => 2,
+        Some(settings) if has_content(settings) && !doc.only_substitutes => 2,
+        Some(settings) if has_content(settings) => 1,
         Some(_) => 0,
     };
     let remote_counts = remote
         .as_ref()
-        .is_some_and(|s| has_content(s) && !only_disables_local_mcp(s));
+        .is_some_and(|s| has_content(s) && !remote_only_substitutes && !only_disables_local_mcp(s));
     let remote_rank = match &remote {
         _ if remote_counts => 2,
         Some(settings) if has_content(settings) => 1,
-        other => rank(other),
+        Some(_) => 0,
+        None => -1,
     };
     // TS `Gn`: a file of held content only ranks as one without policy.
-    let file_rank = if file.held_only {
-        0
-    } else {
-        rank(&file.settings)
-    };
-    let mdm_rank = rank(&mdm.settings);
+    let file_rank = if file.held_only { 0 } else { rank(&file) };
+    let mdm_rank = rank(&mdm);
     let remote_wins = remote.is_some() && remote_rank >= mdm_rank.max(file_rank);
     let remote_doc = remote.clone();
     let remote_lost = remote.clone().filter(|_| !remote_wins);
@@ -329,12 +353,16 @@ async fn resolve_policy_with(
     let mdm_tier = mdm.settings.clone().filter(|_| !mdm_lost);
     // TS `Jo` / `Es`: no admin document with policy content shuts the host
     // out; held content only does not.
-    let above_file_open =
-        !(remote_tier.is_some() && remote_counts) && !mdm_tier.as_ref().is_some_and(has_content);
-    let file_counts = file.settings.as_ref().is_some_and(has_content);
+    let above_file_open = !(remote_tier.is_some() && remote_counts)
+        && !(mdm_tier.as_ref().is_some_and(has_content) && !mdm.only_substitutes);
+    let file_counts = file.settings.as_ref().is_some_and(has_content) && !file.only_substitutes;
     let none_shuts_out = above_file_open && (!file_counts || file.held_only);
     // TS `kt`: the host takes the held file's place.
-    let parent = inputs.managed_settings.filter(|s| !s.is_empty());
+    let parent = inputs
+        .managed_settings
+        .filter(|s| !s.is_empty())
+        .and_then(|s| tolerant(s.clone(), "parent managed settings").settings);
+    let parent = parent.as_ref();
     let host_in_held_place = none_shuts_out && file_counts && file.held_only;
     let mut tiers: Vec<(&'static str, JsonMap)> = Vec::new();
     if let Some(settings) = remote_tier {
@@ -1583,27 +1611,62 @@ pub(crate) fn read_managed_files(dir: &Path, held: Held<'_>) -> PolicyDoc {
     };
     let (mut own, mut held_merged, mut composition) =
         (JsonMap::new(), JsonMap::new(), JsonMap::new());
+    // TS `pk`: whether a file authored content, and whether the merged
+    // `permissions.defaultMode` is a substitute (TS `floors`).
+    let (mut own_authored, mut held_authored, mut floor) = (false, false, false);
     for file in files {
-        match read_settings_file(&file) {
-            FileRead::Absent => {}
-            FileRead::Failed => doc.failed = true,
-            FileRead::Loaded(settings) if held.is_some_and(|held| held(&file)) => {
-                merge(&mut held_merged, &held_part(&settings));
+        let settings = match read_settings_file(&file) {
+            FileRead::Absent => continue,
+            FileRead::Failed => {
+                doc.failed = true;
+                continue;
             }
-            FileRead::Loaded(settings) => {
-                composition.extend(pick(&settings, &NOT_CONTENT));
-                merge(&mut own, &settings);
-            }
+            FileRead::Loaded(settings) => settings,
+        };
+        let parsed = parse_managed_document(settings, &file.to_string_lossy());
+        if held.is_some_and(|held| held(&file)) {
+            let part = held_part(&parsed.settings);
+            held_authored |= has_content(&part) && !parsed.only_substitutes;
+            merge(&mut held_merged, &part);
+            continue;
         }
+        let mut settings = parsed.settings;
+        let mode = path(&settings, &["permissions", "defaultMode"]).is_some();
+        if mode && parsed.default_mode_substituted && !floor {
+            // A substitute does not displace an inert mode an earlier file set.
+            if path(&own, &["permissions", "defaultMode"])
+                .and_then(Value::as_str)
+                .is_some_and(|m| ["default", "dontAsk", "plan"].contains(&m))
+            {
+                if let Some(Value::Object(p)) = settings.get_mut("permissions") {
+                    p.remove("defaultMode");
+                }
+            } else {
+                floor = true;
+            }
+        } else if mode {
+            floor = parsed.default_mode_substituted;
+        }
+        own_authored |= has_content(&settings) && !parsed.only_substitutes;
+        composition.extend(pick(&settings, &NOT_CONTENT));
+        merge(&mut own, &settings);
     }
     let own = Some(own).filter(has_any_key);
     if !has_any_key(&held_merged) {
+        doc.only_substitutes = own
+            .as_ref()
+            .is_some_and(|own| !own_authored && has_content(own));
         doc.settings = own;
         return doc;
     }
     let own = own.unwrap_or_default();
     // TS `onlyHeldContent` / `heldOnly`.
     doc.held_only = !has_content(&own);
+    doc.only_substitutes = if own.is_empty() {
+        !held_authored && has_content(&held_merged)
+    } else {
+        !own_authored && has_content(&own)
+    };
     doc.held_lists = HELD_LISTS
         .into_iter()
         .filter(|key| held_merged.contains_key(*key) && !own.contains_key(*key))
