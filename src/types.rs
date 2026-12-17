@@ -80,6 +80,8 @@ pub mod config;
 pub use config::*;
 pub mod agent_options;
 pub use agent_options::*;
+pub mod control;
+pub use control::*;
 
 // Enums and String Constants
 

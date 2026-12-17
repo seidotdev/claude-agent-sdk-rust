@@ -169,6 +169,8 @@ async fn real_claude_cli_reads_initialize_deliveries() {
         .max_turns(1)
         .title("sei live delivery test")
         .settings(r#"{"env":{"SEI_LIVE_SETTING":"1"}}"#)
+        // Settings default to argv (DECISIONS Q13).
+        .settings_delivery(sei_claude_agent_sdk::Delivery::Auto)
         .mcp_server(
             "unused",
             MCPServerConfig::Stdio {
@@ -185,14 +187,14 @@ async fn real_claude_cli_reads_initialize_deliveries() {
         .build();
     let mut client = ClaudeAgentClient::new(options).expect("client");
     client.connect().await.expect("connect");
-    let init = client.initialization_result().unwrap().unwrap().clone();
+    let init = client.initialization_result().unwrap();
     assert_eq!(
-        init.get("settings_applied"),
+        init.extra.get("settings_applied"),
         Some(&serde_json::json!(true)),
         "{init:?}"
     );
     assert_eq!(
-        init.get("mcp_servers_applied"),
+        init.extra.get("mcp_servers_applied"),
         Some(&serde_json::json!(true)),
         "{init:?}"
     );
@@ -214,4 +216,131 @@ async fn real_claude_cli_reads_initialize_deliveries() {
     drop(stream);
     client.disconnect().await.expect("disconnect");
     assert!(text.contains("ZEBRA-42"), "{text}");
+}
+
+/// The `Query` control methods against a real CLI, without a prompt.
+#[tokio::test]
+#[ignore = "requires Claude CLI authentication and may incur API usage"]
+async fn real_claude_cli_answers_query_control_methods() {
+    use sei_claude_agent_sdk::{ContextUsageDetail, PermissionMode};
+
+    if !has_real_claude_auth() {
+        eprintln!("skipping: Claude CLI authentication is required");
+        return;
+    }
+    let options = ClaudeAgentOptions::builder()
+        .model(CLAUDE_HAIKU_4_5_MODEL)
+        .cwd(env!("CARGO_MANIFEST_DIR"))
+        .build();
+    let mut client = ClaudeAgentClient::new(options).expect("client");
+    client.connect().await.expect("connect");
+
+    assert!(!client.supported_models().unwrap().is_empty());
+    assert!(!client.supported_commands().unwrap().is_empty());
+    client.account_info().unwrap();
+    assert_eq!(
+        client
+            .set_permission_mode(PermissionMode::Plan)
+            .await
+            .unwrap(),
+        Some(PermissionMode::Plan)
+    );
+    let usage = client
+        .get_context_usage(Some(ContextUsageDetail::Summary))
+        .await
+        .unwrap();
+    assert!(usage.max_tokens > 0);
+    let file = client
+        .read_file("Cargo.toml", Some(64), None)
+        .await
+        .unwrap();
+    assert!(file.abs_path.ends_with("Cargo.toml"), "{file:?}");
+    assert!(client.read_file("no/such/file", None, None).await.is_none());
+    assert!(!client
+        .reload_output_styles()
+        .await
+        .unwrap()
+        .available_output_styles
+        .is_empty());
+    client.reload_skills().await.unwrap();
+    client
+        .reload_plugins(Default::default())
+        .await
+        .expect("reload_plugins");
+    let warning = client
+        .set_mcp_permission_mode_override(
+            "sei-no-such-server",
+            Some(sei_claude_agent_sdk::McpPermissionModeOverride::Default),
+        )
+        .await
+        .unwrap();
+    assert!(warning.is_some());
+    client
+        .set_mcp_permission_mode_override("sei-no-such-server", None)
+        .await
+        .unwrap();
+    client.set_max_thinking_tokens(None, None).await.unwrap();
+    client
+        .apply_flag_settings(serde_json::Map::new())
+        .await
+        .unwrap();
+    client.seed_read_state("Cargo.toml", 0).await.unwrap();
+    let usage = client
+        .usage_experimental_may_change_do_not_rely_on_this_api_yet(true)
+        .await
+        .unwrap();
+    assert!(usage.contains_key("session"), "{usage:?}");
+    // No checkpoint for this id: the CLI answers, it does not hang.
+    let _ = client
+        .rewind_files("00000000-0000-0000-0000-000000000000", true)
+        .await;
+    assert!(!client
+        .background_tasks(Some("toolu_none".into()))
+        .await
+        .unwrap());
+    let fresh = client.reinitialize().await.expect("reinitialize");
+    assert!(!fresh.commands.is_empty());
+    client.interrupt().await.expect("interrupt");
+    client.disconnect().await.expect("disconnect");
+}
+
+/// With MCP servers on argv, an in-process server still reaches the CLI
+/// through initialize `sdkMcpServers`, as TS.
+#[tokio::test]
+#[ignore = "requires Claude CLI authentication and may incur API usage"]
+async fn real_claude_cli_connects_in_process_server_with_argv_delivery() {
+    if !has_real_claude_auth() {
+        eprintln!("skipping: Claude CLI authentication is required");
+        return;
+    }
+    let options = ClaudeAgentOptions::builder()
+        .model(CLAUDE_HAIKU_4_5_MODEL)
+        .sdk_mcp_server(
+            "sei_inproc",
+            sei_claude_agent_sdk::create_sdk_mcp_server("sei_inproc", vec![]),
+        )
+        .mcp_servers_delivery(sei_claude_agent_sdk::Delivery::Argv)
+        .build();
+    let mut client = ClaudeAgentClient::new(options).expect("client");
+    client.connect().await.expect("connect");
+    // The CLI connects in-process servers in the background.
+    let mut status = client.get_mcp_status().await.unwrap();
+    for _ in 0..50 {
+        if status.mcp_servers.iter().any(|s| s.name == "sei_inproc") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        status = client.get_mcp_status().await.unwrap();
+    }
+    let server = status
+        .mcp_servers
+        .iter()
+        .find(|s| s.name == "sei_inproc")
+        .unwrap_or_else(|| panic!("in-process server missing: {status:?}"));
+    assert_eq!(
+        serde_json::to_value(&server.status).unwrap(),
+        "connected",
+        "{server:?}"
+    );
+    client.disconnect().await.expect("disconnect");
 }

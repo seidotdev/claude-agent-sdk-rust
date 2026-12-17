@@ -344,7 +344,7 @@ fn matching_control_response<'a>(
 }
 
 /// Turn a `control_response.response` object into the request's result:
-/// `subtype: "error"` fails with its `error` text, anything else succeeds
+/// `subtype: "error"` fails with its `error` text (and `error_code`), anything else succeeds
 /// with the inner `response` object (`{}` when absent or not an object).
 pub(crate) fn parse_control_response(
     response: &serde_json::Map<String, serde_json::Value>,
@@ -358,6 +358,10 @@ pub(crate) fn parse_control_response(
                 .and_then(|v| v.as_str())
                 .unwrap_or("Unknown error")
                 .to_string(),
+            error_code: response
+                .get("error_code")
+                .and_then(|v| v.as_str())
+                .map(String::from),
         });
     }
     Ok(response
@@ -475,11 +479,13 @@ async fn answer_hook_callback(
         string_field(request, "callback_id").ok_or_else(|| ClaudeSDKError::ControlRequest {
             subtype: "hook_callback".to_string(),
             message: "missing callback_id".to_string(),
+            error_code: None,
         })?;
     let callback = callbacks.hook_callbacks.get(&callback_id).ok_or_else(|| {
         ClaudeSDKError::ControlRequest {
             subtype: "hook_callback".to_string(),
             message: format!("No hook callback found for ID: {callback_id}"),
+            error_code: None,
         }
     })?;
     let input = request
@@ -501,6 +507,7 @@ fn hook_output_object(output: serde_json::Value) -> Result<serde_json::Value> {
         return Err(ClaudeSDKError::ControlRequest {
             subtype: "hook_callback".to_string(),
             message: "hook callback must return a JSON object".to_string(),
+            error_code: None,
         });
     }
     Ok(output)
@@ -517,6 +524,7 @@ async fn answer_can_use_tool(
             .ok_or_else(|| ClaudeSDKError::ControlRequest {
                 subtype: "can_use_tool".to_string(),
                 message: "canUseTool callback is not provided".to_string(),
+                error_code: None,
             })?;
     let suggestions = permission_suggestions_from_values(
         request
@@ -531,6 +539,7 @@ async fn answer_can_use_tool(
         .ok_or_else(|| ClaudeSDKError::ControlRequest {
             subtype: "can_use_tool".to_string(),
             message: "missing tool_name".to_string(),
+            error_code: None,
         })?
         .to_string();
     let input = request
@@ -645,6 +654,7 @@ mod tests {
             control_error_text(&ClaudeSDKError::ControlRequest {
                 subtype: "hook_callback".into(),
                 message: "No hook callback found for ID: hook_3".into(),
+                error_code: None,
             }),
             "No hook callback found for ID: hook_3"
         );

@@ -28,8 +28,12 @@ pub struct MockState {
     /// The initialize response body; `None` leaves initialize unanswered.
     pub init_response: Option<Value>,
     answered_init: Option<String>,
-    /// Answer every non-initialize control request with `{}`.
+    /// Answer every non-initialize control request with `{}`, or with
+    /// the `canned` answer for its subtype.
     pub auto_control_responses: bool,
+    /// Subtype -> the `response` object to answer with, without
+    /// `request_id` (e.g. `{"subtype": "success", "response": {...}}`).
+    pub canned: std::collections::HashMap<String, Value>,
     auto_cursor: usize,
     pub eof_when_drained: bool,
     pub input_closed: bool,
@@ -48,6 +52,7 @@ impl Default for MockState {
             init_response: Some(serde_json::json!({"commands": []})),
             answered_init: None,
             auto_control_responses: false,
+            canned: std::collections::HashMap::new(),
             auto_cursor: 0,
             eof_when_drained: false,
             input_closed: false,
@@ -202,10 +207,16 @@ impl Transport for MockTransport {
                             continue;
                         }
                         let id = write["request_id"].as_str().unwrap_or_default();
-                        return Ok(Some(serde_json::to_vec(&control_success(
-                            id,
-                            serde_json::json!({}),
-                        ))?));
+                        let subtype = write["request"]["subtype"].as_str().unwrap_or_default();
+                        let frame = match state.canned.get(subtype) {
+                            Some(canned) => {
+                                let mut response = canned.clone();
+                                response["request_id"] = Value::from(id);
+                                serde_json::json!({"type": "control_response", "response": response})
+                            }
+                            None => control_success(id, serde_json::json!({})),
+                        };
+                        return Ok(Some(serde_json::to_vec(&frame)?));
                     }
                 }
                 match state.reads.pop_front() {

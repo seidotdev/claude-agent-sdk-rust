@@ -199,8 +199,8 @@ async fn initialization_result_returns_initialize_response_and_clears_on_disconn
     transport.lock().init_response = Some(serde_json::json!({"commands": [], "output_style": "x"}));
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
     client.connect().await.unwrap();
-    let info = client.initialization_result().unwrap().unwrap();
-    assert_eq!(info["output_style"], "x");
+    let info = client.initialization_result().unwrap();
+    assert_eq!(info.output_style, "x");
     client.disconnect().await.unwrap();
     assert!(client.initialization_result().is_err());
 }
@@ -385,14 +385,24 @@ async fn control_error_response_fails_the_request_with_its_text() {
             .to_string();
         transport.push(serde_json::json!({
             "type": "control_response",
-            "response": {"subtype": "error", "request_id": id, "error": "no such task"}
+            "response": {
+                "subtype": "error",
+                "request_id": id,
+                "error": "no such task",
+                "error_code": "no_task"
+            }
         }));
     };
     let (result, ()) = tokio::join!(request, answer);
     match result.unwrap_err() {
-        ClaudeSDKError::ControlRequest { subtype, message } => {
+        ClaudeSDKError::ControlRequest {
+            subtype,
+            message,
+            error_code,
+        } => {
             assert_eq!(subtype, "stop_task");
             assert_eq!(message, "no such task");
+            assert_eq!(error_code.as_deref(), Some("no_task"));
         }
         other => panic!("unexpected {other:?}"),
     }

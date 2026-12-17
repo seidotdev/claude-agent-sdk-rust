@@ -43,8 +43,16 @@ pub enum ClaudeSDKError {
     #[error("MCP error: {0}")]
     MCP(String),
 
+    /// A control request failed: the CLI answered `subtype: "error"`, or the
+    /// SDK could not answer one the CLI sent. `error_code` is the CLI's
+    /// machine-readable `error_code` (TS `errorCode`), such as
+    /// `reload_plugins_busy`.
     #[error("Control request error: {subtype} - {message}")]
-    ControlRequest { subtype: String, message: String },
+    ControlRequest {
+        subtype: String,
+        message: String,
+        error_code: Option<String>,
+    },
 
     #[error("{0}")]
     Other(String),
@@ -82,6 +90,14 @@ impl ClaudeSDKError {
         match self {
             ClaudeSDKError::Process(err) => err.exit_code,
             ClaudeSDKError::Result(err) => err.exit_code,
+            _ => None,
+        }
+    }
+
+    /// The CLI's `error_code` of a failed control request (TS `errorCode`).
+    pub fn error_code(&self) -> Option<&str> {
+        match self {
+            ClaudeSDKError::ControlRequest { error_code, .. } => error_code.as_deref(),
             _ => None,
         }
     }

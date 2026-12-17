@@ -29,35 +29,35 @@ have no handle.
 
 | TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
 |---|---|---|---|---|---|
-| `interrupt` | 3368 | `client::ClaudeAgentClient::interrupt` | partial | dynamic_control_methods_send_requests | Discards the response; TS returns `still_queued[]` receipt. |
-| `setPermissionMode` | 3380 | `client::ClaudeAgentClient::set_permission_mode` | partial | dynamic_control_methods_send_requests | Returns `()`; TS returns `{mode?}` (`"manual"` maps to `default`). |
-| `setMcpPermissionModeOverride` | 3397 | - | missing | - | Subtype `set_mcp_permission_mode_override`; returns `{warning?}`. |
+| `interrupt` | 3368 | `client::ClaudeAgentClient::interrupt` | done | interrupt_returns_the_receipt_or_none, real_claude_cli_answers_query_control_methods | Returns `Option<types::InterruptReceipt>` (`still_queued`, `cancelled`); `None` on CLIs without `interrupt_receipt_v1`. |
+| `setPermissionMode` | 3380 | `client::ClaudeAgentClient::set_permission_mode` | done | set_permission_mode_returns_the_mode_in_effect, real_claude_cli_answers_query_control_methods | Returns `Option<PermissionMode>`; `"manual"` maps to `Default`, an unknown mode to `None`. |
+| `setMcpPermissionModeOverride` | 3397 | `client::ClaudeAgentClient::set_mcp_permission_mode_override` | done | set_mcp_permission_mode_override_sends_mode_and_returns_warning, real_claude_cli_answers_query_control_methods | `Option<types::McpPermissionModeOverride>` (`None` sends `null`); returns the `warning`. |
 | `setModel` | 3410 | `client::ClaudeAgentClient::set_model` | done | dynamic_control_methods_send_requests | Sends `"model":null` for `None`; TS leaves the key out. Harmless. |
-| `setMaxThinkingTokens` | 3438 | - | missing | - | Subtype `set_max_thinking_tokens` with `thinking_display`. |
-| `applyFlagSettings` | 3472 | - | missing | - | Subtype `apply_flag_settings`; take a JSON map. |
-| `updateSettings` | 3487 | - | missing | - | Subtype `update_settings`, `source: localSettings\|userSettings`. |
-| `initializationResult` | 3496 | `client::ClaudeAgentClient::initialization_result` | partial | initialization_result_returns_initialize_response_and_clears_on_disconnect | Returns the raw initialize response map; typed `SDKControlInitializeResponse` pending. |
-| `reinitialize` | 3522 | - | missing | - | Resend `initialize`; replayed `can_use_tool` needs request-id dedupe (DECISIONS Q9). |
-| `supportedCommands` | 3529 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map; no typed accessor, no `commands_changed` tracking. |
-| `supportedModels` | 3535 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map. |
-| `supportedAgents` | 3541 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map. |
+| `setMaxThinkingTokens` | 3438 | `client::ClaudeAgentClient::set_max_thinking_tokens` | done | set_max_thinking_tokens_keeps_clears_or_sets_the_display, real_claude_cli_answers_query_control_methods | `thinking_display: Option<Option<types::ThinkingDisplayOverride>>`: omitted / `null` / value, as TS. |
+| `applyFlagSettings` | 3472 | `client::ClaudeAgentClient::apply_flag_settings` | done | apply_flag_settings_sends_the_settings, real_claude_cli_answers_query_control_methods | Takes a JSON map. |
+| `updateSettings` | 3487 | `client::ClaudeAgentClient::update_settings` | done | update_settings_sends_source_and_settings | `types::SettingsUpdateSource`. |
+| `initializationResult` | 3496 | `client::ClaudeAgentClient::initialization_result` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed | Typed `types::InitializationResult`; unmodeled keys (`hooks_applied`, ...) in `extra`. Kept from the first initialize, as TS. |
+| `reinitialize` | 3522 | `client::ClaudeAgentClient::reinitialize` | done | reinitialize_replay_of_an_inflight_request_runs_the_callback_once, disconnect_with_a_replayed_request_in_flight_leaves_no_waiter, real_claude_cli_answers_query_control_methods | Answers replayed `pending_permission_requests`; in-flight request-id dedupe (DECISIONS Q9). Deviation: a duplicate gets the first delivery's response written again (TS writes it once). A failed hook/delivery check disconnects, as TS ends the session. Takes `&mut self`. |
+| `supportedCommands` | 3529 | `client::ClaudeAgentClient::supported_commands` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed, real_claude_cli_answers_query_control_methods | Latest `commands_changed` list, else the initialize `commands`. Sync (no await). |
+| `supportedModels` | 3535 | `client::ClaudeAgentClient::supported_models` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed, real_claude_cli_answers_query_control_methods | `Vec<types::ModelInfo>`. Sync. |
+| `supportedAgents` | 3541 | `client::ClaudeAgentClient::supported_agents` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed | `Vec<types::AgentInfo>`. Sync. |
 | `mcpServerStatus` | 3547 | `client::ClaudeAgentClient::get_mcp_status` | done | live | Returns the `{mcpServers}` wrapper (`types::MCPStatusResponse`), not the bare list. |
-| `getContextUsage` | 3558 | `client::ClaudeAgentClient::get_context_usage` | partial | - | No `detail: summary\|full` argument. |
-| `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | 3578 | - | missing | - | Subtype `get_usage`; keep untyped. |
-| `readFile` | 3605 | - | missing | - | Subtype `read_file`; any control error gives `null` (`Ok(None)`). |
-| `reloadPlugins` | 3639 | - | missing | - | Subtype `reload_plugins`; busy error code `reload_plugins_busy`. |
-| `reloadSkills` | 3649 | - | missing | - | Subtype `reload_skills`. |
-| `reloadOutputStyles` | 3659 | - | missing | - | Subtype `reload_output_styles`. |
-| `accountInfo` | 3665 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map (`account`). |
-| `rewindFiles` | 3674 | `client::ClaudeAgentClient::rewind_files` | partial | - | No `dry_run`; discards `RewindFilesResult`. |
-| `seedReadState` | 3687 | - | missing | - | Subtype `seed_read_state`, `mtime` in ms. |
+| `getContextUsage` | 3558 | `client::ClaudeAgentClient::get_context_usage` | done | get_context_usage_sends_detail, real_claude_cli_answers_query_control_methods | `detail: Option<types::ContextUsageDetail>`. |
+| `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | 3578 | `client::ClaudeAgentClient::usage_experimental_may_change_do_not_rely_on_this_api_yet` | done | usage_experimental_sends_get_usage, real_claude_cli_answers_query_control_methods | Subtype `get_usage`; untyped JSON map. |
+| `readFile` | 3605 | `client::ClaudeAgentClient::read_file` | done | read_file_decodes_the_answer_and_maps_errors_to_none, real_claude_cli_answers_query_control_methods | Returns `Option<types::ReadFileResponse>`; any failure gives `None` (TS `null`). |
+| `reloadPlugins` | 3639 | `client::ClaudeAgentClient::reload_plugins` | done | reload_plugins_sends_options_and_surfaces_the_busy_code, real_claude_cli_answers_query_control_methods | `types::ReloadPluginsOptions`; busy gives `error_code() == Some("reload_plugins_busy")`. |
+| `reloadSkills` | 3649 | `client::ClaudeAgentClient::reload_skills` | done | reload_skills_and_output_styles_decode, real_claude_cli_answers_query_control_methods | none |
+| `reloadOutputStyles` | 3659 | `client::ClaudeAgentClient::reload_output_styles` | done | reload_skills_and_output_styles_decode, real_claude_cli_answers_query_control_methods | none |
+| `accountInfo` | 3665 | `client::ClaudeAgentClient::account_info` | done | init_accessors_decode_the_initialize_response_and_track_commands_changed, real_claude_cli_answers_query_control_methods | `types::AccountInfo`. Sync. |
+| `rewindFiles` | 3674 | `client::ClaudeAgentClient::rewind_files` | done | rewind_files_sends_dry_run_and_returns_the_result, real_claude_cli_answers_query_control_methods | `dry_run: bool` (`false` omits the key); returns `types::RewindFilesResult`. |
+| `seedReadState` | 3687 | `client::ClaudeAgentClient::seed_read_state` | done | seed_read_state_sends_path_and_mtime, real_claude_cli_answers_query_control_methods | `mtime` in ms. |
 | `reconnectMcpServer` | 3706 | `client::ClaudeAgentClient::reconnect_mcp_server` | done | - | Subtype `mcp_reconnect`. |
 | `toggleMcpServer` | 3714 | `client::ClaudeAgentClient::toggle_mcp_server` | done | - | Subtype `mcp_toggle`. |
-| `readMcpResource` | 3727 | - | missing | - | Subtype `mcp_read_resource`. |
+| `readMcpResource` | 3727 | `client::ClaudeAgentClient::read_mcp_resource` | done | read_mcp_resource_decodes_contents | alpha; `types::McpReadResourceResponse`. |
 | `setMcpServers` | 3765 | - | missing | - | Subtype `mcp_set_servers`; SDK server table must become replaceable (DECISIONS Q9). |
 | `streamInput` | 3772 | `client::ClaudeAgentClient::query_stream` | done | client_query_stream_sends_prompt_frames_and_defaults_session_id | Writes `SDKUserMessage` lines. |
 | `stopTask` | 3777 | `client::ClaudeAgentClient::stop_task` | done | control_error_response_fails_the_request_with_its_text | none |
-| `backgroundTasks` | 3792 | - | missing | - | Subtype `background_tasks`; `response.backgrounded ?? true`. |
+| `backgroundTasks` | 3792 | `client::ClaudeAgentClient::background_tasks` | done | background_tasks_defaults_to_true, real_claude_cli_answers_query_control_methods | `backgrounded ?? true`. |
 | `close` | 3805 | `client::ClaudeAgentClient::close` | done | client_disconnect_closes_transport_and_allows_reconnect | Also `disconnect` / `abort`. |
 
 ## 2. `Options` fields
@@ -108,7 +108,7 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 | `maxTurns` | 2147 | `types::agent_options::ClaudeAgentOptions::max_turns` | done | empty_values_are_not_sent | none |
 | `maxBudgetUsd` | 2152 | `types::agent_options::ClaudeAgentOptions::max_budget_usd` | done | argv_order_is_stable | JS number formatting (`1`, not `1.0`). |
 | `taskBudget` | 2160 | `types::agent_options::ClaudeAgentOptions::task_budget` | done | serializes_session_and_control_flags | none |
-| `mcpServers` | 2179 | `types::agent_options::ClaudeAgentOptions::mcp_servers` | done | serializes_mcp_servers_raw_config, auto_uses_initialize_on_a_new_enough_cli, auto_falls_back_per_feature_on_an_older_or_unknown_cli, real_claude_cli_reads_initialize_deliveries | External servers in initialize `mcpServers` (with `--await-initialize`) or `--mcp-config`, per `mcp_servers_delivery`; in-process server names always in initialize `sdkMcpServers`, never on argv, as TS. Also `sdk_mcp_servers`, `mcp_servers_config` (raw string, always argv). |
+| `mcpServers` | 2179 | `types::agent_options::ClaudeAgentOptions::mcp_servers` | done | serializes_mcp_servers_raw_config, auto_uses_initialize_on_a_new_enough_cli, auto_falls_back_per_feature_on_an_older_or_unknown_cli, real_claude_cli_reads_initialize_deliveries, real_claude_cli_connects_in_process_server_with_argv_delivery | External servers in initialize `mcpServers` (with `--await-initialize`) or `--mcp-config`, per `mcp_servers_delivery`; in-process server names always in initialize `sdkMcpServers`, never on argv, as TS. Also `sdk_mcp_servers`, `mcp_servers_config` (raw string, always argv). |
 | `mcpServersDelivery` | 2209 | `types::agent_options::ClaudeAgentOptions::mcp_servers_delivery` | done | gate_cutoffs_and_unknown_versions, auto_falls_back_per_feature_on_an_older_or_unknown_cli, explicit_modes_win_and_unsupported_initialize_fails_before_spawn | `types::Delivery` `Auto` (default) / `Argv` / `Initialize`; `Auto` = initialize on CLI >= 2.1.326 (DECISIONS Q7). TS default is `initialize`. `sdkMcpServers` does not depend on it (always initialize, as TS). |
 | `model` | 2214 | `types::agent_options::ClaudeAgentOptions::model` | done | empty_values_are_not_sent | none |
 | `outputFormat` | 2227 | `types::agent_options::ClaudeAgentOptions::output_format` | done | serializes_thinking_and_json_schema, initialize_request_carries_initialize_only_options | `--json-schema` and initialize `jsonSchema`, as TS. Untyped map (TS `OutputFormat` has one variant). |
@@ -199,7 +199,7 @@ response, so the CLI never hangs. TS: `processControlRequest` in `sdk.mjs`. The 
 | `mcp_message` | 2179 | `internal::sdk_mcp` | done | sdk_mcp_control_request_answers_tools_list | none |
 | `elicitation` | 1963 | - | missing | unsupported_inbound_control_request_gets_error_response | Rust answers an error; TS answers `{action:"decline"}` without a handler. |
 | `request_user_dialog` | 1977 | - | missing | - | TS stays silent without a handler; Rust declares no dialog kinds, so the CLI never sends it. |
-| `control_cancel_request` | - | `internal::runtime` (aborts the handler task) | done | control_cancel_request_aborts_the_handler_without_a_response | Envelope frame. |
+| `control_cancel_request` | - | `internal::runtime` (aborts the handler task) | done | control_cancel_request_aborts_the_handler_without_a_response | Envelope frame. Also clears the request from the in-flight dedupe table (DECISIONS Q9). |
 | `keep_alive` | - | - | partial | - | Not routed by the runtime; reaches the stream as `Message::Unknown`. |
 | `oauth_token_refresh` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
 | `host_auth_token_refresh` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |

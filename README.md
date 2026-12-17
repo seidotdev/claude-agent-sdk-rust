@@ -147,9 +147,11 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
 }
 ```
 
-Control methods take `&self`: `interrupt`, `set_permission_mode`, `set_model`,
-`rewind_files`, `reconnect_mcp_server`, `toggle_mcp_server`, `stop_task`,
-`get_mcp_status`, `get_context_usage` and `initialization_result`. Prompts accept
+Control methods mirror the TS `Query` methods in snake case (`interrupt`,
+`set_permission_mode`, `set_model`, `rewind_files`, `reload_plugins`,
+`get_context_usage`, `supported_models`, `initialization_result`, ...; see
+`parity/CHECKLIST.md`). They take `&self`, except `reinitialize`, and wait
+without a timeout, as TS; drop the future to give up. Prompts accept
 `impl Into<UserMessageInput>`, so text and images can be combined:
 
 ```rust,no_run

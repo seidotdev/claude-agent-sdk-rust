@@ -12,7 +12,6 @@
 use futures::{Stream, StreamExt, TryStreamExt};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::sync::mpsc;
 
 use crate::client_stream::json_map;
@@ -28,15 +27,17 @@ use crate::internal::session_store_validation::validate_session_store_options;
 use crate::internal::transport::{SubprocessCLITransport, Transport, TransportOptions};
 use crate::types::config::warn_if_can_use_tool_shadowed;
 use crate::types::{
-    ClaudeAgentOptions, ContextUsageResponse, MCPStatusResponse, Message, PermissionMode,
-    UserMessageInput,
+    AccountInfo, AgentInfo, ClaudeAgentOptions, ContextUsageDetail, ContextUsageResponse,
+    InitializationResult, InterruptReceipt, MCPStatusResponse, McpPermissionModeOverride,
+    McpReadResourceResponse, Message, ModelInfo, PermissionMode, ReadFileEncoding,
+    ReadFileResponse, ReloadOutputStylesResponse, ReloadPluginsOptions, ReloadPluginsResponse,
+    ReloadSkillsResponse, RewindFilesResult, SettingsUpdateSource, SlashCommand,
+    ThinkingDisplayOverride, UserMessageInput,
 };
 use claude_codes::{ClaudeOutput, ContentBlock};
 
 type JsonMap = serde_json::Map<String, serde_json::Value>;
 
-/// Timeout for control requests other than `initialize`.
-const CONTROL_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// The `session_id` stamped on prompts unless told otherwise; TS `query()`
 /// writes `""` for a string prompt.
 const DEFAULT_SESSION_ID: &str = "";
@@ -546,26 +547,88 @@ impl ClaudeAgentClient {
         self.disconnect().await
     }
 
+    /// Send a control request and wait for its response. There is no
+    /// timeout, as in TS: the wait ends with the response, the end of the
+    /// session, or the caller dropping the future (which sends
+    /// `control_cancel_request`). A `subtype: "error"` answer is a
+    /// [`ClaudeSDKError::ControlRequest`] with the CLI's message.
     async fn control(&self, request: serde_json::Value) -> Result<JsonMap> {
         self.runtime()?
             .shared()
-            .send_control_request(request, CONTROL_REQUEST_TIMEOUT)
+            .send_control_request(request, None)
             .await
     }
 
-    pub async fn interrupt(&self) -> Result<()> {
-        self.control(serde_json::json!({"subtype": "interrupt"}))
-            .await?;
-        Ok(())
+    async fn control_as<T: serde::de::DeserializeOwned>(
+        &self,
+        request: serde_json::Value,
+    ) -> Result<T> {
+        let response = self.control(request).await?;
+        Ok(serde_json::from_value(serde_json::Value::Object(response))?)
     }
 
-    pub async fn set_permission_mode(&self, mode: PermissionMode) -> Result<()> {
-        self.control(serde_json::json!({
-            "subtype": "set_permission_mode",
-            "mode": mode,
-        }))
-        .await?;
-        Ok(())
+    /// Interrupt the current turn (TS `interrupt()`). On CLIs with the
+    /// `interrupt_receipt_v1` capability the result is the receipt of the
+    /// queued messages that will still run; older CLIs give `None`.
+    pub async fn interrupt(&self) -> Result<Option<InterruptReceipt>> {
+        let response = self
+            .control(serde_json::json!({"subtype": "interrupt"}))
+            .await?;
+        let strings = |key: &str| {
+            response.get(key).and_then(|v| v.as_array()).map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(String::from))
+                    .collect::<Vec<_>>()
+            })
+        };
+        Ok(
+            strings("still_queued").map(|still_queued| InterruptReceipt {
+                still_queued,
+                cancelled: strings("cancelled"),
+            }),
+        )
+    }
+
+    /// Change the permission mode (TS `setPermissionMode`). Returns the mode
+    /// now in effect, which can differ from the one asked for; `None` when
+    /// the answer names no known mode (`"manual"` reads as `Default`).
+    pub async fn set_permission_mode(
+        &self,
+        mode: PermissionMode,
+    ) -> Result<Option<PermissionMode>> {
+        let response = self
+            .control(serde_json::json!({
+                "subtype": "set_permission_mode",
+                "mode": mode,
+            }))
+            .await?;
+        Ok(match response.get("mode").and_then(|v| v.as_str()) {
+            Some("manual") => Some(PermissionMode::Default),
+            Some(mode) => PermissionMode::from_wire(mode),
+            None => None,
+        })
+    }
+
+    /// Pin (`Some`) or clear (`None`) a per-MCP-server permission-mode
+    /// override (TS `setMcpPermissionModeOverride`). Returns the CLI's
+    /// `warning`, set when `server_name` matches no known server.
+    pub async fn set_mcp_permission_mode_override(
+        &self,
+        server_name: impl Into<String>,
+        mode: Option<McpPermissionModeOverride>,
+    ) -> Result<Option<String>> {
+        let response = self
+            .control(serde_json::json!({
+                "subtype": "set_mcp_permission_mode_override",
+                "serverName": server_name.into(),
+                "mode": mode,
+            }))
+            .await?;
+        Ok(response
+            .get("warning")
+            .and_then(|v| v.as_str())
+            .map(String::from))
     }
 
     pub async fn set_model(&self, model: Option<String>) -> Result<()> {
@@ -577,10 +640,125 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
-    pub async fn rewind_files(&self, user_message_id: impl Into<String>) -> Result<()> {
+    /// Set (or clear, with `None`) the thinking-token limit (TS
+    /// `setMaxThinkingTokens`, deprecated there in favor of the `thinking`
+    /// option). `thinking_display`: `None` keeps the session's display mode,
+    /// `Some(None)` clears the override, `Some(Some(mode))` replaces it.
+    pub async fn set_max_thinking_tokens(
+        &self,
+        max_thinking_tokens: Option<u64>,
+        thinking_display: Option<Option<ThinkingDisplayOverride>>,
+    ) -> Result<()> {
+        let mut request = serde_json::json!({
+            "subtype": "set_max_thinking_tokens",
+            "max_thinking_tokens": max_thinking_tokens,
+        });
+        if let Some(display) = thinking_display {
+            request["thinking_display"] = serde_json::json!(display);
+        }
+        self.control(request).await?;
+        Ok(())
+    }
+
+    /// Merge `settings` into the flag settings layer (TS
+    /// `applyFlagSettings`). A `null` value clears that key.
+    pub async fn apply_flag_settings(&self, settings: JsonMap) -> Result<()> {
         self.control(serde_json::json!({
+            "subtype": "apply_flag_settings",
+            "settings": settings,
+        }))
+        .await?;
+        Ok(())
+    }
+
+    /// Merge `settings` into a settings file through the CLI's own writer
+    /// (TS `updateSettings`).
+    pub async fn update_settings(
+        &self,
+        source: SettingsUpdateSource,
+        settings: JsonMap,
+    ) -> Result<()> {
+        self.control(serde_json::json!({
+            "subtype": "update_settings",
+            "source": source,
+            "settings": settings,
+        }))
+        .await?;
+        Ok(())
+    }
+
+    /// Re-send `initialize` to the running CLI (TS `reinitialize`), for
+    /// example after a transport gap. Permission requests the CLI is still
+    /// blocked on come back in the response and are answered again; one
+    /// still being answered runs no second `can_use_tool` (DECISIONS Q9),
+    /// so callbacks should still be idempotent per request for one whose
+    /// answer was lost.
+    ///
+    /// Returns the fresh response; [`Self::initialization_result`] keeps
+    /// the first one. A response that does not confirm a fail-closed hook
+    /// configuration or the delivered fields ends the session, as in TS.
+    pub async fn reinitialize(&mut self) -> Result<InitializationResult> {
+        let shared = Arc::clone(self.runtime()?.shared());
+        let response = shared
+            .send_control_request(shared.initialize_request(), None)
+            .await?;
+        if let Err(error) = shared.check_initialize(&response, false) {
+            let _ = self.disconnect().await;
+            return Err(error);
+        }
+        Ok(serde_json::from_value(serde_json::Value::Object(response))?)
+    }
+
+    /// The available slash commands and skills (TS `supportedCommands`):
+    /// the latest `commands_changed` list, else the initialize response's.
+    pub fn supported_commands(&self) -> Result<Vec<SlashCommand>> {
+        if let Some(commands) = self.runtime()?.shared().latest_commands() {
+            return Ok(serde_json::from_value(commands)?);
+        }
+        Ok(self.initialization_result()?.commands)
+    }
+
+    /// The available models (TS `supportedModels`).
+    pub fn supported_models(&self) -> Result<Vec<ModelInfo>> {
+        Ok(self.initialization_result()?.models)
+    }
+
+    /// The available subagents (TS `supportedAgents`).
+    pub fn supported_agents(&self) -> Result<Vec<AgentInfo>> {
+        Ok(self.initialization_result()?.agents)
+    }
+
+    /// The authenticated account (TS `accountInfo`).
+    pub fn account_info(&self) -> Result<AccountInfo> {
+        Ok(self.initialization_result()?.account)
+    }
+
+    /// Rewind tracked files to their state at `user_message_id` (TS
+    /// `rewindFiles`; needs `enable_file_checkpointing`). With `dry_run`
+    /// nothing changes and the result previews the rewind.
+    pub async fn rewind_files(
+        &self,
+        user_message_id: impl Into<String>,
+        dry_run: bool,
+    ) -> Result<RewindFilesResult> {
+        let mut request = serde_json::json!({
             "subtype": "rewind_files",
             "user_message_id": user_message_id.into(),
+        });
+        if dry_run {
+            request["dry_run"] = serde_json::Value::Bool(true);
+        }
+        self.control_as(request).await
+    }
+
+    /// Seed the CLI's read-file cache with `path` read at `mtime` (floored
+    /// milliseconds), so a later Edit does not need a fresh Read (TS
+    /// `seedReadState`).
+    pub async fn seed_read_state(&self, path: impl Into<String>, mtime: u64) -> Result<()> {
+        self.control(serde_json::json!({
+            "subtype": "seed_read_state",
+            "path": path.into(),
+            "mtime": mtime,
         }))
         .await?;
         Ok(())
@@ -609,6 +787,21 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
+    /// Read one `ui://` resource from an MCP server the CLI connected (TS
+    /// `readMcpResource`, alpha). The contents are untrusted.
+    pub async fn read_mcp_resource(
+        &self,
+        server_name: impl Into<String>,
+        uri: impl Into<String>,
+    ) -> Result<McpReadResourceResponse> {
+        self.control_as(serde_json::json!({
+            "subtype": "mcp_read_resource",
+            "serverName": server_name.into(),
+            "uri": uri.into(),
+        }))
+        .await
+    }
+
     pub async fn stop_task(&self, task_id: impl Into<String>) -> Result<()> {
         self.control(serde_json::json!({
             "subtype": "stop_task",
@@ -618,29 +811,118 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
+    /// Move foreground tasks to the background (TS `backgroundTasks`): the
+    /// one started by `tool_use_id`, or all of them. `false` only when
+    /// `tool_use_id` matched no foreground task.
+    pub async fn background_tasks(&self, tool_use_id: Option<String>) -> Result<bool> {
+        let mut request = serde_json::json!({"subtype": "background_tasks"});
+        if let Some(id) = tool_use_id {
+            request["tool_use_id"] = serde_json::Value::String(id);
+        }
+        let response = self.control(request).await?;
+        Ok(response
+            .get("backgrounded")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true))
+    }
+
     pub async fn get_mcp_status(&self) -> Result<MCPStatusResponse> {
-        let response = self
-            .control(serde_json::json!({"subtype": "mcp_status"}))
-            .await?;
-        Ok(serde_json::from_value(serde_json::Value::Object(response))?)
+        self.control_as(serde_json::json!({"subtype": "mcp_status"}))
+            .await
     }
 
-    pub async fn get_context_usage(&self) -> Result<ContextUsageResponse> {
-        let response = self
-            .control(serde_json::json!({"subtype": "get_context_usage"}))
-            .await?;
-        Ok(serde_json::from_value(serde_json::Value::Object(response))?)
+    /// The context-window usage by category (TS `getContextUsage`).
+    /// `detail`: `Summary` skips the per-category token counts; the CLI
+    /// defaults to `Full`.
+    pub async fn get_context_usage(
+        &self,
+        detail: Option<ContextUsageDetail>,
+    ) -> Result<ContextUsageResponse> {
+        let mut request = serde_json::json!({"subtype": "get_context_usage"});
+        if let Some(detail) = detail {
+            request["detail"] = serde_json::json!(detail);
+        }
+        self.control_as(request).await
     }
 
-    /// The initialize response (commands, output styles, capabilities): TS
-    /// `initializationResult()`.
+    /// The data behind `/usage` (TS
+    /// `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`,
+    /// `SDKControlGetUsageResponse`), untyped because TS marks it unstable.
+    pub async fn usage_experimental_may_change_do_not_rely_on_this_api_yet(
+        &self,
+        skip_behaviors: bool,
+    ) -> Result<JsonMap> {
+        let mut request = serde_json::json!({"subtype": "get_usage"});
+        if skip_behaviors {
+            request["skip_behaviors"] = serde_json::Value::Bool(true);
+        }
+        self.control(request).await
+    }
+
+    /// Read a file from the session's filesystem, under the Read tool's
+    /// permission rules (TS `readFile`). `None` on any failure: permission
+    /// denied, missing file, transport error or not connected.
+    pub async fn read_file(
+        &self,
+        path: impl Into<String>,
+        max_bytes: Option<u64>,
+        encoding: Option<ReadFileEncoding>,
+    ) -> Option<ReadFileResponse> {
+        let mut request = serde_json::json!({"subtype": "read_file", "path": path.into()});
+        if let Some(max_bytes) = max_bytes {
+            request["max_bytes"] = serde_json::json!(max_bytes);
+        }
+        if let Some(encoding) = encoding {
+            request["encoding"] = serde_json::json!(encoding);
+        }
+        self.control_as(request).await.ok()
+    }
+
+    /// Reload plugins from disk (TS `reloadPlugins`). With
+    /// `refuse_if_busy`, a busy session fails the call with
+    /// `error_code() == Some("reload_plugins_busy")`.
+    pub async fn reload_plugins(
+        &self,
+        options: ReloadPluginsOptions,
+    ) -> Result<ReloadPluginsResponse> {
+        let mut request = serde_json::json!({"subtype": "reload_plugins"});
+        if options.hold_on_cache_impact {
+            request["hold_on_cache_impact"] = serde_json::Value::Bool(true);
+        }
+        if !options.add_plugins.is_empty() {
+            request["add_plugins"] = serde_json::to_value(&options.add_plugins)?;
+        }
+        if options.refuse_if_busy {
+            request["refuse_if_busy"] = serde_json::Value::Bool(true);
+        }
+        self.control_as(request).await
+    }
+
+    /// Reload skills from disk (TS `reloadSkills`).
+    pub async fn reload_skills(&self) -> Result<ReloadSkillsResponse> {
+        self.control_as(serde_json::json!({"subtype": "reload_skills"}))
+            .await
+    }
+
+    /// Re-read the output-style directories (TS `reloadOutputStyles`).
+    pub async fn reload_output_styles(&self) -> Result<ReloadOutputStylesResponse> {
+        self.control_as(serde_json::json!({"subtype": "reload_output_styles"}))
+            .await
+    }
+
+    /// The first initialize response: commands, models, agents, account and
+    /// output styles (TS `initializationResult()`).
     ///
     /// Fails with `CLIConnectionError` when not connected.
-    pub fn initialization_result(&self) -> Result<Option<&JsonMap>> {
-        if self.runtime.is_none() {
-            return Err(CLIConnectionError::new("Not connected. Call connect() first.").into());
-        }
-        Ok(self.initialization_result.as_ref())
+    pub fn initialization_result(&self) -> Result<InitializationResult> {
+        let response = self
+            .runtime
+            .as_ref()
+            .and(self.initialization_result.as_ref())
+            .ok_or_else(|| CLIConnectionError::new("Not connected. Call connect() first."))?;
+        Ok(serde_json::from_value(serde_json::Value::Object(
+            response.clone(),
+        ))?)
     }
 }
 

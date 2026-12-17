@@ -118,6 +118,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request instead of on argv (`Delivery::Auto`); set `Delivery::Argv` for the
   old behavior.
 
+- `Query` control methods on `ClaudeAgentClient`, each sending the TS
+  subtype and payload and returning a typed result (`types::control`):
+  `set_mcp_permission_mode_override`, `set_max_thinking_tokens`,
+  `apply_flag_settings`, `update_settings`, `reinitialize`,
+  `supported_commands` (follows `commands_changed`), `supported_models`,
+  `supported_agents`, `account_info`,
+  `usage_experimental_may_change_do_not_rely_on_this_api_yet`, `read_file`
+  (`None` on any failure, as TS `null`), `reload_plugins`, `reload_skills`,
+  `reload_output_styles`, `seed_read_state`, `read_mcp_resource` and
+  `background_tasks`.
+- `reinitialize` answers the permission requests the CLI replays in an
+  initialize response (`pending_permission_requests`). A control request
+  delivered again while its first delivery is in flight runs no second
+  callback and gets the first one's response (DECISIONS Q9); the in-flight
+  table is emptied on completion, `control_cancel_request` and disconnect.
+- `ClaudeSDKError::ControlRequest` carries the CLI's `error_code` (also
+  `ClaudeSDKError::error_code()`), e.g. `reload_plugins_busy`.
+
+- **Breaking:** control methods return what TS returns: `interrupt` the
+  `InterruptReceipt` (`None` on older CLIs), `set_permission_mode` the mode in
+  effect, `rewind_files(id, dry_run)` the `RewindFilesResult`,
+  `get_context_usage(detail)` takes the TS `detail`, and
+  `initialization_result()` returns a typed `InitializationResult` (unmodeled
+  keys in `extra`).
+- **Breaking:** control requests other than the connect-time `initialize` no
+  longer time out after 60 s; as TS, they wait for the answer or the end of
+  the session. Dropping the call's future sends `control_cancel_request`.
 - In-process MCP server names now always go in the initialize
   `sdkMcpServers`, as TS, and never on `--mcp-config` (they went on
   `--mcp-config` as `type: "sdk"` entries when MCP delivery was argv).

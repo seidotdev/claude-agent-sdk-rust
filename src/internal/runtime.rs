@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use futures::{FutureExt, Stream, StreamExt};
 use serde_json::{Map, Value};
-use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::error::{
@@ -300,6 +300,19 @@ struct PendingRequest {
     tx: oneshot::Sender<Result<JsonMap>>,
 }
 
+/// A control request from the CLI that is being answered. The table of
+/// these is the connection's request-id dedupe (DECISIONS Q9): a request
+/// delivered again while its first delivery is in flight (a `reinitialize`
+/// replay) runs no second callback; it gets the first one's response.
+/// Entries leave on completion, cancellation and close, so the table never
+/// holds more than the requests in flight.
+struct InflightRequest {
+    task: AbortHandle,
+    /// The response frame, set before it is written; the sender drops
+    /// unset when the handler is cancelled or aborted.
+    response: watch::Receiver<Option<Value>>,
+}
+
 /// State shared by the runtime handle, the router and the handler tasks.
 pub(crate) struct Shared {
     callbacks: Arc<ControlCallbacks>,
@@ -308,8 +321,10 @@ pub(crate) struct Shared {
     /// Set (before `pending` is drained) once the router exits, so a request
     /// registered afterwards fails at once instead of timing out.
     reader_done: AtomicBool,
-    inflight_requests: Mutex<HashMap<String, AbortHandle>>,
+    inflight_requests: Mutex<HashMap<String, InflightRequest>>,
     background: Mutex<Vec<AbortHandle>>,
+    /// The `commands` of the latest `commands_changed` system message.
+    latest_commands: Mutex<Option<Value>>,
     run: Mutex<RunState>,
     closed: AtomicBool,
     request_counter: AtomicU64,
@@ -399,10 +414,14 @@ impl Shared {
         })
     }
 
+    /// Wait for the response, up to `timeout` (`None`: until it comes or the
+    /// session ends, as TS). A wait that stops early (a timeout, or the
+    /// caller dropping the future) forgets the request and sends
+    /// `control_cancel_request` for it, as TS does on abort.
     async fn finish_control_request(
         &self,
         call: PendingCall,
-        timeout: Duration,
+        timeout: Option<Duration>,
     ) -> Result<JsonMap> {
         let PendingCall {
             request_id,
@@ -410,6 +429,10 @@ impl Shared {
             written,
             response,
         } = call;
+        let _cancel = CancelOnDrop {
+            shared: self,
+            request_id: &request_id,
+        };
         let wait = async {
             match written.await {
                 Ok(Ok(())) => {}
@@ -421,24 +444,20 @@ impl Shared {
                 Err(_) => Err(ended_before_response(&subtype)),
             }
         };
-        match tokio::time::timeout(timeout, wait).await {
-            Ok(Ok(result)) => Ok(result),
-            Ok(Err(error)) => {
-                lock(&self.pending).remove(&request_id);
-                Err(error)
-            }
-            Err(_) => {
-                lock(&self.pending).remove(&request_id);
-                Err(control_timeout_error(&subtype))
-            }
+        match timeout {
+            Some(timeout) => tokio::time::timeout(timeout, wait)
+                .await
+                .unwrap_or_else(|_| Err(control_timeout_error(&subtype))),
+            None => wait.await,
         }
     }
 
-    /// Send a control request and wait for its response.
+    /// Send a control request and wait for its response (see
+    /// [`Self::finish_control_request`] for `timeout`).
     pub(crate) async fn send_control_request(
         &self,
         request: Value,
-        timeout: Duration,
+        timeout: Option<Duration>,
     ) -> Result<JsonMap> {
         let call = self.begin_control_request(request)?;
         self.finish_control_request(call, timeout).await
@@ -580,13 +599,63 @@ impl Shared {
     }
 
     fn abort_children(&self) {
-        for (_, task) in lock(&self.inflight_requests).drain() {
-            task.abort();
+        for (_, request) in lock(&self.inflight_requests).drain() {
+            request.task.abort();
         }
         for task in lock(&self.background).drain(..) {
             task.abort();
         }
         lock(&self.run).clear_ceiling();
+    }
+}
+
+impl Shared {
+    /// Check an initialize response as TS does: a fail-closed hook
+    /// configuration must be honored, and delivered fields confirmed.
+    /// `first`: the connect-time initialize, not a `reinitialize`.
+    pub(crate) fn check_initialize(&self, response: &JsonMap, first: bool) -> Result<()> {
+        let value = Value::Object(response.clone());
+        check_initialize_response_hook_on_failure(
+            self.callbacks.hooks_block_on_failure,
+            first,
+            &value,
+        )?;
+        crate::internal::delivery::Delivered::of(&self.callbacks.initialize_fields).check(&value)
+    }
+
+    /// The initialize request this session sends.
+    pub(crate) fn initialize_request(&self) -> Value {
+        initialize_request(&self.callbacks)
+    }
+
+    /// The `commands` of the latest `commands_changed` message, if any.
+    pub(crate) fn latest_commands(&self) -> Option<Value> {
+        lock(&self.latest_commands).clone()
+    }
+}
+
+/// Forgets a control request whose wait stopped early (see
+/// [`Shared::finish_control_request`]).
+struct CancelOnDrop<'a> {
+    shared: &'a Shared,
+    request_id: &'a str,
+}
+
+impl Drop for CancelOnDrop<'_> {
+    fn drop(&mut self) {
+        // Still pending: no response came (an answered request was removed
+        // by the router).
+        if lock(&self.shared.pending).remove(self.request_id).is_none() {
+            return;
+        }
+        let cancel = serde_json::json!({
+            "type": "control_cancel_request",
+            "request_id": self.request_id,
+        });
+        if let Ok(mut data) = serde_json::to_vec(&cancel) {
+            data.push(b'\n');
+            let _ = self.shared.enqueue_write(data);
+        }
     }
 }
 
@@ -645,8 +714,6 @@ impl Runtime {
                 }
             }));
         }
-        let blocks_on_failure = callbacks.hooks_block_on_failure;
-        let delivered = crate::internal::delivery::Delivered::of(&callbacks.initialize_fields);
         let init_request = initialize_request(&callbacks);
         let shared = Arc::new(Shared {
             callbacks: Arc::new(callbacks),
@@ -655,6 +722,7 @@ impl Runtime {
             reader_done: AtomicBool::new(false),
             inflight_requests: Mutex::new(HashMap::new()),
             background: Mutex::new(Vec::new()),
+            latest_commands: Mutex::new(None),
             run: Mutex::new(RunState::new()),
             closed: AtomicBool::new(false),
             request_counter: AtomicU64::new(0),
@@ -664,8 +732,6 @@ impl Runtime {
         });
         let init = InitCall {
             call: shared.begin_control_request(init_request),
-            blocks_on_failure,
-            delivered,
         };
         let io = tokio::spawn(io_loop(transport, cmd_rx, frame_tx));
         let router = tokio::spawn(router_loop(
@@ -708,11 +774,9 @@ impl Runtime {
     ) -> Result<JsonMap> {
         let response = self
             .shared()
-            .finish_control_request(init.call?, timeout)
+            .finish_control_request(init.call?, Some(timeout))
             .await?;
-        let value = Value::Object(response.clone());
-        check_initialize_response_hook_on_failure(init.blocks_on_failure, &value)?;
-        init.delivered.check(&value)?;
+        self.shared().check_initialize(&response, true)?;
         Ok(response)
     }
 
@@ -845,9 +909,6 @@ impl RuntimeInner {
 /// The initialize request started by [`Runtime::start`].
 pub(crate) struct InitCall {
     call: Result<PendingCall>,
-    blocks_on_failure: bool,
-    /// The delivered fields the response must confirm.
-    delivered: crate::internal::delivery::Delivered,
 }
 
 /// Unless `exclusive`, the receiver is locked only while an item is
@@ -1095,8 +1156,8 @@ async fn route_frame(
         }
         Some("control_cancel_request") => {
             if let Some(id) = value.get("request_id").and_then(Value::as_str) {
-                if let Some(task) = lock(&shared.inflight_requests).remove(id) {
-                    task.abort();
+                if let Some(request) = lock(&shared.inflight_requests).remove(id) {
+                    request.task.abort();
                 }
             }
             return;
@@ -1121,6 +1182,11 @@ async fn route_frame(
         run.track_task_lifecycle(&value);
         if had_tasks_in_flight && run.inflight_tasks.is_empty() {
             shared.rearm_ceiling_between_turns(&mut run);
+        }
+        if subtype == Some("commands_changed") {
+            if let Some(commands) = value.get("commands").filter(|c| c.is_array()) {
+                *lock(&shared.latest_commands) = Some(commands.clone());
+            }
         }
         if subtype == Some("session_state_changed") {
             shared.on_session_state(&mut run, value.get("state"));
@@ -1163,7 +1229,7 @@ async fn route_frame(
     let _ = messages.send(item);
 }
 
-fn route_control_response(shared: &Shared, value: &Value) {
+fn route_control_response(shared: &Arc<Shared>, value: &Value) {
     let Some(response) = value.get("response").and_then(Value::as_object) else {
         return;
     };
@@ -1173,6 +1239,19 @@ fn route_control_response(shared: &Shared, value: &Value) {
     let Some(pending) = lock(&shared.pending).remove(request_id) else {
         return;
     };
+    // An initialize response carries the permission requests the CLI is
+    // still blocked on; they are answered again, as TS does (a request
+    // still in flight here is deduplicated by `spawn_control_handler`).
+    if pending.subtype == "initialize" {
+        let replays = response
+            .get("pending_permission_requests")
+            .and_then(Value::as_array);
+        for request in replays.into_iter().flatten() {
+            if request.pointer("/request/subtype").and_then(Value::as_str) == Some("can_use_tool") {
+                spawn_control_handler(shared, request.clone());
+            }
+        }
+    }
     let _ = pending
         .tx
         .send(parse_control_response(response, &pending.subtype));
@@ -1191,6 +1270,11 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
     // Hold the table lock across the spawn so the task's own removal cannot
     // run before its entry exists.
     let mut inflight = lock(&shared.inflight_requests);
+    if let Some(first) = inflight.get(&request_id) {
+        answer_duplicate(shared, request_id, first.response.clone());
+        return;
+    }
+    let (response_tx, response_rx) = watch::channel(None);
     let task_shared = Arc::clone(shared);
     let id = request_id.clone();
     let task = tokio::spawn(async move {
@@ -1202,13 +1286,46 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
                 Some(control_error_response_payload(&id, &panic_message(&panic)))
             });
         if let Some(response) = response {
+            response_tx.send_replace(Some(response.clone()));
             if let Err(error) = task_shared.write_json(&response).await {
                 tracing::debug!("could not write control response for {id}: {error}");
             }
         }
         lock(&task_shared.inflight_requests).remove(&id);
     });
-    inflight.insert(request_id, task.abort_handle());
+    inflight.insert(
+        request_id,
+        InflightRequest {
+            task: task.abort_handle(),
+            response: response_rx,
+        },
+    );
+}
+
+/// Answer a second delivery of an in-flight request with the first
+/// delivery's response, once it exists. Nothing is written when the first
+/// is cancelled or the session closes (its sender drops unset).
+fn answer_duplicate(
+    shared: &Arc<Shared>,
+    request_id: String,
+    mut response: watch::Receiver<Option<Value>>,
+) {
+    tracing::debug!("duplicate delivery of in-flight control request {request_id}");
+    let task_shared = Arc::clone(shared);
+    let task = tokio::spawn(async move {
+        let frame = match response.wait_for(Option::is_some).await {
+            Ok(frame) => frame.clone(),
+            Err(_) => return,
+        };
+        if let Some(frame) = frame {
+            if let Err(error) = task_shared.write_json(&frame).await {
+                tracing::debug!("could not write control response for {request_id}: {error}");
+            }
+        }
+    });
+    let mut background = lock(&shared.background);
+    background.retain(|task| !task.is_finished());
+    background.push(task.abort_handle());
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
@@ -1251,9 +1368,14 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
         }
         ClaudeSDKError::Session(m) => ClaudeSDKError::Session(m.clone()),
         ClaudeSDKError::MCP(m) => ClaudeSDKError::MCP(m.clone()),
-        ClaudeSDKError::ControlRequest { subtype, message } => ClaudeSDKError::ControlRequest {
+        ClaudeSDKError::ControlRequest {
+            subtype,
+            message,
+            error_code,
+        } => ClaudeSDKError::ControlRequest {
             subtype: subtype.clone(),
             message: message.clone(),
+            error_code: error_code.clone(),
         },
         ClaudeSDKError::Other(m) => ClaudeSDKError::Other(m.clone()),
     }

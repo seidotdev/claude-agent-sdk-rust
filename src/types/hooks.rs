@@ -290,11 +290,12 @@ fn json_truthy(value: Option<&serde_json::Value>) -> bool {
 ///
 /// When a matcher is set to fail closed, a responder that does not honor
 /// `onFailure` (no truthy `hook_on_failure_supported`) or that did not
-/// register the hooks (`hooks_applied` is exactly `false`; a missing key
-/// passes) would make the guard fail open or never run, so this returns a
+/// register the hooks on the first initialize (`hooks_applied` is exactly
+/// `false`; a missing key passes) would make the guard fail open or never run, so this returns a
 /// `CLIConnectionError`.
 pub(crate) fn check_initialize_response_hook_on_failure(
     blocks_on_failure: bool,
+    first: bool,
     response: &serde_json::Value,
 ) -> Result<()> {
     if !blocks_on_failure {
@@ -305,7 +306,8 @@ pub(crate) fn check_initialize_response_hook_on_failure(
             crate::error::CLIConnectionError::new(HOOK_ON_FAILURE_UNSUPPORTED_MESSAGE).into(),
         );
     }
-    if response.get("hooks_applied") == Some(&serde_json::Value::Bool(false)) {
+    // A re-sent initialize (`reinitialize`) may leave hooks unapplied, as TS.
+    if first && response.get("hooks_applied") == Some(&serde_json::Value::Bool(false)) {
         return Err(crate::error::CLIConnectionError::new(HOOKS_NOT_APPLIED_MESSAGE).into());
     }
     Ok(())
@@ -1032,14 +1034,17 @@ mod tests {
     #[test]
     fn initialize_guard_semantics() {
         // Nothing to guard.
-        assert!(check_initialize_response_hook_on_failure(false, &serde_json::json!({})).is_ok());
+        assert!(
+            check_initialize_response_hook_on_failure(false, true, &serde_json::json!({})).is_ok()
+        );
 
-        let err = check_initialize_response_hook_on_failure(true, &serde_json::json!({}))
+        let err = check_initialize_response_hook_on_failure(true, true, &serde_json::json!({}))
             .unwrap_err()
             .to_string();
         assert!(err.contains("does not honor on_failure"), "{err}");
 
         let err = check_initialize_response_hook_on_failure(
+            true,
             true,
             &serde_json::json!({"hook_on_failure_supported": false}),
         )
@@ -1049,19 +1054,29 @@ mod tests {
 
         let err = check_initialize_response_hook_on_failure(
             true,
+            true,
             &serde_json::json!({"hook_on_failure_supported": true, "hooks_applied": false}),
         )
         .unwrap_err()
         .to_string();
         assert!(err.contains("already running"), "{err}");
+        // Not on a re-sent initialize.
+        assert!(check_initialize_response_hook_on_failure(
+            true,
+            false,
+            &serde_json::json!({"hook_on_failure_supported": true, "hooks_applied": false}),
+        )
+        .is_ok());
 
         // Missing hooks_applied passes (strict `is False` check).
         assert!(check_initialize_response_hook_on_failure(
+            true,
             true,
             &serde_json::json!({"hook_on_failure_supported": true})
         )
         .is_ok());
         assert!(check_initialize_response_hook_on_failure(
+            true,
             true,
             &serde_json::json!({"hook_on_failure_supported": true, "hooks_applied": null})
         )
