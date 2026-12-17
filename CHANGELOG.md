@@ -118,8 +118,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   valid entries, and a document of substitutes only binds beside the next
   source instead of winning.
   New dependencies: `sha2` (checkout markers), `url` (schema URL checks),
-  `fancy-regex` (credential-mask `extract` patterns with lookaround or
-  backreferences, which JS accepts). Merged admin tiers re-pair
+  `regress` (credential-mask `extract` and marketplace `hostPattern` /
+  `pathPattern` patterns, checked with ECMAScript syntax as `new RegExp`).
+  Merged admin tiers re-pair
   `sandbox.credentials.awsPairs` as TS does: a lower tier's AWS names stay
   suppressed. Cloud sessions: an allow-list only a held managed file sets
   gives way to the host's (TS `heldInTheHostsPlace`). Every admin tier's lock
@@ -287,6 +288,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `thinking` `enabled` without a budget now sends `--thinking adaptive` (it sent
   nothing), and `max_thinking_tokens = 0` sends `--thinking disabled` (it sent
   `--max-thinking-tokens 0`), as TS does.
+- Credential-mask `extract` and marketplace `hostPattern` / `pathPattern`
+  patterns are checked with an ECMAScript parser (`regress`) instead of
+  `fancy-regex`: JS-only forms such as `\q`, `\c`, `\1` without a group and
+  `[^]` now pass, and non-JS forms such as `(?i)a`, `(?P<n>a)`, `a{2,1}` and a
+  duplicated group name now fail, as with TS's `new RegExp(pattern)`.
 
 ## [0.5.1] - 2026-11-26
 

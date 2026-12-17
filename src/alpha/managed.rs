@@ -10,7 +10,7 @@
 //! document), not schema data, so it is ported here by hand.
 
 use super::schema::{
-    depth_cut, field, find, js_regex_source, optional_in, optional_out, parse, sanitize, schema,
+    depth_cut, field, find, js_capture_groups, optional_in, optional_out, parse, sanitize, schema,
 };
 use super::settings::JsonMap;
 use serde_json::{json, Value};
@@ -984,7 +984,7 @@ fn enforceable(entry: &Value) -> bool {
         _ => None,
     };
     if let Some(pattern) = pattern {
-        if fancy_regex::Regex::new(&js_regex_source(pattern, "")).is_err() {
+        if js_capture_groups(pattern).is_none() {
             return false;
         }
     }
