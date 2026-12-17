@@ -328,7 +328,6 @@ fn hook_input_deserializes_wire_shapes() {
             base,
             tool_name,
             tool_use_id,
-            agent_id,
             ..
         }) => {
             assert_eq!(base.session_id, "sess-1");
@@ -336,7 +335,7 @@ fn hook_input_deserializes_wire_shapes() {
             assert_eq!(base.permission_mode.as_deref(), Some("default"));
             assert_eq!(tool_name, "Bash");
             assert_eq!(tool_use_id, "toolu_1");
-            assert_eq!(agent_id.as_deref(), Some("agent-9"));
+            assert_eq!(base.agent_id.as_deref(), Some("agent-9"));
         }
         other => panic!("expected PreToolUse, got {other:?}"),
     }

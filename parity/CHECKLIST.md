@@ -143,48 +143,50 @@ Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentO
 ## 3. Hook events (`HOOK_EVENTS`, sdk.d.ts 1068)
 
 Wire: every event works, because `types::hooks::HookMap` uses string keys and callbacks get raw JSON.
-Rows track the typed API: `types::hooks::HookEvent`, `HookInput`, `HookSpecificOutput`. The line is
-the TS `*HookInput` declaration. Common gaps: `BaseHookInput` (193) lacks `agent_id`/`agent_type` in
-the base, `model`, `context_window`; `SyncHookJSONOutput` lacks `terminalSequence`; `HookInput` has
-no unknown-event fallback.
+Typed API: `types::hooks::HookEvent` (one variant per event, `Other(String)` fallback),
+`types::hooks::HOOK_EVENTS`, `HookInput` (one `*HookInput` struct per event, `Unknown(Value)` for an
+unknown event; each struct flattens `BaseHookInput` and keeps unmodeled keys in `extra`),
+`HookSpecificOutput`, `SyncHookJSONOutput` (with `terminal_sequence`), `AsyncHookJSONOutput`. TS
+string unions are `String`. The line is the TS `*HookInput` declaration. Unknown events: callbacks are
+found by id, so an event this crate does not know still gets its answer (hook_input_unknown_event_falls_back_to_raw_json).
 
 | TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
 |---|---|---|---|---|---|
-| `PreToolUse` | 3125 | `types::hooks::HookEvent::PreToolUse`, `HookInput::PreToolUse`, `HookSpecificOutput::PreToolUse` | partial | hook_input_deserializes_wire_shapes | Input lacks `mcp_server`. |
-| `PostToolUse` | 3002 | `types::hooks::HookEvent::PostToolUse`, `HookInput::PostToolUse`, `HookSpecificOutput::PostToolUse` | partial | hook_input_deserializes_wire_shapes | Input lacks `mcp_server`; output lacks `classifierContext`. |
-| `PostToolUseFailure` | 2983 | `types::hooks::HookEvent::PostToolUseFailure`, `HookInput::PostToolUseFailure`, `HookSpecificOutput::PostToolUseFailure` | partial | - | Input lacks `mcp_server`. |
-| `PostToolBatch` | 2966 | `types::hooks::HookSpecificOutput::PostToolBatch` | partial | - | No `HookEvent` variant or input struct. |
-| `Notification` | 1668 | `types::hooks::HookEvent::Notification`, `HookInput::Notification`, `HookSpecificOutput::Notification` | done | - | none |
-| `UserPromptSubmit` | 11486 | `types::hooks::HookEvent::UserPromptSubmit`, `HookInput::UserPromptSubmit`, `HookSpecificOutput::UserPromptSubmit` | partial | base_hook_input_carries_prompt_id_and_effort | Input lacks `source`, `session_title`, `attachments`. |
-| `UserPromptExpansion` | 11468 | `types::hooks::HookSpecificOutput::UserPromptExpansion` | partial | - | No event variant or input. |
-| `SessionStart` | 7824 | `types::hooks::HookSpecificOutput::SessionStart` | partial | - | No event variant or input. |
-| `SessionEnd` | 7763 | - | missing | - | Input `reason: ExitReason`. |
+| `PreToolUse` | 3125 | `types::hooks::HookEvent::PreToolUse`, `HookInput::PreToolUse`, `HookSpecificOutput::PreToolUse` | done | hook_input_decodes_typed_events_and_keeps_unknown_keys, hook_input_deserializes_wire_shapes | none |
+| `PostToolUse` | 3002 | `types::hooks::HookEvent::PostToolUse`, `HookInput::PostToolUse`, `HookSpecificOutput::PostToolUse` | done | hook_specific_output_serializes_hook_event_name, hook_input_deserializes_wire_shapes | none |
+| `PostToolUseFailure` | 2983 | `types::hooks::HookEvent::PostToolUseFailure`, `HookInput::PostToolUseFailure`, `HookSpecificOutput::PostToolUseFailure` | done | hook_event_names | none |
+| `PostToolBatch` | 2966 | `types::hooks::HookEvent::PostToolBatch`, `HookInput::PostToolBatch`, `HookSpecificOutput::PostToolBatch` | done | hook_event_names | none |
+| `Notification` | 1668 | `types::hooks::HookEvent::Notification`, `HookInput::Notification`, `HookSpecificOutput::Notification` | done | hook_event_names | none |
+| `UserPromptSubmit` | 11486 | `types::hooks::HookEvent::UserPromptSubmit`, `HookInput::UserPromptSubmit`, `HookSpecificOutput::UserPromptSubmit` | done | base_hook_input_carries_prompt_id_and_effort | none |
+| `UserPromptExpansion` | 11468 | `types::hooks::HookEvent::UserPromptExpansion`, `HookInput::UserPromptExpansion`, `HookSpecificOutput::UserPromptExpansion` | done | hook_event_names | none |
+| `SessionStart` | 7824 | `types::hooks::HookEvent::SessionStart`, `HookInput::SessionStart`, `HookSpecificOutput::SessionStart` | done | hook_event_names | `agent_type`/`model` are in `base`. |
+| `SessionEnd` | 7763 | `types::hooks::HookEvent::SessionEnd`, `HookInput::SessionEnd` | done | hook_input_decodes_typed_events_and_keeps_unknown_keys | none |
 | `Stop` | 11136 | `types::hooks::HookEvent::Stop`, `HookInput::Stop`, `HookSpecificOutput::Stop` | done | stop_inputs_carry_background_tasks_and_session_crons | none |
-| `StopFailure` | 11129 | - | missing | - | none |
-| `Interrupt` | 1201 | - | missing | - | none |
-| `SubagentStart` | 11163 | `types::hooks::HookEvent::SubagentStart`, `HookInput::SubagentStart`, `HookSpecificOutput::SubagentStart` | done | - | none |
-| `SubagentStop` | 11174 | `types::hooks::HookEvent::SubagentStop`, `HookInput::SubagentStop`, `HookSpecificOutput::SubagentStop` | done | stop_inputs_carry_background_tasks_and_session_crons | none |
-| `PreCompact` | 3032 | `types::hooks::HookEvent::PreCompact`, `HookInput::PreCompact` | done | - | TS has no specific output. |
-| `PostCompact` | 2908 | - | missing | - | none |
-| `PreModelSwitch` | 3038 | `types::hooks::HookSpecificOutput::PreModelSwitch` | partial | - | No event variant or input. |
-| `PostModelSwitch` | 2917 | `types::hooks::HookSpecificOutput::PostModelSwitch` | partial | - | No event variant or input. |
-| `PermissionRequest` | 2826 | `types::hooks::HookEvent::PermissionRequest`, `HookInput::PermissionRequest`, `HookSpecificOutput::PermissionRequest` | partial | - | Input lacks `mcp_server`; output `decision` is a raw map. |
-| `PermissionDenied` | 2807 | `types::hooks::HookSpecificOutput::PermissionDenied` | partial | - | No event variant or input. |
-| `Setup` | 10876 | - | missing | - | Input and output. |
-| `TeammateIdle` | 11263 | - | missing | - | none |
-| `TaskCreated` | 11251 | - | missing | - | none |
-| `TaskCompleted` | 11239 | - | missing | - | none |
-| `Elicitation` | 799 | `types::hooks::HookSpecificOutput::Elicitation` | partial | - | No event variant or input. |
-| `ElicitationResult` | 851 | `types::hooks::HookSpecificOutput::ElicitationResult` | partial | - | No event variant or input. |
-| `ConfigChange` | 439 | - | missing | - | none |
-| `WorktreeCreate` | 11536 | `types::hooks::HookSpecificOutput::WorktreeCreate` | partial | - | No event variant or input. |
-| `WorktreeRemove` | 11549 | - | missing | - | none |
-| `InstructionsLoaded` | 1188 | - | missing | - | none |
-| `CwdChanged` | 734 | `types::hooks::HookSpecificOutput::CwdChanged` | partial | - | No event variant or input. |
-| `FileChanged` | 883 | `types::hooks::HookSpecificOutput::FileChanged` | partial | - | No event variant or input. |
-| `DirectoryAdded` | 777 | - | missing | - | none |
-| `MessageDisplay` | 1548 | `types::hooks::HookSpecificOutput::MessageDisplay` | partial | - | No event variant or input. |
-| `PreSkillShellCommand` | 3085 | - | missing | - | Input and output (`permissionDecision`, `updatedInput`). |
+| `StopFailure` | 11129 | `types::hooks::HookEvent::StopFailure`, `HookInput::StopFailure` | done | hook_event_names | none |
+| `Interrupt` | 1201 | `types::hooks::HookEvent::Interrupt`, `HookInput::Interrupt` | done | hook_event_names | none |
+| `SubagentStart` | 11163 | `types::hooks::HookEvent::SubagentStart`, `HookInput::SubagentStart`, `HookSpecificOutput::SubagentStart` | done | hook_event_names | Event `agent_id`/`agent_type` are own fields; `base` copies stay `None`. |
+| `SubagentStop` | 11174 | `types::hooks::HookEvent::SubagentStop`, `HookInput::SubagentStop`, `HookSpecificOutput::SubagentStop` | done | stop_inputs_carry_background_tasks_and_session_crons | Event `agent_id`/`agent_type` are own fields; `base` copies stay `None`. |
+| `PreCompact` | 3032 | `types::hooks::HookEvent::PreCompact`, `HookInput::PreCompact` | done | hook_event_names | TS has no specific output. |
+| `PostCompact` | 2908 | `types::hooks::HookEvent::PostCompact`, `HookInput::PostCompact` | done | hook_event_names | none |
+| `PreModelSwitch` | 3038 | `types::hooks::HookEvent::PreModelSwitch`, `HookInput::PreModelSwitch`, `HookSpecificOutput::PreModelSwitch` | done | hook_event_names | none |
+| `PostModelSwitch` | 2917 | `types::hooks::HookEvent::PostModelSwitch`, `HookInput::PostModelSwitch`, `HookSpecificOutput::PostModelSwitch` | done | hook_event_names | none |
+| `PermissionRequest` | 2826 | `types::hooks::HookEvent::PermissionRequest`, `HookInput::PermissionRequest`, `HookSpecificOutput::PermissionRequest` | done | hook_specific_output_serializes_hook_event_name | none |
+| `PermissionDenied` | 2807 | `types::hooks::HookEvent::PermissionDenied`, `HookInput::PermissionDenied`, `HookSpecificOutput::PermissionDenied` | done | hook_event_names | none |
+| `Setup` | 10876 | `types::hooks::HookEvent::Setup`, `HookInput::Setup`, `HookSpecificOutput::Setup` | done | hook_event_names | none |
+| `TeammateIdle` | 11263 | `types::hooks::HookEvent::TeammateIdle`, `HookInput::TeammateIdle` | done | hook_event_names | none |
+| `TaskCreated` | 11251 | `types::hooks::HookEvent::TaskCreated`, `HookInput::TaskCreated` | done | hook_event_names | none |
+| `TaskCompleted` | 11239 | `types::hooks::HookEvent::TaskCompleted`, `HookInput::TaskCompleted` | done | hook_event_names | none |
+| `Elicitation` | 799 | `types::hooks::HookEvent::Elicitation`, `HookInput::Elicitation`, `HookSpecificOutput::Elicitation` | done | hook_event_names | none |
+| `ElicitationResult` | 851 | `types::hooks::HookEvent::ElicitationResult`, `HookInput::ElicitationResult`, `HookSpecificOutput::ElicitationResult` | done | hook_event_names | none |
+| `ConfigChange` | 439 | `types::hooks::HookEvent::ConfigChange`, `HookInput::ConfigChange` | done | hook_event_names | none |
+| `WorktreeCreate` | 11536 | `types::hooks::HookEvent::WorktreeCreate`, `HookInput::WorktreeCreate`, `HookSpecificOutput::WorktreeCreate` | done | hook_event_names | none |
+| `WorktreeRemove` | 11549 | `types::hooks::HookEvent::WorktreeRemove`, `HookInput::WorktreeRemove` | done | hook_event_names | none |
+| `InstructionsLoaded` | 1188 | `types::hooks::HookEvent::InstructionsLoaded`, `HookInput::InstructionsLoaded` | done | hook_event_names | none |
+| `CwdChanged` | 734 | `types::hooks::HookEvent::CwdChanged`, `HookInput::CwdChanged`, `HookSpecificOutput::CwdChanged` | done | hook_event_names | none |
+| `FileChanged` | 883 | `types::hooks::HookEvent::FileChanged`, `HookInput::FileChanged`, `HookSpecificOutput::FileChanged` | done | hook_event_names | none |
+| `DirectoryAdded` | 777 | `types::hooks::HookEvent::DirectoryAdded`, `HookInput::DirectoryAdded` | done | hook_event_names | none |
+| `MessageDisplay` | 1548 | `types::hooks::HookEvent::MessageDisplay`, `HookInput::MessageDisplay`, `HookSpecificOutput::MessageDisplay` | done | hook_input_decodes_typed_events_and_keeps_unknown_keys | none |
+| `PreSkillShellCommand` | 3085 | `types::hooks::HookEvent::PreSkillShellCommand`, `HookInput::PreSkillShellCommand`, `HookSpecificOutput::PreSkillShellCommand` | done | hook_input_decodes_typed_events_and_keeps_unknown_keys | none |
 
 ## 4. Incoming control requests (CLI to SDK)
 

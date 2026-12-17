@@ -1,4 +1,5 @@
 use crate::error::Result;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -42,54 +43,134 @@ impl HookCallback {
     }
 }
 
-/// Hook events accepted as keys of `ClaudeAgentOptions.hooks`.
-///
-/// Hook event names (TS `HookEvent`). [`HookMap`] keeps `String`
-/// keys for forward compatibility (the CLI also accepts events such as
-/// `SessionStart` or `PostToolBatch`); `HookEvent` converts into `String`, so
-/// `ClaudeAgentOptionsBuilder::hook` accepts either.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum HookEvent {
-    PreToolUse,
-    PostToolUse,
-    PostToolUseFailure,
-    UserPromptSubmit,
-    Stop,
-    SubagentStop,
-    PreCompact,
-    Notification,
-    SubagentStart,
-    PermissionRequest,
-}
-
-impl HookEvent {
-    /// The event name as the CLI spells it.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            HookEvent::PreToolUse => "PreToolUse",
-            HookEvent::PostToolUse => "PostToolUse",
-            HookEvent::PostToolUseFailure => "PostToolUseFailure",
-            HookEvent::UserPromptSubmit => "UserPromptSubmit",
-            HookEvent::Stop => "Stop",
-            HookEvent::SubagentStop => "SubagentStop",
-            HookEvent::PreCompact => "PreCompact",
-            HookEvent::Notification => "Notification",
-            HookEvent::SubagentStart => "SubagentStart",
-            HookEvent::PermissionRequest => "PermissionRequest",
+macro_rules! hook_events {
+    ($($variant:ident($wire:literal, $input:ident)),* $(,)?) => {
+        open_string_enum! {
+            /// Hook event names (TS `HookEvent`, `HOOK_EVENTS`), keys of
+            /// `ClaudeAgentOptions.hooks`. [`HookMap`] keeps `String` keys, so a
+            /// name this crate does not know yet still registers; `HookEvent`
+            /// converts into `String`, so `ClaudeAgentOptionsBuilder::hook`
+            /// accepts either.
+            pub enum HookEvent {
+                $($variant => $wire),*
+            }
         }
-    }
+
+        /// Every hook event this crate knows (TS `HOOK_EVENTS`), in TS order.
+        pub const HOOK_EVENTS: &[&str] = &[$($wire),*];
+
+        /// Hook input, discriminated by `hook_event_name` (TS `HookInput`).
+        ///
+        /// An event this crate does not know, or a payload without
+        /// `hook_event_name`, decodes to [`HookInput::Unknown`] with the raw
+        /// JSON. A known event with a malformed payload is a decode error.
+        #[derive(Debug, Clone)]
+        #[allow(clippy::large_enum_variant)]
+        pub enum HookInput {
+            $($variant($input),)*
+            Unknown(serde_json::Value),
+        }
+
+        impl HookInput {
+            /// The event this input belongs to.
+            pub fn hook_event(&self) -> HookEvent {
+                match self {
+                    $(HookInput::$variant(_) => HookEvent::$variant,)*
+                    HookInput::Unknown(value) => HookEvent::from(
+                        value.get("hook_event_name").and_then(|v| v.as_str()).unwrap_or_default(),
+                    ),
+                }
+            }
+        }
+
+        impl Serialize for HookInput {
+            fn serialize<S: serde::Serializer>(
+                &self,
+                serializer: S,
+            ) -> std::result::Result<S::Ok, S::Error> {
+                let mut value = match self {
+                    $(HookInput::$variant(input) => {
+                        serde_json::to_value(input).map_err(serde::ser::Error::custom)?
+                    })*
+                    HookInput::Unknown(value) => return value.serialize(serializer),
+                };
+                if let Some(map) = value.as_object_mut() {
+                    map.insert("hook_event_name".into(), self.hook_event().as_str().into());
+                }
+                value.serialize(serializer)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for HookInput {
+            fn deserialize<D: serde::Deserializer<'de>>(
+                deserializer: D,
+            ) -> std::result::Result<Self, D::Error> {
+                let mut value = serde_json::Value::deserialize(deserializer)?;
+                let event = value
+                    .get("hook_event_name")
+                    .and_then(|v| v.as_str())
+                    .map(HookEvent::from);
+                let Some(map) = value.as_object_mut().filter(|_| {
+                    !matches!(event, None | Some(HookEvent::Other(_)))
+                }) else {
+                    return Ok(HookInput::Unknown(value));
+                };
+                map.remove("hook_event_name");
+                Ok(match event {
+                    $(Some(HookEvent::$variant) => HookInput::$variant(
+                        serde_json::from_value(value).map_err(serde::de::Error::custom)?,
+                    ),)*
+                    _ => unreachable!("unknown events returned above"),
+                })
+            }
+        }
+
+        $(
+            impl From<$input> for HookInput {
+                fn from(input: $input) -> Self {
+                    HookInput::$variant(input)
+                }
+            }
+        )*
+    };
 }
 
-impl std::fmt::Display for HookEvent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl From<HookEvent> for String {
-    fn from(event: HookEvent) -> Self {
-        event.as_str().to_string()
-    }
+hook_events! {
+    PreToolUse("PreToolUse", PreToolUseHookInput),
+    PostToolUse("PostToolUse", PostToolUseHookInput),
+    PostToolUseFailure("PostToolUseFailure", PostToolUseFailureHookInput),
+    PostToolBatch("PostToolBatch", PostToolBatchHookInput),
+    Notification("Notification", NotificationHookInput),
+    UserPromptSubmit("UserPromptSubmit", UserPromptSubmitHookInput),
+    UserPromptExpansion("UserPromptExpansion", UserPromptExpansionHookInput),
+    SessionStart("SessionStart", SessionStartHookInput),
+    SessionEnd("SessionEnd", SessionEndHookInput),
+    Stop("Stop", StopHookInput),
+    StopFailure("StopFailure", StopFailureHookInput),
+    Interrupt("Interrupt", InterruptHookInput),
+    SubagentStart("SubagentStart", SubagentStartHookInput),
+    SubagentStop("SubagentStop", SubagentStopHookInput),
+    PreCompact("PreCompact", PreCompactHookInput),
+    PostCompact("PostCompact", PostCompactHookInput),
+    PreModelSwitch("PreModelSwitch", PreModelSwitchHookInput),
+    PostModelSwitch("PostModelSwitch", PostModelSwitchHookInput),
+    PermissionRequest("PermissionRequest", PermissionRequestHookInput),
+    PermissionDenied("PermissionDenied", PermissionDeniedHookInput),
+    Setup("Setup", SetupHookInput),
+    TeammateIdle("TeammateIdle", TeammateIdleHookInput),
+    TaskCreated("TaskCreated", TaskCreatedHookInput),
+    TaskCompleted("TaskCompleted", TaskCompletedHookInput),
+    Elicitation("Elicitation", ElicitationHookInput),
+    ElicitationResult("ElicitationResult", ElicitationResultHookInput),
+    ConfigChange("ConfigChange", ConfigChangeHookInput),
+    WorktreeCreate("WorktreeCreate", WorktreeCreateHookInput),
+    WorktreeRemove("WorktreeRemove", WorktreeRemoveHookInput),
+    InstructionsLoaded("InstructionsLoaded", InstructionsLoadedHookInput),
+    CwdChanged("CwdChanged", CwdChangedHookInput),
+    FileChanged("FileChanged", FileChangedHookInput),
+    DirectoryAdded("DirectoryAdded", DirectoryAddedHookInput),
+    MessageDisplay("MessageDisplay", MessageDisplayHookInput),
+    PreSkillShellCommand("PreSkillShellCommand", PreSkillShellCommandHookInput),
 }
 
 /// What happens when a callback in a [`HookMatcher`] fails.
@@ -323,8 +404,6 @@ pub(crate) fn check_initialize_response_hook_on_failure(
 // camelCase, matching the CLI exactly.
 // ---------------------------------------------------------------------------
 
-use serde::{Deserialize, Serialize};
-
 /// Reasoning effort in effect when a hook fires.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookEffort {
@@ -333,7 +412,14 @@ pub struct HookEffort {
     pub level: String,
 }
 
-/// Base fields present across hook input events.
+/// Context window of the model in use (TS `BaseHookInput.context_window`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookContextWindow {
+    /// Size of the model's context window, in tokens.
+    pub context_window_size: u64,
+}
+
+/// Fields common to every hook input (TS `BaseHookInput`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BaseHookInput {
     pub session_id: String,
@@ -345,71 +431,54 @@ pub struct BaseHookInput {
     /// input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_id: Option<String>,
+    /// Subagent id, present only when the hook fires inside a subagent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// Agent type name, inside a subagent or on the main thread of an
+    /// `--agent` session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
     /// Effort in effect for the current turn, on models that support effort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<HookEffort>,
+    /// Model in use, including any `[1m]` suffix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<HookContextWindow>,
 }
 
-/// Input data for `PreToolUse` hook events.
+/// MCP server serving a tool, and where its definition came from (TS
+/// `McpServerProvenance`). `source: "sdk"` is one of this host's in-process
+/// servers; any other source names a configured server, whose `name` is
+/// untrusted text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerProvenance {
+    pub name: String,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_in: Option<bool>,
+}
+
+/// One call of a `PostToolBatch` input (TS `PostToolBatchToolCall`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PreToolUseHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
+pub struct PostToolBatchToolCall {
     pub tool_name: String,
-    pub tool_input: serde_json::Map<String, serde_json::Value>,
+    pub tool_input: serde_json::Value,
     pub tool_use_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_type: Option<String>,
+    pub tool_response: Option<serde_json::Value>,
 }
 
-/// Input data for `PostToolUse` hook events.
+/// An attachment of a `UserPromptSubmit` prompt.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PostToolUseHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub tool_name: String,
-    pub tool_input: serde_json::Map<String, serde_json::Value>,
-    pub tool_response: serde_json::Value,
-    pub tool_use_id: String,
-    /// Tool execution time in milliseconds. Excludes permission-prompt and
-    /// hook time.
+pub struct UserPromptAttachment {
+    /// `"image"` or `"document"`.
+    pub r#type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub duration_ms: Option<i64>,
+    pub media_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_type: Option<String>,
-}
-
-/// Input data for `PostToolUseFailure` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PostToolUseFailureHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub tool_name: String,
-    pub tool_input: serde_json::Map<String, serde_json::Value>,
-    pub tool_use_id: String,
-    pub error: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub is_interrupt: Option<bool>,
-    /// Tool execution time in milliseconds. Excludes permission-prompt and
-    /// hook time.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub duration_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_type: Option<String>,
-}
-
-/// Input data for `UserPromptSubmit` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UserPromptSubmitHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub prompt: String,
+    pub file_path: Option<String>,
 }
 
 /// In-flight background task, as listed on `Stop` and `SubagentStop` inputs.
@@ -455,101 +524,383 @@ pub struct SessionCronSummary {
     pub prompt: String,
 }
 
-/// Input data for `Stop` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StopHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub stop_hook_active: bool,
-    /// Text content of the last assistant message before stopping.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_assistant_message: Option<String>,
-    /// In-flight background work in this session.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub background_tasks: Option<Vec<BackgroundTaskSummary>>,
-    /// Session-scoped scheduled wakeups that will resume this session later.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_crons: Option<Vec<SessionCronSummary>>,
+type JsonMap = serde_json::Map<String, serde_json::Value>;
+
+/// Declares a hook input struct: the common [`BaseHookInput`] fields
+/// (flattened), the required fields, the optional fields (after `?`), and
+/// `extra`, which keeps every key this crate does not model. TS string
+/// unions stay `String`, so a new CLI value still decodes.
+macro_rules! hook_input {
+    ($(
+        $(#[$meta:meta])*
+        $name:ident {
+            $($(#[$fmeta:meta])* $field:ident: $ty:ty),* $(,)?
+        } $(? {
+            $($(#[$ometa:meta])* $ofield:ident: $oty:ty),* $(,)?
+        })?
+    )*) => {$(
+        $(#[$meta])*
+        #[derive(Debug, Clone, Serialize, Deserialize)]
+        pub struct $name {
+            #[serde(flatten)]
+            pub base: BaseHookInput,
+            $($(#[$fmeta])* pub $field: $ty,)*
+            $($(
+                $(#[$ometa])*
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub $ofield: Option<$oty>,
+            )*)?
+            /// Keys this crate does not model, kept as sent.
+            #[serde(flatten)]
+            pub extra: JsonMap,
+        }
+    )*};
 }
 
-/// Input data for `SubagentStop` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SubagentStopHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub stop_hook_active: bool,
-    pub agent_id: String,
-    pub agent_transcript_path: String,
-    pub agent_type: String,
-    /// Text content of the subagent's last assistant message before stopping.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_assistant_message: Option<String>,
-    /// In-flight background work, scoped to the parent session.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub background_tasks: Option<Vec<BackgroundTaskSummary>>,
-    /// Scheduled wakeups, scoped to the parent session.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_crons: Option<Vec<SessionCronSummary>>,
-}
+hook_input! {
+    /// Input for `PreToolUse` (TS `PreToolUseHookInput`).
+    PreToolUseHookInput {
+        tool_name: String,
+        tool_input: JsonMap,
+        tool_use_id: String,
+    } ? {
+        mcp_server: McpServerProvenance,
+    }
 
-/// Input data for `PreCompact` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PreCompactHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub trigger: String,
-    pub custom_instructions: Option<String>,
-}
+    /// Input for `PostToolUse` (TS `PostToolUseHookInput`).
+    PostToolUseHookInput {
+        tool_name: String,
+        tool_input: JsonMap,
+        tool_response: serde_json::Value,
+        tool_use_id: String,
+    } ? {
+        /// Tool execution time in milliseconds. Excludes permission-prompt
+        /// and hook time.
+        duration_ms: i64,
+        mcp_server: McpServerProvenance,
+    }
 
-/// Input data for `Notification` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NotificationHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    pub notification_type: String,
-}
+    /// Input for `PostToolUseFailure` (TS `PostToolUseFailureHookInput`).
+    PostToolUseFailureHookInput {
+        tool_name: String,
+        tool_input: JsonMap,
+        tool_use_id: String,
+        error: String,
+    } ? {
+        is_interrupt: bool,
+        /// Tool execution time in milliseconds. Excludes permission-prompt
+        /// and hook time.
+        duration_ms: i64,
+        mcp_server: McpServerProvenance,
+    }
 
-/// Input data for `SubagentStart` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SubagentStartHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub agent_id: String,
-    pub agent_type: String,
-}
+    /// Input for `PostToolBatch` (TS `PostToolBatchHookInput`).
+    PostToolBatchHookInput {
+        tool_calls: Vec<PostToolBatchToolCall>,
+    }
 
-/// Input data for `PermissionRequest` hook events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PermissionRequestHookInput {
-    #[serde(flatten)]
-    pub base: BaseHookInput,
-    pub tool_name: String,
-    pub tool_input: serde_json::Map<String, serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub permission_suggestions: Option<Vec<serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_type: Option<String>,
-}
+    /// Input for `Notification` (TS `NotificationHookInput`).
+    NotificationHookInput {
+        message: String,
+        notification_type: String,
+    } ? {
+        title: String,
+    }
 
-/// Strongly-typed union of hook inputs, discriminated by `hook_event_name`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "hook_event_name")]
-pub enum HookInput {
-    PreToolUse(PreToolUseHookInput),
-    PostToolUse(PostToolUseHookInput),
-    PostToolUseFailure(PostToolUseFailureHookInput),
-    UserPromptSubmit(UserPromptSubmitHookInput),
-    Stop(StopHookInput),
-    SubagentStop(SubagentStopHookInput),
-    PreCompact(PreCompactHookInput),
-    Notification(NotificationHookInput),
-    SubagentStart(SubagentStartHookInput),
-    PermissionRequest(PermissionRequestHookInput),
+    /// Input for `UserPromptSubmit` (TS `UserPromptSubmitHookInput`).
+    UserPromptSubmitHookInput {
+        prompt: String,
+    } ? {
+        /// `user`, `sdk`, `system`, `loop_wakeup`, `schedule_wakeup` or
+        /// `poll_event`.
+        source: String,
+        session_title: String,
+        attachments: Vec<UserPromptAttachment>,
+    }
+
+    /// Input for `UserPromptExpansion` (TS `UserPromptExpansionHookInput`).
+    UserPromptExpansionHookInput {
+        /// `slash_command` or `mcp_prompt`.
+        expansion_type: String,
+        command_name: String,
+        command_args: String,
+        prompt: String,
+    } ? {
+        command_source: String,
+    }
+
+    /// Input for `SessionStart` (TS `SessionStartHookInput`). `agent_type`
+    /// and `model` are in `base`.
+    SessionStartHookInput {
+        /// `startup`, `resume`, `clear`, `compact` or `fork`.
+        source: String,
+    } ? {
+        session_title: String,
+        seconds_since_last_response: f64,
+        context_tokens: u64,
+        prompt_cache_likely_expired: bool,
+        estimated_cache_write_usd: f64,
+    }
+
+    /// Input for `SessionEnd` (TS `SessionEndHookInput`).
+    SessionEndHookInput {
+        /// TS `ExitReason`: `clear`, `resume`, `logout`,
+        /// `prompt_input_exit` or `other`.
+        reason: String,
+    }
+
+    /// Input for `Stop` (TS `StopHookInput`).
+    StopHookInput {
+        stop_hook_active: bool,
+    } ? {
+        /// Text content of the last assistant message before stopping.
+        last_assistant_message: String,
+        /// In-flight background work in this session.
+        background_tasks: Vec<BackgroundTaskSummary>,
+        /// Session-scoped scheduled wakeups that will resume this session
+        /// later.
+        session_crons: Vec<SessionCronSummary>,
+    }
+
+    /// Input for `StopFailure` (TS `StopFailureHookInput`).
+    StopFailureHookInput {
+        /// TS `SDKAssistantMessageError` (`rate_limit`, `server_error`, ...).
+        error: String,
+    } ? {
+        error_details: String,
+        last_assistant_message: String,
+    }
+
+    /// Input for `Interrupt` (TS `InterruptHookInput`).
+    InterruptHookInput {
+        /// `user`, `session` or `system`.
+        source: String,
+        /// `stop`, `permission_denied`, `rewind` or `other`.
+        reason: String,
+    } ? {
+        /// `terminal` or `client`.
+        via: String,
+    }
+
+    /// Input for `SubagentStart` (TS `SubagentStartHookInput`). The event's
+    /// own `agent_id`/`agent_type` are here, not in `base`.
+    SubagentStartHookInput {
+        agent_id: String,
+        agent_type: String,
+    }
+
+    /// Input for `SubagentStop` (TS `SubagentStopHookInput`). The event's
+    /// own `agent_id`/`agent_type` are here, not in `base`.
+    SubagentStopHookInput {
+        stop_hook_active: bool,
+        agent_id: String,
+        agent_transcript_path: String,
+        agent_type: String,
+    } ? {
+        /// Text content of the subagent's last assistant message before
+        /// stopping.
+        last_assistant_message: String,
+        /// In-flight background work, scoped to the parent session.
+        background_tasks: Vec<BackgroundTaskSummary>,
+        /// Scheduled wakeups, scoped to the parent session.
+        session_crons: Vec<SessionCronSummary>,
+    }
+
+    /// Input for `PreCompact` (TS `PreCompactHookInput`).
+    PreCompactHookInput {
+        /// `manual` or `auto`.
+        trigger: String,
+        custom_instructions: Option<String>,
+    }
+
+    /// Input for `PostCompact` (TS `PostCompactHookInput`).
+    PostCompactHookInput {
+        /// `manual` or `auto`.
+        trigger: String,
+        compact_summary: String,
+    }
+
+    /// Input for `PreModelSwitch` (TS `PreModelSwitchHookInput`).
+    PreModelSwitchHookInput {
+        from_model: String,
+        to_model: String,
+        requested_model: Option<String>,
+        /// `command`, `picker` or `sdk`.
+        source: String,
+        context_tokens: u64,
+        prompt_cache_warm: bool,
+        /// `5m` or `1h`.
+        cache_ttl: String,
+        estimated_cache_write_usd: f64,
+        /// `configured`, `catalog` or `default`.
+        pricing: String,
+    }
+
+    /// Input for `PostModelSwitch` (TS `PostModelSwitchHookInput`).
+    PostModelSwitchHookInput {
+        from_model: String,
+        to_model: String,
+        requested_model: Option<String>,
+        /// `command`, `picker`, `sdk`, `auto` or `resume`.
+        source: String,
+        context_tokens: u64,
+        prompt_cache_warm: bool,
+        /// `5m` or `1h`.
+        cache_ttl: String,
+        estimated_cache_write_usd: f64,
+        /// `configured`, `catalog` or `default`.
+        pricing: String,
+    }
+
+    /// Input for `PermissionRequest` (TS `PermissionRequestHookInput`).
+    PermissionRequestHookInput {
+        tool_name: String,
+        tool_input: JsonMap,
+    } ? {
+        permission_suggestions: Vec<super::PermissionUpdate>,
+        mcp_server: McpServerProvenance,
+    }
+
+    /// Input for `PermissionDenied` (TS `PermissionDeniedHookInput`).
+    PermissionDeniedHookInput {
+        tool_name: String,
+        tool_input: JsonMap,
+        tool_use_id: String,
+        reason: String,
+    } ? {
+        mcp_server: McpServerProvenance,
+    }
+
+    /// Input for `Setup` (TS `SetupHookInput`).
+    SetupHookInput {
+        /// `init` or `maintenance`.
+        trigger: String,
+    }
+
+    /// Input for `TeammateIdle` (TS `TeammateIdleHookInput`).
+    TeammateIdleHookInput {
+        teammate_name: String,
+        team_name: String,
+    }
+
+    /// Input for `TaskCreated` (TS `TaskCreatedHookInput`).
+    TaskCreatedHookInput {
+        task_id: String,
+        task_subject: String,
+    } ? {
+        task_description: String,
+        teammate_name: String,
+        team_name: String,
+    }
+
+    /// Input for `TaskCompleted` (TS `TaskCompletedHookInput`).
+    TaskCompletedHookInput {
+        task_id: String,
+        task_subject: String,
+    } ? {
+        task_description: String,
+        teammate_name: String,
+        team_name: String,
+    }
+
+    /// Input for `Elicitation` (TS `ElicitationHookInput`): an MCP server
+    /// asks for user input.
+    ElicitationHookInput {
+        mcp_server_name: String,
+        message: String,
+    } ? {
+        /// `form` or `url`.
+        mode: String,
+        url: String,
+        elicitation_id: String,
+        requested_schema: JsonMap,
+    }
+
+    /// Input for `ElicitationResult` (TS `ElicitationResultHookInput`).
+    ElicitationResultHookInput {
+        mcp_server_name: String,
+        action: ElicitationAction,
+    } ? {
+        elicitation_id: String,
+        /// `form` or `url`.
+        mode: String,
+        content: JsonMap,
+    }
+
+    /// Input for `ConfigChange` (TS `ConfigChangeHookInput`).
+    ConfigChangeHookInput {
+        /// `user_settings`, `project_settings`, `local_settings`,
+        /// `policy_settings` or `skills`.
+        source: String,
+    } ? {
+        file_path: String,
+    }
+
+    /// Input for `WorktreeCreate` (TS `WorktreeCreateHookInput`).
+    WorktreeCreateHookInput {
+        name: String,
+    }
+
+    /// Input for `WorktreeRemove` (TS `WorktreeRemoveHookInput`).
+    WorktreeRemoveHookInput {
+        worktree_path: String,
+    }
+
+    /// Input for `InstructionsLoaded` (TS `InstructionsLoadedHookInput`).
+    InstructionsLoadedHookInput {
+        file_path: String,
+        /// `User`, `Project`, `Local` or `Managed`.
+        memory_type: String,
+        /// `session_start`, `nested_traversal`, `path_glob_match`, `include`
+        /// or `compact`.
+        load_reason: String,
+    } ? {
+        globs: Vec<String>,
+        trigger_file_path: String,
+        parent_file_path: String,
+    }
+
+    /// Input for `CwdChanged` (TS `CwdChangedHookInput`).
+    CwdChangedHookInput {
+        old_cwd: String,
+        new_cwd: String,
+    }
+
+    /// Input for `FileChanged` (TS `FileChangedHookInput`).
+    FileChangedHookInput {
+        file_path: String,
+        /// `change`, `add` or `unlink`.
+        event: String,
+    }
+
+    /// Input for `DirectoryAdded` (TS `DirectoryAddedHookInput`).
+    DirectoryAddedHookInput {
+        directory: String,
+        /// `slash_command` or `register_repo_root`.
+        source: String,
+    }
+
+    /// Input for `MessageDisplay` (TS `MessageDisplayHookInput`).
+    MessageDisplayHookInput {
+        turn_id: String,
+        message_id: String,
+        index: u64,
+        r#final: bool,
+        delta: String,
+    }
+
+    /// Input for `PreSkillShellCommand` (TS `PreSkillShellCommandHookInput`).
+    PreSkillShellCommandHookInput {
+        tool_name: String,
+        /// `{"command": "..."}`.
+        tool_input: JsonMap,
+        tool_use_id: String,
+        command_name: String,
+        /// `user`, `claude` or `other`.
+        invoked_by: String,
+    } ? {
+        command_source: String,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -600,6 +951,9 @@ pub struct PreToolUseHookSpecificOutput {
 pub struct PostToolUseHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
+    /// Context for the auto-mode classifier about this tool result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classifier_context: Option<String>,
     /// Replaces the tool output before it is sent to the model. For built-in
     /// tools the value must match the tool's output schema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -688,7 +1042,47 @@ pub struct SubagentStartHookSpecificOutput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionRequestHookSpecificOutput {
-    pub decision: serde_json::Map<String, serde_json::Value>,
+    pub decision: PermissionRequestDecision,
+}
+
+/// The `decision` of a [`PermissionRequestHookSpecificOutput`], tagged by
+/// `behavior`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "behavior", rename_all = "lowercase")]
+pub enum PermissionRequestDecision {
+    #[serde(rename_all = "camelCase")]
+    Allow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_input: Option<serde_json::Map<String, serde_json::Value>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_permissions: Option<Vec<super::PermissionUpdate>>,
+    },
+    Deny {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        interrupt: Option<bool>,
+    },
+}
+
+/// Hook-specific output for `Setup` events.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupHookSpecificOutput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additional_context: Option<String>,
+}
+
+/// Hook-specific output for `PreSkillShellCommand` events.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreSkillShellCommandHookSpecificOutput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_decision: Option<HookPermissionDecision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_decision_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_input: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// Hook-specific output for `PostToolBatch` events.
@@ -863,17 +1257,20 @@ hook_specific_output_enum! {
     FileChanged(FileChangedHookSpecificOutput),
     WorktreeCreate(WorktreeCreateHookSpecificOutput),
     MessageDisplay(MessageDisplayHookSpecificOutput),
+    Setup(SetupHookSpecificOutput),
+    PreSkillShellCommand(PreSkillShellCommandHookSpecificOutput),
 }
 
 // ---------------------------------------------------------------------------
 // Hook JSON output (the value a hook callback returns).
 // ---------------------------------------------------------------------------
 
-/// `decision` values for [`SyncHookJSONOutput`]. Only `"block"` is
-/// meaningful (`"approve"` is deprecated for `PreToolUse`).
+/// `decision` values for [`SyncHookJSONOutput`] (`"approve"` is deprecated
+/// for `PreToolUse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HookDecision {
+    Approve,
     Block,
 }
 
@@ -920,6 +1317,10 @@ pub struct SyncHookJSONOutput {
     /// Warning message displayed to the user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system_message: Option<String>,
+    /// Terminal escape sequence for Claude Code to emit (notification and
+    /// title OSCs 0, 1, 2, 9, 99, 777 and BEL; anything else is dropped).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_sequence: Option<String>,
     /// Feedback message for Claude about the decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,

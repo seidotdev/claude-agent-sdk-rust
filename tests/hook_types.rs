@@ -152,23 +152,23 @@ fn stop_inputs_carry_background_tasks_and_session_crons() {
 
 #[test]
 fn hook_event_names() {
-    let all = [
-        (HookEvent::PreToolUse, "PreToolUse"),
-        (HookEvent::PostToolUse, "PostToolUse"),
-        (HookEvent::PostToolUseFailure, "PostToolUseFailure"),
-        (HookEvent::UserPromptSubmit, "UserPromptSubmit"),
-        (HookEvent::Stop, "Stop"),
-        (HookEvent::SubagentStop, "SubagentStop"),
-        (HookEvent::PreCompact, "PreCompact"),
-        (HookEvent::Notification, "Notification"),
-        (HookEvent::SubagentStart, "SubagentStart"),
-        (HookEvent::PermissionRequest, "PermissionRequest"),
-    ];
-    for (event, name) in all {
-        assert_eq!(event.as_str(), name);
-        assert_eq!(String::from(event), name);
-        assert_eq!(serde_json::to_value(event).unwrap(), json!(name));
+    // Every TS HOOK_EVENTS name round-trips through the typed enum.
+    assert_eq!(sei_claude_agent_sdk::HOOK_EVENTS.len(), 35);
+    for name in sei_claude_agent_sdk::HOOK_EVENTS {
+        let event = HookEvent::from(*name);
+        assert!(!matches!(event, HookEvent::Other(_)), "{name}");
+        assert_eq!(event.as_str(), *name);
+        assert_eq!(serde_json::to_value(&event).unwrap(), json!(name));
+        assert_eq!(String::from(event), *name);
     }
+    assert_eq!(
+        HookEvent::PreSkillShellCommand.as_str(),
+        "PreSkillShellCommand"
+    );
+    assert_eq!(
+        serde_json::from_value::<HookEvent>(json!("FutureEvent")).unwrap(),
+        HookEvent::Other("FutureEvent".into())
+    );
 
     // The builder accepts both typed events and raw strings.
     let options = ClaudeAgentOptionsBuilder::default()
@@ -212,6 +212,95 @@ fn hook_matcher_on_failure_builder_and_wire_values() {
     );
 }
 
+// --- hook inputs ---------------------------------------------------------------
+
+fn base_wire(event: &str) -> serde_json::Value {
+    json!({
+        "hook_event_name": event,
+        "session_id": "s",
+        "transcript_path": "/t.jsonl",
+        "cwd": "/w",
+        "agent_id": "a1",
+        "model": "claude-opus-4-1[1m]",
+        "context_window": {"context_window_size": 1000000}
+    })
+}
+
+fn with(event: &str, fields: serde_json::Value) -> serde_json::Value {
+    let mut value = base_wire(event);
+    for (key, field) in fields.as_object().unwrap() {
+        value[key] = field.clone();
+    }
+    value
+}
+
+#[test]
+fn hook_input_decodes_typed_events_and_keeps_unknown_keys() {
+    let pre = with(
+        "PreToolUse",
+        json!({"tool_name": "mcp__x__y", "tool_input": {}, "tool_use_id": "tu",
+               "mcp_server": {"name": "x", "source": "sdk"}, "future_key": 7}),
+    );
+    let HookInput::PreToolUse(input) = serde_json::from_value(pre.clone()).unwrap() else {
+        panic!("expected PreToolUse");
+    };
+    assert_eq!(input.base.agent_id.as_deref(), Some("a1"));
+    assert_eq!(input.base.model.as_deref(), Some("claude-opus-4-1[1m]"));
+    assert_eq!(
+        input
+            .base
+            .context_window
+            .as_ref()
+            .unwrap()
+            .context_window_size,
+        1_000_000
+    );
+    assert_eq!(input.mcp_server.as_ref().unwrap().source, "sdk");
+    assert_eq!(input.extra.get("future_key"), Some(&json!(7)));
+    // Serializing restores the tag and every key, unknown ones included.
+    assert_eq!(
+        serde_json::to_value(HookInput::PreToolUse(input)).unwrap(),
+        pre
+    );
+
+    let end: HookInput =
+        serde_json::from_value(with("SessionEnd", json!({"reason": "logout"}))).unwrap();
+    assert!(matches!(&end, HookInput::SessionEnd(i) if i.reason == "logout"));
+    assert_eq!(end.hook_event(), HookEvent::SessionEnd);
+
+    let skill: HookInput = serde_json::from_value(with(
+        "PreSkillShellCommand",
+        json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_use_id": "tu",
+               "command_name": "deploy", "invoked_by": "claude"}),
+    ))
+    .unwrap();
+    assert!(matches!(skill, HookInput::PreSkillShellCommand(i) if i.invoked_by == "claude"));
+
+    let display: HookInput = serde_json::from_value(with(
+        "MessageDisplay",
+        json!({"turn_id": "t", "message_id": "m", "index": 2, "final": true, "delta": "hi"}),
+    ))
+    .unwrap();
+    assert!(matches!(display, HookInput::MessageDisplay(i) if i.r#final && i.index == 2));
+
+    // A known event with a malformed payload is an error, not Unknown.
+    assert!(serde_json::from_value::<HookInput>(with("SessionEnd", json!({}))).is_err());
+}
+
+#[test]
+fn hook_input_unknown_event_falls_back_to_raw_json() {
+    let raw = with("FutureEvent", json!({"x": 1}));
+    let input: HookInput = serde_json::from_value(raw.clone()).unwrap();
+    assert!(matches!(&input, HookInput::Unknown(value) if *value == raw));
+    assert_eq!(input.hook_event(), HookEvent::Other("FutureEvent".into()));
+    assert_eq!(serde_json::to_value(&input).unwrap(), raw);
+    // No hook_event_name at all.
+    assert!(matches!(
+        serde_json::from_value::<HookInput>(json!({"a": 1})).unwrap(),
+        HookInput::Unknown(_)
+    ));
+}
+
 // --- hook-specific outputs ---------------------------------------------------
 
 #[test]
@@ -237,6 +326,7 @@ fn hook_specific_output_serializes_hook_event_name() {
 
     let post = HookSpecificOutput::from(PostToolUseHookSpecificOutput {
         additional_context: None,
+        classifier_context: Some("cc".into()),
         updated_tool_output: Some(json!({"stdout": "x"})),
         updated_mcp_tool_output: Some(json!([1])),
     });
@@ -244,6 +334,7 @@ fn hook_specific_output_serializes_hook_event_name() {
         serde_json::to_value(&post).unwrap(),
         json!({
             "hookEventName": "PostToolUse",
+            "classifierContext": "cc",
             "updatedToolOutput": {"stdout": "x"},
             "updatedMCPToolOutput": [1]
         })
@@ -348,6 +439,7 @@ fn hook_json_output_uses_cli_keys() {
         stop_reason: Some("stop".into()),
         decision: Some(HookDecision::Block),
         system_message: Some("warn".into()),
+        terminal_sequence: Some("\u{7}".into()),
         reason: Some("because".into()),
         hook_specific_output: Some(
             PreToolUseHookSpecificOutput {
@@ -366,6 +458,7 @@ fn hook_json_output_uses_cli_keys() {
             "stopReason": "stop",
             "decision": "block",
             "systemMessage": "warn",
+            "terminalSequence": "\u{7}",
             "reason": "because",
             "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny"}
         })

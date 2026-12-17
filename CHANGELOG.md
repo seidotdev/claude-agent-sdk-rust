@@ -148,6 +148,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In-process MCP server names now always go in the initialize
   `sdkMcpServers`, as TS, and never on `--mcp-config` (they went on
   `--mcp-config` as `type: "sdk"` entries when MCP delivery was argv).
+- **Breaking:** typed hooks cover all 35 TS `HOOK_EVENTS`. `HookEvent` has a
+  variant per event plus `Other(String)` (no longer `Copy`); `HOOK_EVENTS`
+  lists the names. `HookInput` has a typed struct per event plus
+  `Unknown(Value)` for an unknown event; each struct keeps unmodeled keys in
+  `extra`. `BaseHookInput` gains `agent_id`, `agent_type`, `model` and
+  `context_window`; the per-event `agent_id`/`agent_type` fields of
+  `PreToolUse`, `PostToolUse`, `PostToolUseFailure` and `PermissionRequest`
+  moved there. Tool inputs gain `mcp_server`; `UserPromptSubmit` gains
+  `source`, `session_title`, `attachments`; `PermissionRequest`
+  `permission_suggestions` is `Vec<PermissionUpdate>`.
+- **Breaking:** hook outputs: `PermissionRequestHookSpecificOutput.decision`
+  is a typed `PermissionRequestDecision`; new `Setup` and
+  `PreSkillShellCommand` specific outputs; `PostToolUse` gains
+  `classifier_context`; `SyncHookJSONOutput` gains `terminal_sequence`;
+  `HookDecision` gains `Approve`.
 
 ### Fixed
 
