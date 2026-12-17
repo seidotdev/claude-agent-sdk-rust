@@ -1091,13 +1091,100 @@ fn credential_mask_ok(entry: Option<&JsonMap>) -> bool {
 
 /// The capturing groups of `new RegExp(pattern)` (no flags), counted as TS
 /// `H_` does (`new RegExp(source + "|").exec("")`), or `None` when JS
-/// rejects the pattern. shortcut: `regress` still accepts a quantified `\b`
-/// or `\B` and a class range whose end is an astral character, both of
-/// which JS rejects without `u`; check upstream if a pattern needs them.
+/// rejects the pattern. `regress` parses ECMAScript syntax; `annex_b_units`
+/// adds the non-Unicode-mode rules it skips. `parity/regexp_fuzz.mjs` is the
+/// oracle (`js_capture_groups_matches_node`).
 pub(super) fn js_capture_groups(pattern: &str) -> Option<usize> {
-    regress::Regex::new(pattern).ok()?;
-    let either = regress::Regex::new(&format!("{pattern}|")).ok()?;
+    let mut units = annex_b_units(pattern)?;
+    let flags = regress::Flags::default();
+    regress::Regex::from_unicode(units.iter().copied(), flags).ok()?;
+    units.push(u32::from('|'));
+    let either = regress::Regex::from_unicode(units.into_iter(), flags).ok()?;
     either.find("").map(|m| m.captures.len())
+}
+
+/// `pattern` as the characters a flagless `new RegExp` parses, or `None`
+/// when a rule `regress` does not apply rejects it. Without `u` or `v` each
+/// UTF-16 code unit is one character (ES2025 §22.2.3.1 RegExpInitialize).
+fn annex_b_units(pattern: &str) -> Option<Vec<u32>> {
+    fn push(units: &mut Vec<u32>, c: char) {
+        units.extend(c.encode_utf16(&mut [0; 2]).iter().map(|&u| u32::from(u)));
+    }
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut units = Vec::with_capacity(chars.len());
+    let (mut class, mut name) = (false, false);
+    let mut i = 0;
+    while let Some(&c) = chars.get(i) {
+        i += 1;
+        let next = chars.get(i).copied();
+        if name {
+            // §22.2.1 RegExpIdentifierName: `\u{…}` and a surrogate pair are one character in either mode.
+            name = c != '>';
+            units.push(u32::from(c));
+        } else if c == '\\' && next == Some('u') && chars.get(i + 1) == Some(&'{') {
+            // §22.2.1 RegExpUnicodeEscapeSequence: `u{…}` is [+UnicodeMode]; here `\u` is IdentityEscape `u` (B.1.2).
+            units.push(u32::from('u'));
+            i += 1;
+        } else if let Some(unit) = (c == '\\' && next == Some('u'))
+            .then(|| surrogate_escape(&chars[i + 1..]))
+            .flatten()
+        {
+            // §22.2.1 RegExpUnicodeEscapeSequence: `\uLead\uTrail` is one character only in [+UnicodeMode].
+            units.push(unit);
+            i += 5;
+        } else if let (false, '\\', Some(e @ ('b' | 'B'))) = (class, c, next) {
+            // B.1.2 Term[~UnicodeMode]: only a QuantifiableAssertion (`(?=`, `(?!`) takes a Quantifier.
+            if quantifier_at(&chars[i + 1..]) {
+                return None;
+            }
+            units.extend([u32::from(c), u32::from(e)]);
+            i += 1;
+        } else if let Some(e) = next.filter(|_| c == '\\') {
+            push(&mut units, c);
+            push(&mut units, e);
+            i += 1;
+            name = !class && e == 'k' && chars.get(i) == Some(&'<');
+        } else {
+            push(&mut units, c);
+            match c {
+                '[' => class = true,
+                ']' => class = false,
+                '(' if !class => {
+                    let rest = &chars[i..];
+                    name = rest.starts_with(&['?', '<']) && !matches!(rest.get(2), Some('=' | '!'));
+                }
+                _ => {}
+            }
+        }
+    }
+    Some(units)
+}
+
+/// The code unit of a `\u` escape's Hex4Digits when it is a surrogate.
+fn surrogate_escape(hex: &[char]) -> Option<u32> {
+    let hex = hex.get(..4)?;
+    if !hex.iter().all(char::is_ascii_hexdigit) {
+        return None;
+    }
+    let unit = u32::from_str_radix(&hex.iter().collect::<String>(), 16).ok()?;
+    (0xD800..=0xDFFF).contains(&unit).then_some(unit)
+}
+
+/// Whether `rest` starts with a Quantifier (§22.2.1 QuantifierPrefix).
+fn quantifier_at(rest: &[char]) -> bool {
+    match rest.first() {
+        Some('*' | '+' | '?') => true,
+        Some('{') => {
+            let body: String = rest[1..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit() || **c == ',')
+                .collect();
+            body.starts_with(|c: char| c.is_ascii_digit())
+                && body.matches(',').count() <= 1
+                && rest.get(1 + body.len()) == Some(&'}')
+        }
+        _ => false,
+    }
 }
 
 /// TS `Za`: a managed MCP server name.
@@ -2259,10 +2346,54 @@ mod tests {
             (r"^*", None),
             (r"x{99999999999}", Some(0)),
             (r"^(?:(a)|b)$", Some(1)),
+            // Annex B: only a lookahead takes a quantifier.
+            (r"\b+", None),
+            (r"\B{2}", None),
+            (r"\b{", Some(0)),
+            (r"\b{,2}", Some(0)),
+            (r"[\b]+", Some(0)),
+            (r"\\b+", Some(0)),
+            // Without `u`: UTF-16 code units, no `\u{…}`, no `\uLead\uTrail` pair.
+            ("[\u{1F600}-\u{1F601}]", None),
+            (r"[\u{1F600}-\u{1F601}]", None),
+            (r"[\ud83d\ude00-\ud83d\ude01]", None),
+            (r"\u{2}{3}", None),
+            (r"[\u{40}-\u{41}]", None),
+            (r"[\k<😀-😁>]", None),
+            // A group name takes a surrogate pair or `\u{…}` as one character.
+            (r"(?<𝒜>x)", Some(1)),
+            (r"(?<\u{1d49c}>x)", Some(1)),
+            (r"\k<𝒜>(?<𝒜>a)", Some(1)),
         ];
         for &(pattern, groups) in node {
             assert_eq!(js_capture_groups(pattern), groups, "{pattern}");
         }
+    }
+
+    #[test]
+    #[ignore = "runs node"]
+    fn js_capture_groups_matches_node() {
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            % 1_000_000;
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/parity/regexp_fuzz.mjs");
+        let out = std::process::Command::new("node")
+            .args([script, "5000", &seed.to_string()])
+            .output()
+            .expect("node");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let rows: Vec<(String, Option<usize>)> = serde_json::from_slice(&out.stdout).unwrap();
+        let mismatches: Vec<_> = rows
+            .iter()
+            .filter(|(pattern, groups)| js_capture_groups(pattern) != *groups)
+            .collect();
+        assert!(mismatches.is_empty(), "seed {seed}: {mismatches:?}");
     }
 
     #[test]

@@ -293,6 +293,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fancy-regex`: JS-only forms such as `\q`, `\c`, `\1` without a group and
   `[^]` now pass, and non-JS forms such as `(?i)a`, `(?P<n>a)`, `a{2,1}` and a
   duplicated group name now fail, as with TS's `new RegExp(pattern)`.
+  Without the `u` flag the check also reads the pattern as UTF-16 code units
+  and applies the Annex B rules: `[😀-😁]`, `[\u{1F600}-\u{1F601}]`,
+  `\u{2}{3}` and a quantified `\b` or `\B` now fail, as in JS.
 
 ## [0.5.1] - 2026-11-26
 
