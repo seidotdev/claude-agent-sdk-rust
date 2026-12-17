@@ -273,6 +273,20 @@ pub struct RewindFilesResult {
     pub extra: JsonMap,
 }
 
+/// TS `McpSetServersResult`: what `set_mcp_servers` changed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpSetServersResult {
+    /// Names of servers that were added.
+    #[serde(default)]
+    pub added: Vec<String>,
+    /// Names of servers that were removed.
+    #[serde(default)]
+    pub removed: Vec<String>,
+    /// Server name -> error message, for servers that failed to connect.
+    #[serde(default)]
+    pub errors: std::collections::HashMap<String, String>,
+}
+
 /// One item of [`McpReadResourceResponse::contents`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

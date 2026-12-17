@@ -58,6 +58,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ClaudeAgentClient::set_mcp_servers` (TS `setMcpServers`): sends
+  `mcp_set_servers` and returns `McpSetServersResult`. The in-process server
+  table is now behind an `RwLock` (DECISIONS Q9); as TS it changes before the
+  request and a running tool call finishes on its server.
+- SDK MCP extras: `SdkMcpTool::search_hint` / `always_load` (TS `tool()`
+  `searchHint` / `alwaysLoad`, sent in `_meta`), and
+  `SimpleMCPServer::with_instructions` / `with_always_load` / `with_timeout`
+  (TS `createSdkMcpServer` `instructions` / `alwaysLoad` / `timeout`; the
+  timeout goes in initialize `sdkMcpServerConfigs`).
 - `sessions::archive_session` / `unarchive_session` (TS `archiveSession` /
   `unarchiveSession`): a `<session>/archived.json` mark beside the transcript;
   the transcript is never touched. `SDKSessionInfo.archived` reports it (a

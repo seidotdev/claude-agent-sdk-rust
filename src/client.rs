@@ -29,10 +29,10 @@ use crate::types::config::warn_if_can_use_tool_shadowed;
 use crate::types::{
     AccountInfo, AgentInfo, ClaudeAgentOptions, ContextUsageDetail, ContextUsageResponse,
     InitializationResult, InterruptReceipt, MCPStatusResponse, McpPermissionModeOverride,
-    McpReadResourceResponse, Message, ModelInfo, PermissionMode, ReadFileEncoding,
-    ReadFileResponse, ReloadOutputStylesResponse, ReloadPluginsOptions, ReloadPluginsResponse,
-    ReloadSkillsResponse, RewindFilesResult, SettingsUpdateSource, SlashCommand,
-    ThinkingDisplayOverride, UserMessageInput,
+    McpReadResourceResponse, McpSetServersResult, Message, ModelInfo, PermissionMode,
+    ReadFileEncoding, ReadFileResponse, ReloadOutputStylesResponse, ReloadPluginsOptions,
+    ReloadPluginsResponse, ReloadSkillsResponse, RewindFilesResult, SettingsUpdateSource,
+    SlashCommand, ThinkingDisplayOverride, UserMessageInput,
 };
 use claude_codes::{ClaudeOutput, ContentBlock};
 
@@ -785,6 +785,52 @@ impl ClaudeAgentClient {
         }))
         .await?;
         Ok(())
+    }
+
+    /// Replace the session's dynamic MCP servers (TS `setMcpServers`): the
+    /// stdio/SSE/HTTP `servers` the CLI runs and the in-process
+    /// `sdk_servers` this client serves, keyed by name (an in-process server
+    /// wins a name in both maps).
+    ///
+    /// As TS, the in-process table changes before the request is sent and
+    /// stays changed if the request fails: a name missing from `sdk_servers`
+    /// is removed, a new name is added, and a name already registered keeps
+    /// its current server (remove it in one call and add it in the next to
+    /// swap it). A tool call that is already running finishes on the server
+    /// it started on. See TS `setMcpServers` for which CLI-side servers an
+    /// omitted name leaves running.
+    pub async fn set_mcp_servers(
+        &self,
+        servers: HashMap<String, crate::types::MCPServerConfig>,
+        sdk_servers: HashMap<String, crate::mcp::SimpleMCPServer>,
+    ) -> Result<McpSetServersResult> {
+        let shared = self.runtime()?.shared();
+        let mut wire: std::collections::BTreeMap<String, serde_json::Value> = servers
+            .into_iter()
+            .map(|(name, config)| Ok((name, serde_json::to_value(config)?)))
+            .collect::<Result<_>>()?;
+        {
+            let mut table = shared
+                .sdk_mcp_servers()
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            table.retain(|name, _| sdk_servers.contains_key(name));
+            for (name, server) in sdk_servers {
+                let server = table
+                    .entry(name.clone())
+                    .or_insert_with(|| Arc::new(server));
+                let mut entry = serde_json::json!({"type": "sdk", "name": name});
+                if let Some(timeout) = server.timeout {
+                    entry["timeout"] = timeout.into();
+                }
+                wire.insert(name, entry);
+            }
+        }
+        self.control_as(serde_json::json!({
+            "subtype": "mcp_set_servers",
+            "servers": wire,
+        }))
+        .await
     }
 
     /// Read one `ui://` resource from an MCP server the CLI connected (TS

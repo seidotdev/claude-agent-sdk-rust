@@ -314,6 +314,7 @@ pub struct SdkMcpTool {
     pub annotations: Option<MCPToolAnnotations>,
     handler: Arc<SdkMcpToolHandler>,
     validate_input: bool,
+    meta: serde_json::Map<String, Value>,
 }
 
 impl std::fmt::Debug for SdkMcpTool {
@@ -323,6 +324,7 @@ impl std::fmt::Debug for SdkMcpTool {
             .field("description", &self.description)
             .field("input_schema", &self.input_schema)
             .field("annotations", &self.annotations)
+            .field("meta", &self.meta)
             .finish_non_exhaustive()
     }
 }
@@ -347,6 +349,7 @@ impl SdkMcpTool {
             annotations,
             handler: sync_handler(handler),
             validate_input: true,
+            meta: Default::default(),
         }
     }
 
@@ -374,6 +377,7 @@ impl SdkMcpTool {
             annotations,
             handler: async_handler(handler),
             validate_input: true,
+            meta: Default::default(),
         }
     }
 
@@ -392,14 +396,47 @@ impl SdkMcpTool {
         self
     }
 
-    fn into_parts(self) -> (MCPTool, Arc<SdkMcpToolHandler>, bool) {
+    /// A short hint that helps tool search find this tool (TS `tool()`
+    /// `searchHint`), sent as `_meta["anthropic/searchHint"]`. Empty is unset.
+    pub fn search_hint(mut self, hint: impl Into<String>) -> Self {
+        let hint = hint.into();
+        if hint.is_empty() {
+            self.meta.remove("anthropic/searchHint");
+        } else {
+            self.meta
+                .insert("anthropic/searchHint".to_string(), Value::String(hint));
+        }
+        self
+    }
+
+    /// Always include this tool in the prompt, never deferred behind tool
+    /// search (TS `tool()` `alwaysLoad`), sent as
+    /// `_meta["anthropic/alwaysLoad"]: true`.
+    pub fn always_load(mut self, always_load: bool) -> Self {
+        if always_load {
+            self.meta
+                .insert("anthropic/alwaysLoad".to_string(), Value::Bool(true));
+        } else {
+            self.meta.remove("anthropic/alwaysLoad");
+        }
+        self
+    }
+
+    fn into_parts(
+        self,
+    ) -> (
+        MCPTool,
+        Arc<SdkMcpToolHandler>,
+        bool,
+        serde_json::Map<String, Value>,
+    ) {
         let tool = MCPTool {
             name: self.name,
             description: self.description,
             input_schema: self.input_schema,
             annotations: self.annotations,
         };
-        (tool, self.handler, self.validate_input)
+        (tool, self.handler, self.validate_input, self.meta)
     }
 }
 
@@ -510,6 +547,8 @@ pub(crate) struct RegisteredTool {
     pub(crate) tool: MCPTool,
     pub(crate) handler: Arc<SdkMcpToolHandler>,
     pub(crate) validate_input: bool,
+    /// `_meta` from `search_hint` / `always_load`.
+    pub(crate) meta: serde_json::Map<String, Value>,
 }
 
 impl Clone for RegisteredTool {
@@ -518,6 +557,7 @@ impl Clone for RegisteredTool {
             tool: self.tool.clone(),
             handler: Arc::clone(&self.handler),
             validate_input: self.validate_input,
+            meta: self.meta.clone(),
         }
     }
 }
@@ -533,6 +573,9 @@ pub struct SimpleMCPServer {
     pub(crate) tools: Vec<RegisteredTool>,
     pub(crate) custom: Option<Arc<dyn SdkMcpServer>>,
     pub(crate) in_flight: crate::internal::sdk_mcp::InFlightTable,
+    pub(crate) instructions: Option<String>,
+    pub(crate) always_load: bool,
+    pub(crate) timeout: Option<u64>,
 }
 
 impl Clone for SimpleMCPServer {
@@ -543,6 +586,9 @@ impl Clone for SimpleMCPServer {
             tools: self.tools.clone(),
             custom: self.custom.clone(),
             in_flight: Default::default(),
+            instructions: self.instructions.clone(),
+            always_load: self.always_load,
+            timeout: self.timeout,
         }
     }
 }
@@ -579,7 +625,34 @@ impl SimpleMCPServer {
             tools: Vec::new(),
             custom: None,
             in_flight: Default::default(),
+            instructions: None,
+            always_load: false,
+            timeout: None,
         }
+    }
+
+    /// Server instructions returned from `initialize` and shown to the model
+    /// as an MCP instructions block (TS `createSdkMcpServer` `instructions`).
+    pub fn with_instructions(mut self, instructions: impl Into<String>) -> Self {
+        self.instructions = Some(instructions.into());
+        self
+    }
+
+    /// Always include every tool of this server in the prompt, never deferred
+    /// behind tool search (TS `createSdkMcpServer` `alwaysLoad`). OR'd with
+    /// each tool's own [`SdkMcpTool::always_load`].
+    pub fn with_always_load(mut self, always_load: bool) -> Self {
+        self.always_load = always_load;
+        self
+    }
+
+    /// Per-server tool-call timeout in milliseconds (TS `createSdkMcpServer`
+    /// `timeout`), sent to the CLI in initialize `sdkMcpServerConfigs`. `0` is
+    /// unset, as TS ignores a non-positive value; the CLI ignores values below
+    /// 1000. Applies when the server is first registered.
+    pub fn with_timeout(mut self, timeout_ms: u64) -> Self {
+        self.timeout = (timeout_ms > 0).then_some(timeout_ms);
+        self
     }
 
     /// Serve a user-supplied [`SdkMcpServer`] under `name`. Every message the
@@ -595,7 +668,13 @@ impl SimpleMCPServer {
         self.custom.is_some()
     }
 
-    fn insert(&mut self, tool: MCPTool, handler: Arc<SdkMcpToolHandler>, validate_input: bool) {
+    fn insert(
+        &mut self,
+        tool: MCPTool,
+        handler: Arc<SdkMcpToolHandler>,
+        validate_input: bool,
+        meta: serde_json::Map<String, Value>,
+    ) {
         let tool = MCPTool {
             input_schema: crate::internal::sdk_mcp::build_input_schema(&tool.input_schema),
             ..tool
@@ -604,6 +683,7 @@ impl SimpleMCPServer {
             tool,
             handler,
             validate_input,
+            meta,
         };
         // A later registration under the same name replaces the earlier one
         // in place, keeping the listing order.
@@ -623,7 +703,7 @@ impl SimpleMCPServer {
     where
         F: Fn(Value) -> Result<Vec<MCPContent>, String> + Send + Sync + 'static,
     {
-        self.insert(tool, sync_handler(handler), true);
+        self.insert(tool, sync_handler(handler), true, Default::default());
     }
 
     /// Register a tool with an async handler.
@@ -633,13 +713,13 @@ impl SimpleMCPServer {
         Fut: Future<Output = R> + Send + 'static,
         R: Into<SdkMcpToolResult>,
     {
-        self.insert(tool, async_handler(handler), true);
+        self.insert(tool, async_handler(handler), true, Default::default());
     }
 
     /// Register a pre-built SDK MCP tool with the server.
     pub fn register_sdk_tool(&mut self, tool: SdkMcpTool) {
-        let (tool, handler, validate_input) = tool.into_parts();
-        self.insert(tool, handler, validate_input);
+        let (tool, handler, validate_input, meta) = tool.into_parts();
+        self.insert(tool, handler, validate_input, meta);
     }
 
     /// Get all registered tools, in registration order, with their input

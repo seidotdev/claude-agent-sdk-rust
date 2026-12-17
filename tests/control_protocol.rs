@@ -349,7 +349,10 @@ async fn sdk_mcp_control_request_answers_tools_list() {
         },
     );
     let callbacks = ControlCallbacks {
-        sdk_mcp_servers: Arc::new(HashMap::from([("greeter".to_string(), server)])),
+        sdk_mcp_servers: Arc::new(std::sync::RwLock::new(HashMap::from([(
+            "greeter".to_string(),
+            Arc::new(server),
+        )]))),
         ..ControlCallbacks::default()
     };
     let mut transport = MockTransport::with_reads(vec![serde_json::json!({
@@ -861,4 +864,25 @@ fn initialize_request_sends_supported_dialog_kinds() {
     );
     let plain = initialize_request(&ControlCallbacks::default());
     assert!(plain.get("supportedDialogKinds").is_none());
+}
+
+#[test]
+fn initialize_names_sdk_servers_and_sends_their_timeout() {
+    use sei_claude_agent_sdk::create_sdk_mcp_server;
+    let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+        .sdk_mcp_server(
+            "slow",
+            create_sdk_mcp_server("slow", vec![]).with_timeout(30_000),
+        )
+        .sdk_mcp_server("fast", create_sdk_mcp_server("fast", vec![]))
+        .build();
+    let request = initialize_request(&ControlCallbacks::from_options(&options));
+    assert_eq!(
+        request["sdkMcpServers"],
+        serde_json::json!(["fast", "slow"])
+    );
+    assert_eq!(
+        request["sdkMcpServerConfigs"],
+        serde_json::json!({"slow": {"timeout": 30_000}})
+    );
 }

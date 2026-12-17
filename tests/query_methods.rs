@@ -677,3 +677,126 @@ async fn reinitialize_answers_replayed_user_dialog_requests() {
         json!({"behavior": "completed", "result": {"choice": "retry"}})
     );
 }
+
+fn mcp_call(request_id: &str, server: &str, method: &str, params: Value) -> Value {
+    json!({
+        "type": "control_request",
+        "request_id": request_id,
+        "request": {
+            "subtype": "mcp_message",
+            "server_name": server,
+            "message": {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        }
+    })
+}
+
+/// The `mcp_response` written for `request_id`, once it is there.
+async fn mcp_response(transport: &MockTransport, request_id: &str) -> Value {
+    transport
+        .wait_until(request_id, |state| state.response_for(request_id).is_some())
+        .await;
+    transport.lock().response_for(request_id).unwrap()["response"]["response"]["mcp_response"]
+        .clone()
+}
+
+#[tokio::test]
+async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
+    use sei_claude_agent_sdk::mcp::{async_tool, create_sdk_mcp_server};
+    use sei_claude_agent_sdk::types::MCPServerConfig as ExternalConfig;
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let (started_tx, release_rx) = (Arc::clone(&started), Arc::clone(&release));
+    let slow = async_tool("slow", "waits", json!({}), move |_| {
+        let (started, release) = (Arc::clone(&started_tx), Arc::clone(&release_rx));
+        async move {
+            started.notify_one();
+            release.notified().await;
+            sei_claude_agent_sdk::SdkMcpToolResult::text("old server")
+        }
+    });
+    let options = ClaudeAgentOptions::builder()
+        .sdk_mcp_server("a", create_sdk_mcp_server("a", vec![slow]))
+        .build();
+    let transport = MockTransport::new();
+    answer(
+        &transport,
+        "mcp_set_servers",
+        json!({"added": ["b"], "removed": ["a"], "errors": {"ext": "boom"}}),
+    );
+    transport.lock().auto_control_responses = true;
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+
+    transport.push(mcp_call("call", "a", "tools/call", json!({"name": "slow"})));
+    started.notified().await;
+
+    let b = create_sdk_mcp_server("b", vec![]).with_timeout(5000);
+    let external = ExternalConfig::Http {
+        url: "https://example.test/mcp".into(),
+        headers: None,
+    };
+    let result = client
+        .set_mcp_servers(
+            [("ext".to_string(), external)].into(),
+            [("b".to_string(), b)].into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.added, ["b"]);
+    assert_eq!(result.removed, ["a"]);
+    assert_eq!(result.errors["ext"], "boom");
+    assert_eq!(
+        last_request(&transport),
+        json!({"subtype": "mcp_set_servers", "servers": {
+            "b": {"type": "sdk", "name": "b", "timeout": 5000},
+            "ext": {"type": "http", "url": "https://example.test/mcp"}
+        }})
+    );
+
+    // The call that was running finishes on the server it started on.
+    release.notify_one();
+    let done = mcp_response(&transport, "call").await;
+    assert_eq!(done["result"]["content"][0]["text"], "old server");
+    // New requests route to the new table.
+    transport.push(mcp_call("gone", "a", "tools/list", json!({})));
+    assert_eq!(
+        mcp_response(&transport, "gone").await["error"]["message"],
+        "Server 'a' not found"
+    );
+    transport.push(mcp_call("new", "b", "tools/list", json!({})));
+    assert_eq!(
+        mcp_response(&transport, "new").await["result"]["tools"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn set_mcp_servers_failure_keeps_the_table_usable() {
+    use sei_claude_agent_sdk::mcp::create_sdk_mcp_server;
+    let options = ClaudeAgentOptions::builder()
+        .sdk_mcp_server("a", create_sdk_mcp_server("a", vec![]))
+        .build();
+    let transport = MockTransport::new();
+    transport.lock().canned.insert(
+        "mcp_set_servers".into(),
+        json!({"subtype": "error", "error": "bad config"}),
+    );
+    transport.lock().auto_control_responses = true;
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+
+    let b = create_sdk_mcp_server("b", vec![]);
+    let error = client
+        .set_mcp_servers(Default::default(), [("b".to_string(), b)].into())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("bad config"), "{error}");
+    // As TS, the table already changed and keeps serving.
+    transport.push(mcp_call("b", "b", "tools/list", json!({})));
+    assert_eq!(
+        mcp_response(&transport, "b").await["result"]["tools"],
+        json!([])
+    );
+    transport.push(mcp_call("a", "a", "ping", json!({})));
+    assert!(mcp_response(&transport, "a").await["error"].is_object());
+}

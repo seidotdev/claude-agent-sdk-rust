@@ -354,6 +354,11 @@ fn not_ready_error() -> ClaudeSDKError {
 }
 
 impl Shared {
+    /// The live in-process MCP server table (`set_mcp_servers`).
+    pub(crate) fn sdk_mcp_servers(&self) -> &crate::internal::sdk_mcp::SdkMcpTable {
+        &self.callbacks.sdk_mcp_servers
+    }
+
     fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
     }

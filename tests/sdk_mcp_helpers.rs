@@ -868,3 +868,58 @@ async fn validate_input_false_lets_the_handler_see_off_schema_arguments() {
     let listed = server.list_tools();
     assert_eq!(listed[1].input_schema["required"], json!(["path"]));
 }
+
+#[tokio::test]
+async fn tool_meta_server_instructions_and_always_load_reach_the_wire() {
+    let plain = tool("plain", "p", json!({}), |_| Ok(vec![]));
+    let hinted = tool("hinted", "h", json!({}), |_| Ok(vec![]))
+        .search_hint("find me")
+        .always_load(true);
+    let sized = tool_with_annotations(
+        "sized",
+        "s",
+        json!({}),
+        MCPToolAnnotations::new().max_result_size_chars(10),
+        |_| Ok(vec![]),
+    );
+    let srv = servers(create_sdk_mcp_server(
+        "srv",
+        vec![plain.clone(), hinted, sized],
+    ));
+    let tools = list_tools(&srv).await;
+    assert!(tools[0].get("_meta").is_none());
+    assert_eq!(
+        tools[1]["_meta"],
+        json!({"anthropic/searchHint": "find me", "anthropic/alwaysLoad": true})
+    );
+    assert_eq!(
+        tools[2]["_meta"],
+        json!({"anthropic/maxResultSizeChars": 10})
+    );
+    let init = request(
+        &srv,
+        1,
+        "initialize",
+        serde_json::from_str(INITIALIZE_PARAMS).unwrap(),
+    )
+    .await;
+    assert!(init["result"].get("instructions").is_none());
+
+    let srv = servers(
+        create_sdk_mcp_server("srv", vec![plain])
+            .with_instructions("Use plain.")
+            .with_always_load(true),
+    );
+    assert_eq!(
+        list_tools(&srv).await[0]["_meta"],
+        json!({"anthropic/alwaysLoad": true})
+    );
+    let init = request(
+        &srv,
+        1,
+        "initialize",
+        serde_json::from_str(INITIALIZE_PARAMS).unwrap(),
+    )
+    .await;
+    assert_eq!(init["result"]["instructions"], "Use plain.");
+}

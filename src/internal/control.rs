@@ -8,7 +8,7 @@
 //! through the background runtime in [`crate::internal::runtime`] instead.
 
 use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
-use crate::internal::sdk_mcp::answer_mcp_control_request;
+use crate::internal::sdk_mcp::{answer_mcp_control_request_in, SdkMcpTable};
 use crate::internal::transport::Transport;
 use crate::types::config::{permission_suggestions_from_values, permission_updates_to_wire};
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
@@ -32,8 +32,8 @@ pub struct ControlCallbacks {
     pub on_user_dialog: Option<OnUserDialogCallback>,
     /// Shared (not cloned) by every concurrently running `mcp_message`
     /// handler, so duplicate-id detection and `notifications/cancelled` see
-    /// one in-flight table per server.
-    pub sdk_mcp_servers: Arc<HashMap<String, crate::mcp::SimpleMCPServer>>,
+    /// one in-flight table per server. Replaced by `set_mcp_servers`.
+    pub sdk_mcp_servers: SdkMcpTable,
     pub hook_callbacks: HashMap<String, HookCallback>,
     pub hooks_config: Option<serde_json::Value>,
     pub agents: Option<serde_json::Value>,
@@ -50,7 +50,8 @@ pub struct ControlCallbacks {
     /// `toolAliases`, `promptSuggestions`, `agentProgressSummaries`,
     /// `perTaskStopAffordance`, `askWhenAutoModeCannotCheck`, `jsonSchema`,
     /// a block-list `systemPrompt`, and the delivered `mcpServers`,
-    /// `sdkMcpServers`, `settings` and `plugins`.
+    /// `settings` and `plugins`. `sdkMcpServers` and `sdkMcpServerConfigs`
+    /// come from the live server table at each initialize.
     pub initialize_fields: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -61,7 +62,13 @@ impl ControlCallbacks {
             can_use_tool: options.can_use_tool.clone(),
             on_elicitation: options.on_elicitation.clone(),
             on_user_dialog: options.on_user_dialog.clone(),
-            sdk_mcp_servers: Arc::new(options.sdk_mcp_servers.clone()),
+            sdk_mcp_servers: Arc::new(std::sync::RwLock::new(
+                options
+                    .sdk_mcp_servers
+                    .iter()
+                    .map(|(name, server)| (name.clone(), Arc::new(server.clone())))
+                    .collect(),
+            )),
             hook_callbacks,
             hooks_config,
             agents: agents_config(options),
@@ -131,9 +138,6 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
     if let Some(servers) = delivered.mcp_servers {
         put("mcpServers", Value::Object(servers));
     }
-    if let Some(names) = delivered.sdk_mcp_servers {
-        put("sdkMcpServers", json!(names));
-    }
     if let Some(settings) = delivered.settings {
         put("settings", Value::Object(settings));
     }
@@ -182,6 +186,28 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
         );
     }
     request.extend(callbacks.initialize_fields.clone());
+    let servers = callbacks
+        .sdk_mcp_servers
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut names: Vec<&String> = servers.keys().collect();
+    names.sort();
+    if !names.is_empty() {
+        request.insert("sdkMcpServers".to_string(), serde_json::json!(names));
+    }
+    let configs: serde_json::Map<_, _> = names
+        .iter()
+        .filter_map(|name| {
+            let timeout = servers[*name].timeout?;
+            Some((name.to_string(), serde_json::json!({"timeout": timeout})))
+        })
+        .collect();
+    if !configs.is_empty() {
+        request.insert(
+            "sdkMcpServerConfigs".to_string(),
+            serde_json::Value::Object(configs),
+        );
+    }
 
     serde_json::Value::Object(request)
 }
@@ -424,7 +450,7 @@ pub async fn control_request_response(
             .await
             .map(Some)
             .map_err(|error| control_error_text(&error)),
-        "mcp_message" => answer_mcp_control_request(&callbacks.sdk_mcp_servers, &request)
+        "mcp_message" => answer_mcp_control_request_in(&callbacks.sdk_mcp_servers, &request)
             .await
             .map(Some),
         "elicitation" => {

@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::mcp::{MCPContent, MCPTool, SdkMcpToolHandler, SdkMcpToolResult, SimpleMCPServer};
 use futures::future::{AbortHandle, Abortable};
@@ -82,6 +82,28 @@ fn is_valid_request_id(id: &Value) -> bool {
 // Control-request entry points
 // ---------------------------------------------------------------------------
 
+/// The replaceable table of in-process servers (`set_mcp_servers`,
+/// DECISIONS Q9). Readers clone a server's `Arc` under a short read lock and
+/// release it before any await, so a replacement never waits on a tool call
+/// and a call already running finishes on the server it started on.
+pub type SdkMcpTable = Arc<RwLock<HashMap<String, Arc<SimpleMCPServer>>>>;
+
+/// `(server_name, message)` of an `mcp_message` request, or the control
+/// error text when either is missing.
+fn mcp_request_parts(request: &Map<String, Value>) -> Result<(&str, &Value), String> {
+    let server_name = request
+        .get("server_name")
+        .and_then(|v| v.as_str())
+        .filter(|name| !name.is_empty());
+    let message = request
+        .get("message")
+        .filter(|message| message.as_object().is_some_and(|m| !m.is_empty()));
+    match (server_name, message) {
+        (Some(server_name), Some(message)) => Ok((server_name, message)),
+        _ => Err(MISSING_SERVER_OR_MESSAGE.to_string()),
+    }
+}
+
 /// Answer the `mcp_message` control request payload (`request` is the inner
 /// `request` object of the control request).
 ///
@@ -92,18 +114,25 @@ pub async fn answer_mcp_control_request(
     servers: &HashMap<String, SimpleMCPServer>,
     request: &Map<String, Value>,
 ) -> Result<Value, String> {
-    let server_name = request
-        .get("server_name")
-        .and_then(|v| v.as_str())
-        .filter(|name| !name.is_empty());
-    let message = request
-        .get("message")
-        .filter(|message| message.as_object().is_some_and(|m| !m.is_empty()));
-    let (Some(server_name), Some(message)) = (server_name, message) else {
-        return Err(MISSING_SERVER_OR_MESSAGE.to_string());
-    };
+    let (server_name, message) = mcp_request_parts(request)?;
     Ok(json!({
-        "mcp_response": answer_mcp_message(servers, server_name, message).await
+        "mcp_response": answer_for(servers.get(server_name), server_name, message).await
+    }))
+}
+
+/// [`answer_mcp_control_request`] against the live, replaceable table.
+pub(crate) async fn answer_mcp_control_request_in(
+    servers: &SdkMcpTable,
+    request: &Map<String, Value>,
+) -> Result<Value, String> {
+    let (server_name, message) = mcp_request_parts(request)?;
+    let server = servers
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(server_name)
+        .cloned();
+    Ok(json!({
+        "mcp_response": answer_for(server.as_deref(), server_name, message).await
     }))
 }
 
@@ -118,7 +147,11 @@ pub async fn answer_mcp_message(
     server_name: &str,
     message: &Value,
 ) -> Value {
-    let Some(server) = servers.get(server_name) else {
+    answer_for(servers.get(server_name), server_name, message).await
+}
+
+async fn answer_for(server: Option<&SimpleMCPServer>, server_name: &str, message: &Value) -> Value {
+    let Some(server) = server else {
         return jsonrpc_error(
             message.get("id").cloned().unwrap_or(Value::Null),
             METHOD_NOT_FOUND,
@@ -271,7 +304,7 @@ async fn dispatch_builtin(
             let protocol_version = requested
                 .filter(|version| SUPPORTED_PROTOCOL_VERSIONS.contains(version))
                 .unwrap_or(LATEST_PROTOCOL_VERSION);
-            Ok(json!({
+            let mut result = json!({
                 "protocolVersion": protocol_version,
                 "capabilities": {
                     "experimental": {},
@@ -281,14 +314,18 @@ async fn dispatch_builtin(
                     "name": server.name(),
                     "version": server.version(),
                 },
-            }))
+            });
+            if let Some(instructions) = &server.instructions {
+                result["instructions"] = json!(instructions);
+            }
+            Ok(result)
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({
             "tools": server
-                .list_tools()
-                .into_iter()
-                .map(tool_to_wire)
+                .tools
+                .iter()
+                .map(|entry| listed_tool(server, entry))
                 .collect::<Vec<_>>(),
         })),
         "tools/call" => {
@@ -431,6 +468,24 @@ pub fn tool_to_wire(tool: &MCPTool) -> Value {
         if let Some(max_size) = max_size {
             value["_meta"] = json!({"anthropic/maxResultSizeChars": max_size});
         }
+    }
+    value
+}
+
+/// [`tool_to_wire`] with the tool's `_meta` and, for an `always_load`
+/// server, `anthropic/alwaysLoad` under it (TS `{alwaysLoad, ...tool._meta}`).
+fn listed_tool(server: &SimpleMCPServer, entry: &crate::mcp::RegisteredTool) -> Value {
+    let mut value = tool_to_wire(&entry.tool);
+    let mut meta = Map::new();
+    if server.always_load {
+        meta.insert("anthropic/alwaysLoad".to_string(), Value::Bool(true));
+    }
+    meta.extend(entry.meta.clone());
+    if let Some(Value::Object(size)) = value.get("_meta") {
+        meta.extend(size.clone());
+    }
+    if !meta.is_empty() {
+        value["_meta"] = Value::Object(meta);
     }
     value
 }
