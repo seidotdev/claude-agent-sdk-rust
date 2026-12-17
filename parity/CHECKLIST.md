@@ -235,7 +235,7 @@ The line is the matching `Options` callback where one exists.
 | `getSessionInfo` | 981 | `sessions::get_session_info` | done | get_session_info_returns_none_for_invalid_missing_sidechain_and_empty | Store form: `sessions::get_session_info_from_store`. |
 | `getSessionMessages` | 1011 | `sessions::get_session_messages` | partial | messages_follow_parent_chain_and_return_raw_api_message | Lacks `includeSystemMessages`. |
 | `getSubagentMessages` | 1048 | `sessions::get_subagent_messages` | done | subagent_messages_keep_sidechain_lines_and_read_meta_sidecar | none |
-| `HOOK_EVENTS` | 1068 | - | missing | - | `pub const` slice; `HookEvent` has 10 of 35 events. |
+| `HOOK_EVENTS` | 1068 | `types::hooks::HOOK_EVENTS` | done | hook_event_names | `&[&str]` of all 35 names in TS order; `HookEvent` has a variant for each. |
 | `importSessionToStore` | 1125 | `sessions::import_session_to_store` | done | imports_main_transcript | none |
 | `InMemorySessionStore` | 1162 | `session_store::InMemorySessionStore` | done | in_memory_store_lists_loads_and_cascades_delete | none |
 | `LEGACY_TOOL_NAME_ALIASES` | 1229 | - | missing | - | `pub const` map. |
