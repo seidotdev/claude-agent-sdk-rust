@@ -29,7 +29,17 @@ pub fn parse_message_value(value: Value) -> Result<Message> {
         };
         return Err(parse_error(reason, &value));
     };
-    match ClaudeOutput::deserialize(&value) {
+    let parsed = if user_session_id_needs_fallback(&value) {
+        let mut normalized = value.clone();
+        normalized["session_id"] = Value::Null;
+        if let Some(object) = normalized.as_object_mut() {
+            object.remove("sessionId");
+        }
+        ClaudeOutput::deserialize(&normalized)
+    } else {
+        ClaudeOutput::deserialize(&value)
+    };
+    match parsed {
         Ok(output) => Ok(Message::Output(output)),
         Err(_) if !is_known_type(message_type) => Ok(Message::Unknown(value)),
         Err(error) => Err(parse_error(
@@ -37,6 +47,22 @@ pub fn parse_message_value(value: Value) -> Result<Message> {
             &value,
         )),
     }
+}
+
+/// TS `SDKUserMessage.session_id` may be absent or any string (TS `query()`
+/// writes `""`), but `claude_codes::UserMessage` needs a UUID or `null`.
+/// Such a user message parses with `session_id: None`.
+fn user_session_id_needs_fallback(value: &Value) -> bool {
+    if value.get("type").and_then(Value::as_str) != Some("user") {
+        return false;
+    }
+    let id = value.get("session_id").or_else(|| value.get("sessionId"));
+    !id.is_some_and(|id| {
+        id.is_null()
+            || id
+                .as_str()
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+    })
 }
 
 /// Whether `ClaudeOutput` knows this top-level `type`. Its Deserialize impl
@@ -98,6 +124,48 @@ mod tests {
             error.message
         );
         assert_eq!(error.data.map(Value::Object), Some(raw));
+    }
+
+    #[test]
+    fn user_session_id_accepts_every_ts_form() {
+        let uuid = "11111111-1111-4111-8111-111111111111";
+        let cases = [
+            (None, None),
+            (Some(json!(null)), None),
+            (Some(json!("")), None),
+            (Some(json!("default")), None),
+            (Some(json!(uuid)), Some(uuid)),
+        ];
+        for (key, replay) in [
+            ("session_id", false),
+            ("session_id", true),
+            ("sessionId", false),
+        ] {
+            for (session_id, expected) in &cases {
+                let mut raw = json!({
+                    "type": "user",
+                    "message": {"role": "user", "content": "hi"},
+                    "parent_tool_use_id": null
+                });
+                if replay {
+                    raw["isReplay"] = json!(true);
+                    raw["uuid"] = json!(uuid);
+                }
+                if let Some(session_id) = session_id {
+                    raw[key] = session_id.clone();
+                }
+                let message =
+                    parse_message_value(raw.clone()).unwrap_or_else(|e| panic!("{raw}: {e}"));
+                let Message::Output(ClaudeOutput::User(user)) = message else {
+                    panic!("expected user output for {raw}");
+                };
+                assert_eq!(
+                    user.session_id.map(|id| id.to_string()).as_deref(),
+                    *expected,
+                    "{raw}"
+                );
+            }
+        }
     }
 
     #[test]
