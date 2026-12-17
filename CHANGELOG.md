@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `SandboxSettings` has every TS key: `failIfUnavailable`, `filesystem`
+  (`SandboxFilesystemConfig`), `credentials` (`SandboxCredentialsConfig`),
+  `allowNestedUserNamespaces`, `allowNewRepositories`, `enableWeakerNetworkIsolation`,
+  `allowAppleEvents`, `allowManagedExcludedCommandsOnly`, `ripgrep`, `bwrapPath`,
+  `socatPath`, and `extra` for unmodeled keys (the TS schema is loose).
+  `SandboxNetworkConfig` gains `strictAllowlist` and `tlsTerminate`.
 - An allow `PermissionResult` without `updated_input` leaves `updatedInput` out of the
   `can_use_tool` answer on Claude Code 2.1.207 or newer, as TS does; older or unknown
   versions still get the original input, which they require. Sessions with `can_use_tool`

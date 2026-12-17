@@ -17,6 +17,7 @@ pub enum SessionStoreFlushMode {
     Eager,
 }
 
+/// TS `SandboxNetworkConfig`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxNetworkConfig {
@@ -38,6 +39,162 @@ pub struct SandboxNetworkConfig {
     pub http_proxy_port: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub socks_proxy_port: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict_allowlist: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls_terminate: Option<SandboxTlsTerminate>,
+}
+
+/// `SandboxNetworkConfig.tlsTerminate`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxTlsTerminate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ca_cert_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ca_key_path: Option<String>,
+}
+
+/// TS `SandboxFilesystemConfig`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxFilesystemConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_write: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deny_write: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deny_read: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_read: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_managed_read_paths_only: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+}
+
+/// TS `SandboxCredentialsConfig`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxCredentialsConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<SandboxCredentialsPreset>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<SandboxCredentialFile>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env_vars: Option<Vec<SandboxCredentialEnvVar>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_plaintext_inject: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aws_pairs: Option<Vec<SandboxAwsPair>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sigv4: Option<SandboxSigv4>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxCredentialsPreset {
+    None,
+    Standard,
+}
+
+/// What the sandbox does with a credential: hide it or replace it with a mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxCredentialMode {
+    Deny,
+    Mask,
+}
+
+/// `onExtractNoMatch`: what happens when `extract` matches nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxExtractNoMatch {
+    Deny,
+    Error,
+    Warn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxCredentialDecode {
+    Jwt,
+}
+
+/// An entry of `SandboxCredentialsConfig.files`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxCredentialFile {
+    pub path: String,
+    pub mode: SandboxCredentialMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extract: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_extract_no_match: Option<SandboxExtractNoMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode: Option<SandboxCredentialDecode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_claims: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_duplicates: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inject_hosts: Option<Vec<String>>,
+}
+
+/// An entry of `SandboxCredentialsConfig.envVars`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxCredentialEnvVar {
+    pub name: String,
+    pub mode: SandboxCredentialMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extract: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_extract_no_match: Option<SandboxExtractNoMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode: Option<SandboxCredentialDecode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_claims: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inject_hosts: Option<Vec<String>>,
+}
+
+/// An entry of `SandboxCredentialsConfig.awsPairs`: the names of the
+/// variables that hold one AWS key pair.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxAwsPair {
+    pub access_key_id_var: String,
+    pub secret_access_key_var: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_token_var: Option<String>,
+}
+
+/// `SandboxCredentialsConfig.sigv4`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxSigv4 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub streaming: Option<SandboxSigv4Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presigned: Option<SandboxSigv4Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sigv4a: Option<SandboxSigv4Mode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SandboxSigv4Mode {
+    Deny,
+    Passthrough,
+}
+
+/// `SandboxSettings.ripgrep`: the ripgrep the sandbox runs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SandboxRipgrep {
+    pub command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
 }
 
 /// Sandbox violations to leave unreported (TS `SandboxIgnoreViolations`,
@@ -53,6 +210,7 @@ pub struct SandboxNetworkConfig {
 /// violations are reported, not what the sandbox blocks.
 pub type SandboxIgnoreViolations = std::collections::BTreeMap<String, Vec<String>>;
 
+/// TS `SandboxSettings`, merged into `--settings` as `sandbox`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SandboxSettings {
@@ -70,6 +228,31 @@ pub struct SandboxSettings {
     pub ignore_violations: Option<SandboxIgnoreViolations>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enable_weaker_nested_sandbox: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fail_if_unavailable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filesystem: Option<SandboxFilesystemConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credentials: Option<SandboxCredentialsConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_nested_user_namespaces: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_new_repositories: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enable_weaker_network_isolation: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_apple_events: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_managed_excluded_commands_only: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ripgrep: Option<SandboxRipgrep>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bwrap_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub socat_path: Option<String>,
+    /// Keys this crate does not model, kept as sent (the TS schema is loose).
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A subagent definition (TS `AgentDefinition`), sent in the initialize

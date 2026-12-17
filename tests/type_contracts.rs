@@ -399,6 +399,68 @@ fn sandbox_ignore_violations_is_a_command_pattern_map() {
 }
 
 #[test]
+fn sandbox_settings_round_trip_the_full_ts_shape() {
+    use sei_claude_agent_sdk::SandboxSettings;
+
+    let mask = |key: &str, value: &str| {
+        serde_json::json!({
+            key: value, "mode": "mask", "extract": "token=(.*)", "onExtractNoMatch": "warn",
+            "decode": "jwt", "maskClaims": ["sub"], "injectHosts": ["api.example.com"]
+        })
+    };
+    let mut file = mask("path", "~/.netrc");
+    file["maskDuplicates"] = true.into();
+    let full = serde_json::json!({
+        "enabled": true,
+        "failIfUnavailable": true,
+        "autoAllowBashIfSandboxed": true,
+        "allowUnsandboxedCommands": false,
+        "network": {
+            "allowedDomains": ["a.com"], "deniedDomains": ["b.com"], "strictAllowlist": true,
+            "allowManagedDomainsOnly": false, "allowUnixSockets": ["/s"],
+            "allowAllUnixSockets": false, "allowLocalBinding": true,
+            "allowMachLookup": ["com.apple.x"], "httpProxyPort": 8080, "socksProxyPort": 1080,
+            "tlsTerminate": {"caCertPath": "/ca.pem", "caKeyPath": "/ca.key"}
+        },
+        "filesystem": {
+            "allowWrite": ["/w"], "denyWrite": ["/dw"], "denyRead": ["/dr"], "allowRead": ["/r"],
+            "allowManagedReadPathsOnly": true, "disabled": false
+        },
+        "credentials": {
+            "preset": "standard",
+            "files": [file, {"path": "/f", "mode": "deny"}],
+            "envVars": [mask("name", "TOKEN"), {"name": "KEY", "mode": "deny"}],
+            "allowPlaintextInject": false,
+            "awsPairs": [{"accessKeyIdVar": "A", "secretAccessKeyVar": "S", "sessionTokenVar": "T"}],
+            "sigv4": {"streaming": "deny", "presigned": "passthrough", "sigv4a": "deny"}
+        },
+        "ignoreViolations": {"*": ["/etc/hosts"]},
+        "enableWeakerNestedSandbox": true,
+        "allowNestedUserNamespaces": true,
+        "allowNewRepositories": false,
+        "enableWeakerNetworkIsolation": true,
+        "allowAppleEvents": false,
+        "excludedCommands": ["docker"],
+        "allowManagedExcludedCommandsOnly": true,
+        "ripgrep": {"command": "rg", "args": ["--hidden"]},
+        "bwrapPath": "/usr/bin/bwrap",
+        "socatPath": "/usr/bin/socat"
+    });
+    let parsed: SandboxSettings = serde_json::from_value(full.clone()).unwrap();
+    assert!(
+        parsed.extra.is_empty(),
+        "unmodeled keys: {:?}",
+        parsed.extra
+    );
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), full);
+
+    // The TS schema is loose: unknown top-level keys survive.
+    let future = serde_json::json!({"enabled": true, "futureKey": {"x": 1}});
+    let parsed: SandboxSettings = serde_json::from_value(future.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), future);
+}
+
+#[test]
 fn thinking_config_matches_ts_shape() {
     use sei_claude_agent_sdk::{ThinkingConfig, ThinkingDisplay};
 
