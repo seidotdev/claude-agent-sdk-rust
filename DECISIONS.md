@@ -262,3 +262,33 @@
 **Justification:** Smaller, and it answers the question TS asks. Listed as a known gap on the `resolveSettings` row.
 **Outcome:** applied
 **Ref:** 6ef7fc5
+
+## Q27 — sdk/07-settings — source-of-truth
+
+**Question:** The managed-document reader `lu` builds closures over the schema. Extract it, or port it?
+**Options considered:** extend the static extractor / port `lu` by hand in `src/alpha/managed.rs`
+**Chosen:** Port by hand. Its constant tables (withheld grants, allowed providers, AWS variable names, `NEVER_SYNTHESIZED`) live in `managed.rs`, so the daily schema regeneration does not update them; a sync that changes `lu` must port it by hand.
+**Decided-by:** assumed
+**Justification:** `lu` is code, not schema data; the data it reads is already in `settings_schema.json`.
+**Outcome:** applied
+**Ref:** 1b60592
+
+## Q28 — sdk/07-settings — scope
+
+**Question:** TS sets `lostSignInPins` and WSL `heldDocuments`. Port them?
+**Options considered:** port / skip
+**Chosen:** Skip both. Nothing in `core-htp8sts0.mjs` or `sdk.mjs` reads `lostSignInPins`, and WSL `heldDocuments` is always empty because `Xl` returns false for WSL's `reg.exe`.
+**Decided-by:** assumed
+**Justification:** Both are no-ops in the 0.3.352 bundle.
+**Outcome:** applied
+**Ref:** 305389c
+
+## Q29 — sdk/07-settings — shortcut
+
+**Question:** Two managed-document edge cases are smaller to approximate. Accept that?
+**Options considered:** full port / marked shortcut
+**Chosen:** A fatal hook entry drops the whole `hooks` block, and the git-URL wildcard check reads only the host. Both carry `shortcut:` comments. MDM and HKCU use fixed labels where TS names the key it read; that only changes repaired AWS pair placeholder names.
+**Decided-by:** assumed
+**Justification:** Narrow effects inside an alpha API; the comments say when to upgrade.
+**Outcome:** applied
+**Ref:** 1b60592, d141b33
