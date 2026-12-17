@@ -19,7 +19,7 @@
 **Decided-by:** human
 **Justification:** No outside users yet and sei pins a git rev, so an unattended merge has a small blast radius. Cost: no human reads routine changes before they land.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 89e0092 (sync-ts-sdk skill); Paseo schedule 197c7a1a on mac-mini-m6
 
 ## Q3 — sdk/02-message-types — tradeoff
 
@@ -29,7 +29,7 @@
 **Decided-by:** advisor
 **Justification:** New upstream variants arrive by a version bump with no code change, and `ClaudeOutput`'s helpers come for free. Cost: one extra match level for callers. Worker's pick was the same.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 672b7a1
 
 ## Q4 — sdk/02-message-types — deviation
 
@@ -39,7 +39,7 @@
 **Decided-by:** advisor
 **Justification:** The upstream tests were bulk AI-generated, not human-written, and the Python parity they assert was dropped (Q1).
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 672b7a1
 
 ## Q5 — sdk/02-message-types — gate-resolution
 
@@ -49,7 +49,7 @@
 **Decided-by:** advisor
 **Justification:** Slightly newer types are harmless and the daily routine moves the pin forward; the CLI-to-SDK version mapping is unproven.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 672b7a1
 
 ## Q6 — sdk/03-parity — deviation
 
@@ -59,7 +59,7 @@
 **Decided-by:** advisor
 **Justification:** No existing users; partial-env convenience is not a reason for a parity exception, and merging would leak parent secrets into an explicit environment.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 297544e
 
 ## Q7 — sdk/03-parity — tradeoff
 
@@ -69,7 +69,7 @@
 **Decided-by:** advisor
 **Justification:** The warn-only old-CLI policy is not permission to send unsupported defaults, and deferring the gate leaves the default off-parity.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 28127ae
 
 ## Q8 — sdk/03-parity — gate-resolution
 
@@ -79,7 +79,7 @@
 **Decided-by:** advisor
 **Justification:** Full `sdk.d.ts` parity (decision 6 of the grilling session) excludes only TS-only items, not alpha ones; parity is not defined by current sei usage.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** ba8184e, e13be31
 
 ## Q9 — sdk/03-parity — tradeoff
 
@@ -89,7 +89,7 @@
 **Decided-by:** advisor
 **Justification:** Both preserve correctness under concurrency without leaving requests waiting forever.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 68943e1 (RwLock table), 1baaaff (request-id dedupe)
 
 ## Q10 — sdk/03-parity — deviation
 
@@ -99,7 +99,7 @@
 **Decided-by:** advisor
 **Justification:** Within the agreed removal of Python behavior; matches TS `JSON.stringify`.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 863ad0e
 
 ## Q11 — sdk/03-parity — gate-resolution
 
@@ -109,7 +109,7 @@
 **Decided-by:** advisor
 **Justification:** One observed CLI stream does not prove other forms impossible.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 9116d49
 
 ## Q12 — sdk/03-parity — gate-resolution
 
@@ -119,7 +119,7 @@
 **Decided-by:** advisor (checklist); user (English: "all docs and code should be in English")
 **Justification:** The daily sync needs a machine-checkable inventory; the user set the language rule.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** a901612 (checklist), 89e0092 (checker), 863ad0e (English)
 
 ## Q13 — sdk/03-parity — gate-resolution
 
@@ -129,7 +129,7 @@
 **Decided-by:** agent
 **Justification:** `parity/sdk.d.ts` lines 2209, 2302 and 2574 state the defaults. Q7 rested on the worker's earlier claim that TS defaults settings to initialize, which the declaration contradicts; Q7's gate still governs every `Auto` default.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 9bd0569
 **Supersedes:** Q7 — only the default for settings and plugin delivery
 
 ## Q14 — sync/ts-0.3.352 — tradeoff
@@ -141,3 +141,64 @@
 **Justification:** No source settles the Rust form. This keeps every existing match and message, adds no variant, and gives one machine-readable accessor beside the control-request `error_code` (TS `errorCode`), although TS names this one `code`. The marker is set only in `sessions_fs::not_found`, whose callers are exactly the TS set (the sdk.mjs `Object.assign(e,{code:"SESSION_NOT_FOUND"})` call sites).
 **Outcome:** assumed
 **Ref:** https://github.com/seidotdev/claude-agent-sdk-rust/pull/1
+
+## Q15 — sdk/04-review — gate-resolution
+
+**Question:** `resolveSettings` merged only the four settings files. May it stay a permanent `partial`?
+**Options considered:** accept a documented partial (worker's pick) / complete the declared behavior, reusing a read-only CLI path if one exists
+**Chosen:** Complete it. No read-only CLI path exists (an `initialize` + `get_settings` probe ran a project SessionStart hook), so the Rust resolver now ports per-source filtering, git-root local deny rules, the policy tier (server-managed, MDM via `plutil` / Windows registry, managed file and drop-ins), host `managedSettings` / `managedSettingsOverride` and `machinePolicy.didNotLoad`. The row stays `partial` until schema validation, `managedSourcesBehavior: "merge"`, WSL and the cloud and host-provider branches are ported. MDM is read on every call (TS caches 30 minutes). `ResolvedSettings` gains `machine_policy` and `managed_settings_override`.
+**Decided-by:** advisor
+**Justification:** Q8 required reporting a blocker, not approving an exception; the remaining gaps are size, not platform. User hooks never run to inspect settings.
+**Outcome:** applied
+**Ref:** e13be31
+
+## Q16 — sdk/04-review — deviation
+
+**Question:** `prewarm` sent the prompt after the claim answered (a refused claim was an `Err`) and lacked `exited`. Fix?
+**Options considered:** keep / match TS
+**Chosen:** Match TS: claim order as TS writes it, `claimed()` returns `ClaimInfo` or `ClaimError` with TS's reasons, `exited()` added, and refused or dropped spares leave no child process. The `claim` / `WarmQuery::query` prompt is one user turn, as TS's string prompt; `initialization_result()` describes the claimed session only once `claimed` settles. `startup` stays `partial`: TS excludes SessionStart/Setup hook and sign-in time from its timeout, not yet ported.
+**Decided-by:** advisor
+**Justification:** No platform reason for either deviation.
+**Outcome:** applied
+**Ref:** https://github.com/seidotdev/claude-agent-sdk-rust/pull/2
+
+## Q17 — sdk/04-review — tradeoff
+
+**Question:** An allow without `updated_input` sent the original input as `updatedInput` (CLI 2.0.0 needs it); TS omits it. Keep for all CLIs?
+**Options considered:** keep for all CLIs (worker's pick) / raise the minimum CLI / gate by CLI version
+**Chosen:** Gate it: omit the key on CLI 2.1.207 and newer, send the original input on older or unknown versions. The minimum CLI stays 2.0.0. Every session with `can_use_tool` now runs `claude --version` before spawn (about 0.1–0.3 s).
+**Decided-by:** advisor
+**Justification:** The cutoff was verified by reading the answer schema in the 2.1.206 and 2.1.207 binaries (required, then optional); TS CHANGELOG 0.3.207 describes the same change.
+**Outcome:** applied
+**Ref:** 1ad8277
+
+## Q18 — sdk/04-review — gate-resolution
+
+**Question:** How may the daily sync validate and merge, and which CLI do its live tests use?
+**Options considered:** `claude update` the host CLI and merge on green / exact-head merges against an isolated paired CLI
+**Chosen:** Merge only the commit step 4 validated (`gh pr merge --match-head-commit`). Live tests use the CLI the TS release pairs with (`claudeCodeVersion` in its package.json): the installed one when it matches, otherwise that version installed into a temp prefix; the host CLI is never updated. The dirty-tree check runs before checkout. `SESSION_NOT_FOUND` (Q14) applies only to the five session mutation functions; a negative test covers `fork_session`.
+**Decided-by:** advisor
+**Justification:** SDK maintenance must not change a CLI other agents use, and nothing untested may merge.
+**Outcome:** applied
+**Ref:** 94136c8, https://github.com/seidotdev/claude-agent-sdk-rust/pull/1
+
+## Q19 — sdk/04-review — deviation
+
+**Question:** User and replay messages lost a non-UUID `session_id` (read as `None`). Is that parity?
+**Options considered:** keep the lossy adapter / preserve the original string in a local wrapper
+**Chosen:** `Message` gains a third variant, `User(SdkUserMessage)`, holding the claude-codes payload and `session_id: Option<String>` exactly as received; `""` and any string round-trip, absent or `null` is `None`, and a non-string `session_id` is a parse error. Callers matching `Output(ClaudeOutput::User)` break.
+**Decided-by:** advisor
+**Justification:** Acceptance with data loss is not parity. Payload types stay from claude-codes.
+**Outcome:** applied
+**Ref:** 4c0d23d
+**Supersedes:** Q3 — `Message` now has three variants; Q11 — the session id is preserved, not dropped
+
+## Q20 — sdk/04-review — gate-resolution
+
+**Question:** The `sandbox` row was marked `done` with fields missing. What does complete mean?
+**Options considered:** leave partial / add every TS field
+**Chosen:** Add every field of the TS sandbox types with exact keys, and keep unknown keys in an `extra` map at the top level only, where TS keeps them.
+**Decided-by:** advisor
+**Justification:** Older gaps are carried forward and implemented, not hidden.
+**Outcome:** applied
+**Ref:** fe832ce, f2e7322
