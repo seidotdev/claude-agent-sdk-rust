@@ -117,7 +117,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fancy-regex` (credential-mask `extract` patterns with lookaround or
   backreferences, which JS accepts). Merged admin tiers re-pair
   `sandbox.credentials.awsPairs` as TS does: a lower tier's AWS names stay
-  suppressed.
+  suppressed. Cloud sessions: an allow-list only a held managed file sets
+  gives way to the host's (TS `heldInTheHostsPlace`). Every admin tier's lock
+  switches bind the host, a managed `remoteControlAtStartup: false` keeps a
+  server from turning Remote Control on, and under WSL a registry read that
+  did not load reads no managed file.
 - `ClaudeAgentClient::set_mcp_servers` (TS `setMcpServers`): sends
   `mcp_set_servers` and returns `McpSetServersResult`. The in-process server
   table is now behind an `RwLock` (DECISIONS Q9); as TS it changes before the

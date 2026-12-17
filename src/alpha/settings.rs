@@ -1180,20 +1180,30 @@ mod tests {
             Some("hkcu")
         );
 
-        // An opt-in that cannot be read reads no managed file (fail closed).
+        // An opt-in that cannot be read never reads /etc/claude-code (fail
+        // closed); the Windows folder's policy still applies.
         let fx = wsl_fixture(Some(r#"{"wslInheritsWindowsSettings":"maybe"}"#), None);
         fx.write("managed/managed-settings.json", r#"{"model":"linux"}"#);
         let closed = fx.resolve(ResolveSettingsOptions::default()).await;
         assert!(!closed.effective.contains_key("model"));
+        fx.write(
+            "windows/ClaudeCode/managed-settings.json",
+            r#"{"model":"windows"}"#,
+        );
+        let windows = fx.resolve(ResolveSettingsOptions::default()).await;
+        assert_eq!(windows.effective["model"], "windows");
 
-        // A broken HKLM value is reported as the registry.
+        // A broken HKLM value is reported as the registry, and no managed
+        // file is read beneath it.
         let fx = wsl_fixture(Some("{oops"), None);
+        fx.write("managed/managed-settings.json", r#"{"model":"linux"}"#);
         super::super::policy::expire_mdm_cache(&fx.roots.policy).await;
         let broken = fx.resolve(ResolveSettingsOptions::default()).await;
         assert_eq!(
             broken.machine_policy.did_not_load,
             [MachinePolicySource::Registry]
         );
+        assert!(!broken.effective.contains_key("model"));
     }
 
     #[cfg(target_os = "macos")]

@@ -174,6 +174,8 @@ pub(crate) struct PolicyDoc {
     pub failed: bool,
     /// Only held managed files carry policy content (TS `onlyHeldContent`).
     pub held_only: bool,
+    /// The allow-lists only held files set (TS `heldAllowLists`).
+    pub held_lists: Vec<&'static str>,
 }
 
 /// What the policy tier resolved to.
@@ -248,15 +250,21 @@ async fn resolve_policy_with(
         }
         // TS `hO`. Its cloud condition (`UO`: WSL, and the kernel says so)
         // is `roots.wsl`: `zr` trusts only `/proc/version` in a cloud session.
+        // The registry is never held there: `HO` exempts WSL's `reg.exe`, so
+        // `sd` gives no `heldDocuments`.
         let file = match &roots.wsl {
-            // Inheriting WSL reads the Windows folder when it or HKLM holds
-            // policy, else `/etc/claude-code`; an unreadable opt-in reads
-            // neither. A Windows-folder file is never held (TS `HO`).
+            // Inheriting WSL reads the Windows folder when it or the MDM
+            // reading holds policy or did not load (an unreadable opt-in
+            // counts as policy), else `/etc/claude-code`. A Windows-folder
+            // file is never held (TS `HO`).
             Some(wsl) if reading.wsl_inherits => {
                 let windows = read_managed_files(&wsl.windows_dir, None);
-                if reading.fail_closed {
-                    PolicyDoc::default()
-                } else if windows.settings.is_some() || windows.failed || mdm.settings.is_some() {
+                if reading.fail_closed
+                    || windows.settings.is_some()
+                    || windows.failed
+                    || mdm.settings.is_some()
+                    || mdm.failed
+                {
                     windows
                 } else {
                     let mut linux = read_managed_files(&roots.managed_dir, held);
@@ -264,6 +272,9 @@ async fn resolve_policy_with(
                     linux
                 }
             }
+            // Not inheriting, an MDM reading that did not load reads no
+            // managed file (TS `Zi(null, …)`).
+            Some(_) if mdm.failed => PolicyDoc::default(),
             _ => read_managed_files(&roots.managed_dir, held),
         };
         if file.failed {
@@ -297,16 +308,16 @@ async fn resolve_policy_with(
     let remote_doc = remote.clone();
     let remote_lost = remote.clone().filter(|_| !remote_wins);
     let remote_tier = remote.filter(|_| remote_wins).map(|mut settings| {
-        // Server-managed settings cannot turn Remote Control on.
-        let machine_sets = |doc: &PolicyDoc| {
+        // Server-managed settings cannot turn Remote Control on, unless the
+        // MDM document, else the managed file, turns it on too (TS `wn`).
+        fn machine_sets(doc: &PolicyDoc) -> Option<&Value> {
             doc.settings
                 .as_ref()
                 .and_then(|s| s.get("remoteControlAtStartup"))
-                .is_some()
-        };
+                .filter(|v| !v.is_null())
+        }
         if settings.get("remoteControlAtStartup") == Some(&Value::Bool(true))
-            && !machine_sets(&mdm)
-            && !machine_sets(&file)
+            && machine_sets(&mdm).or(machine_sets(&file)) != Some(&Value::Bool(true))
         {
             settings.remove("remoteControlAtStartup");
         }
@@ -364,28 +375,52 @@ async fn resolve_policy_with(
     .find_map(|(doc, wins)| doc.filter(|doc| wins || doc.contains_key("managedSourcesBehavior")))
     .and_then(|doc| doc.get("managedSourcesBehavior"))
     .and_then(Value::as_str);
+    let on = |doc: &JsonMap| doc.get("allowManagedMcpServersOnly") == Some(&Value::Bool(true));
+    // TS `Bp`: whether the MCP allow-list binds beside `slot`.
+    let mcp_only = |slot: Option<&JsonMap>| {
+        slot.is_some_and(on)
+            || tiers.iter().any(|(_, tier)| on(tier))
+            || (parent.is_some_and(on)
+                && slot.and_then(|s| s.get("allowManagedMcpServersOnly"))
+                    != Some(&Value::Bool(false)))
+    };
+    let merged = mode == Some("merge") && tiers.len() >= 2;
+    // TS `$p`: an allow-list a held file sets yields to a tier above it.
+    let held_yields = |key: &str, slot: Option<&JsonMap>| {
+        let elsewhere = || {
+            tiers
+                .iter()
+                .any(|(origin, tier)| *origin != "file" && tier.contains_key(key))
+        };
+        if merged {
+            return elsewhere();
+        }
+        tiers
+            .first()
+            .is_some_and(|(origin, top)| *origin != "file" && top.contains_key(key))
+            || (key == "allowedMcpServers" && elsewhere() && mcp_only(slot))
+    };
     let admin = tiers.first().map(|(_, winner)| {
         let mut admin = winner.clone();
         admin.remove("managedSourcesBehavior");
-        if mode == Some("merge") && tiers.len() >= 2 {
+        if merged {
             let lower: Vec<JsonMap> = tiers[1..].iter().map(|(_, doc)| doc.clone()).collect();
             admin = merge_tiers(admin, winner, &lower);
         } else if !losing_docs.is_empty() {
+            // TS `dd` binds every lower tier, not only the losing ones; the
+            // rest is at most an MDM document without policy content, which
+            // holds no restrictive value, so the result is the same.
             bind_losing_tiers(&mut admin, winner, &losing_docs);
         }
         // TS `dd`: under first-wins, held content below a server or MDM
-        // document that does not shut it out still binds. shortcut: drops
-        // only the allow-lists the winner sets (not TS `$p`'s
-        // `allowedMcpServers` rule) and binds no other lower tier; port
-        // them when a held file meets an MCP allow-list or a losing MDM.
+        // document that does not shut it out still binds.
         let held_file = tiers[1..].iter().find(|(origin, _)| *origin == "file");
-        if let Some((_, held)) =
-            held_file.filter(|_| file.held_only && above_file_open && mode != Some("merge"))
+        if let Some((_, held)) = held_file.filter(|_| file.held_only && above_file_open && !merged)
         {
             let held: JsonMap = held
                 .iter()
                 .filter(|(key, _)| {
-                    !(HELD_LISTS.contains(&key.as_str()) && winner.contains_key(*key))
+                    !(HELD_LISTS.contains(&key.as_str()) && held_yields(key, Some(&admin)))
                 })
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect();
@@ -403,14 +438,38 @@ async fn resolve_policy_with(
         || none_shuts_out
         || parent_behavior == Some(&json!("merge"))
         || (inputs.managed_settings_override.is_some() && parent_behavior.is_none());
+    let mut locks = admin_locks(admin.as_ref(), &tiers, mcp_only(admin.as_ref()));
+    // TS `Wp` (`heldInTheHostsPlace`): an allow-list only a held file sets
+    // gives way to the host's.
+    let held_in_hosts_place: Vec<&str> = match (parent, &file.settings) {
+        (Some(parent), Some(file_settings)) if parent_included && !host_in_held_place => {
+            ALLOW_LISTS
+                .into_iter()
+                .filter(|key| {
+                    parent.contains_key(*key)
+                        && file.held_lists.contains(key)
+                        && locks.get(*key) == file_settings.get(*key)
+                        && !held_yields(key, admin.as_ref())
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    for key in &held_in_hosts_place {
+        locks.remove(*key);
+    }
+    let admin = admin.map(|mut admin| {
+        admin.retain(|key, _| !held_in_hosts_place.contains(&key.as_str()));
+        admin
+    });
     let parent_slice = parent
         .filter(|_| parent_included)
         .map(|parent| {
-            let mut locks = admin_locks(admin.as_ref());
             if !host_in_held_place {
                 return restrictive_subset(parent, &locks, Some(parent));
             }
             // In the held file's place, under every lock (TS `wO`, `jl`).
+            let mut locks = locks.clone();
             let mut taken = parent.clone();
             for (switch, list) in [
                 ("allowManagedMcpServersOnly", "allowedMcpServers"),
@@ -576,28 +635,46 @@ fn split_override(over: &JsonMap) -> (JsonMap, Vec<String>, Vec<String>) {
     (taken, ignored, refused)
 }
 
-/// The admin's locks that decide which of a host's keys pass (TS `Us`).
-fn admin_locks(admin: Option<&JsonMap>) -> JsonMap {
+/// The locks that decide which of a host's keys pass (TS `ni`): the
+/// composed admin's lists and pins, and a lock switch any admin tier turns
+/// on. Under `mcp_only` (TS `Bp`) the MCP allow-list falls back to the
+/// first tier that sets one (TS `tp`).
+fn admin_locks(admin: Option<&JsonMap>, tiers: &[(&str, JsonMap)], mcp_only: bool) -> JsonMap {
     let mut locks = JsonMap::new();
-    let Some(admin) = admin else {
-        return locks;
-    };
-    for key in ALLOW_LISTS.into_iter().chain([
-        "allowManagedPermissionRulesOnly",
-        "forceLoginOrgUUID",
-        "hooks",
-        "enabledPlugins",
-    ]) {
-        if let Some(value) = admin.get(key) {
-            locks.insert(key.into(), value.clone());
-        }
+    if tiers
+        .iter()
+        .any(|(_, tier)| is_true(tier, &["allowManagedPermissionRulesOnly"]))
+    {
+        locks.insert("allowManagedPermissionRulesOnly".into(), Value::Bool(true));
     }
     for (section, key) in [
         ("network", "allowManagedDomainsOnly"),
         ("filesystem", "allowManagedReadPathsOnly"),
     ] {
-        if path(admin, &["sandbox", section, key]) == Some(&Value::Bool(true)) {
+        if tiers
+            .iter()
+            .any(|(_, tier)| is_true(tier, &["sandbox", section, key]))
+        {
             set_path(&mut locks, &["sandbox", section, key], Value::Bool(true));
+        }
+    }
+    let Some(admin) = admin else {
+        return locks;
+    };
+    for key in ALLOW_LISTS
+        .into_iter()
+        .chain(["forceLoginOrgUUID", "hooks", "enabledPlugins"])
+    {
+        if let Some(value) = admin.get(key) {
+            locks.insert(key.into(), value.clone());
+        }
+    }
+    if mcp_only && !admin.contains_key("allowedMcpServers") {
+        if let Some(list) = tiers
+            .iter()
+            .find_map(|(_, tier)| tier.get("allowedMcpServers"))
+        {
+            locks.insert("allowedMcpServers".into(), list.clone());
         }
     }
     locks
@@ -1527,6 +1604,10 @@ pub(crate) fn read_managed_files(dir: &Path, held: Held<'_>) -> PolicyDoc {
     let own = own.unwrap_or_default();
     // TS `onlyHeldContent` / `heldOnly`.
     doc.held_only = !has_content(&own);
+    doc.held_lists = HELD_LISTS
+        .into_iter()
+        .filter(|key| held_merged.contains_key(*key) && !own.contains_key(*key))
+        .collect();
     let mut settings = if own.is_empty() {
         held_merged
     } else {
@@ -1978,7 +2059,7 @@ async fn read_mdm(read: Option<&ReadRegistryPolicy>, roots: &PolicyRoots) -> Mdm
         PolicyDoc {
             settings: registry.machine.clone(),
             failed: registry.machine_failed,
-            held_only: false,
+            ..PolicyDoc::default()
         }
     } else {
         let doc = read_plists(plists).await;
@@ -2545,6 +2626,75 @@ mod tests {
                 "availableModels": ["b"]
             }))
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_allow_list_only_a_held_file_sets_gives_way_to_the_host() {
+        let dir = managed_dir(&[
+            (
+                "managed-settings.json",
+                json!({"model": "opus", "parentSettingsBehavior": "merge"}),
+            ),
+            (
+                "managed-settings.d/10-user.json",
+                json!({"allowedMcpServers": [{"serverName": "held"}]}),
+            ),
+        ]);
+        let roots = PolicyRoots {
+            managed_dir: dir.clone(),
+            plists: Vec::new(),
+            wsl: None,
+        };
+        let parent = map(json!({"allowedMcpServers": [{"serverName": "host"}]}));
+        let inputs = PolicyInputs {
+            managed_settings: Some(&parent),
+            server_managed_settings: None,
+            managed_settings_override: None,
+            read_registry_policy: None,
+        };
+        let held = |file: &Path| file.ends_with("10-user.json");
+        let result = resolve_policy_with(inputs, &roots, Some(&held)).await;
+        let settings = result.settings.unwrap();
+        assert_eq!(settings["model"], "opus");
+        // TS `heldInTheHostsPlace`.
+        assert_eq!(
+            settings["allowedMcpServers"],
+            json!([{"serverName": "host"}])
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn every_admin_tier_locks_the_host_and_remote_control_needs_a_machine_yes() {
+        let dir = managed_dir(&[(
+            "managed-settings.json",
+            json!({"allowManagedPermissionRulesOnly": true, "remoteControlAtStartup": false}),
+        )]);
+        let roots = PolicyRoots {
+            managed_dir: dir.clone(),
+            plists: Vec::new(),
+            wsl: None,
+        };
+        let parent = map(json!({"permissions": {"allow": ["Edit"], "deny": ["Bash"]}}));
+        let server = map(json!({
+            "model": "remote",
+            "parentSettingsBehavior": "merge",
+            "remoteControlAtStartup": true
+        }));
+        let inputs = PolicyInputs {
+            managed_settings: Some(&parent),
+            server_managed_settings: Some(&server),
+            managed_settings_override: None,
+            read_registry_policy: None,
+        };
+        let result = resolve_policy_with(inputs, &roots, None).await;
+        assert_eq!(result.origin, Some("remote"));
+        let settings = result.settings.unwrap();
+        // The file's lock holds the host to its deny rules (TS `ni`).
+        assert_eq!(settings["permissions"], json!({"deny": ["Bash"]}));
+        // A machine "false" does not let the server turn it on (TS `wn`).
+        assert!(!settings.contains_key("remoteControlAtStartup"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
