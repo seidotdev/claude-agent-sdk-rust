@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Alpha `alpha::startup` / `WarmQuery` and `alpha::prewarm` /
+  `SpareProcess::claim` (TS `startup`, `prewarm`).
+- Alpha `alpha::match_denied_models` and `alpha::filter_escalating_default_mode`.
+- Alpha `alpha::resolve_settings` (file cascade only; no MDM, registry or
+  remote cache).
 - `ClaudeAgentClient::set_mcp_servers` (TS `setMcpServers`): sends
   `mcp_set_servers` and returns `McpSetServersResult`. The in-process server
   table is now behind an `RwLock` (DECISIONS Q9); as TS it changes before the

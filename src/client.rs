@@ -552,7 +552,7 @@ impl ClaudeAgentClient {
     /// session, or the caller dropping the future (which sends
     /// `control_cancel_request`). A `subtype: "error"` answer is a
     /// [`ClaudeSDKError::ControlRequest`] with the CLI's message.
-    async fn control(&self, request: serde_json::Value) -> Result<JsonMap> {
+    pub(crate) async fn control(&self, request: serde_json::Value) -> Result<JsonMap> {
         self.runtime()?
             .shared()
             .send_control_request(request, None)
@@ -954,6 +954,11 @@ impl ClaudeAgentClient {
     pub async fn reload_output_styles(&self) -> Result<ReloadOutputStylesResponse> {
         self.control_as(serde_json::json!({"subtype": "reload_output_styles"}))
             .await
+    }
+
+    /// The stored initialize answer, replaced after a `prewarm` claim.
+    pub(crate) fn initialization_map(&mut self) -> &mut Option<JsonMap> {
+        &mut self.initialization_result
     }
 
     /// The first initialize response: commands, models, agents, account and

@@ -45,6 +45,7 @@
 //! See the README for more examples; its code blocks are compiled as
 //! doctests.
 
+pub mod alpha;
 pub mod client;
 mod client_stream;
 pub mod client_types;

@@ -8,8 +8,8 @@ Status key:
 - `done`: same behavior as TS.
 - `partial`: exists, but differs or lacks fields (see notes).
 - `missing`: no Rust equivalent yet.
-- `skip-ts-only`: TS-only, not ported. Exactly three items: zod schemas, `abortController`,
-  `executable`/`executableArgs`.
+- `skip-ts-only`: TS-only, not ported. Exactly three items: zod schemas, `abortController`
+  (with the `AbortError` only it raises), `executable`/`executableArgs`.
 - `skip-internal`: not in the public `sdk.d.ts` surface (CLI-internal control requests).
 
 Columns: `TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes`. Rust mappings are
@@ -223,13 +223,13 @@ The line is the matching `Options` callback where one exists.
 
 | TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
 |---|---|---|---|---|---|
-| `AbortError` | 19 | `error::ClaudeSDKError` | partial | - | Error enum; no dedicated aborted variant. |
+| `AbortError` | 19 | - | skip-ts-only | - | Only `abortController` raises it; Rust cancels by dropping the future or stream, or with `ClaudeAgentClient::disconnect` / `abort`. |
 | `archiveSession` | 153 | `sessions::archive_session` | done | archive_programmatic_filter_and_system_messages, a_later_human_prompt_unarchives | Writes `{"archived":true,"at","by":"sdk"}` to `<project>/<session>/archived.json` (0600, folder 0700) beside every copy of the transcript; the transcript is untouched. No store form: TS throws with `sessionStore`. |
 | `BUILTIN_TOOL_NAMES` | 247 | `types::constants::BUILTIN_TOOL_NAMES` | done | - | `&[&str]`, values from the 0.3.350 bundle. |
 | `createSdkMcpServer` | 702 | `mcp::create_sdk_mcp_server` | done | initialize_reports_server_info_capabilities_and_negotiates_version, tool_meta_server_instructions_and_always_load_reach_the_wire, initialize_names_sdk_servers_and_sends_their_timeout | `instructions`, `alwaysLoad` and `timeout` are `SimpleMCPServer::with_instructions` / `with_always_load` / `with_timeout`; the timeout goes in initialize `sdkMcpServerConfigs`, as TS. |
 | `deleteSession` | 763 | `sessions::delete_session` | done | delete_removes_transcript_and_errors_when_missing | Store form: `sessions::delete_session_via_store`. |
 | `EXIT_REASONS` | 869 | `types::constants::EXIT_REASONS` | done | - | `&[&str]`. |
-| `filterEscalatingDefaultMode` | 902 | - | missing | - | alpha (DECISIONS Q8); depends on `resolveSettings`. |
+| `filterEscalatingDefaultMode` | 902 | `alpha::filter_escalating_default_mode` | done | resolves_project_and_local_with_provenance | alpha (DECISIONS Q8); exact port of the bundle (`auto`/`bypassPermissions` also dropped from `local`). |
 | `foldSessionSummary` | 923 | `session_summary::fold_session_summary` | done | folds_first_prompt_and_last_wins_fields | none |
 | `forkSession` | 941 | `sessions::fork_session` | done | fork_builds_fork_lines | `SessionMutationOptions.session_id` is redundant with the argument. |
 | `getSessionInfo` | 981 | `sessions::get_session_info` | done | get_session_info_returns_none_for_invalid_missing_sidechain_and_empty, archive_programmatic_filter_and_system_messages | Carries `archived`, as TS. Store form: `sessions::get_session_info_from_store` (`archived` always `None`, as TS). |
@@ -241,13 +241,13 @@ The line is the matching `Options` callback where one exists.
 | `LEGACY_TOOL_NAME_ALIASES` | 1229 | `types::constants::LEGACY_TOOL_NAME_ALIASES` | done | - | `&[(former, current)]` pairs in bundle order. |
 | `listSessions` | 1250 | `sessions::list_sessions` | done | list_sessions_sorts_pages_and_skips_non_uuid_files, archive_programmatic_filter_and_system_messages, programmatic_sessions_are_recognized | `include_programmatic` (default `true`) drops SDK-entrypoint, nested and daemon sessions as TS `Zz`; ignored by the store form, as TS. `SDKSessionInfo.archived` from the archive mark, `Some(false)` after a later human prompt (TS `oVe`, without its pasted-block unwrap). |
 | `listSubagents` | 1306 | `sessions::list_subagents` | done | subagent_messages_keep_sidechain_lines_and_read_meta_sidecar | none |
-| `matchDeniedModels` | 1336 | - | missing | - | alpha (DECISIONS Q8). |
+| `matchDeniedModels` | 1336 | `alpha::match_denied_models` | done | matches_families_versions_and_literals_like_the_cli, a_non_list_blocks_nothing | alpha (DECISIONS Q8); port of the CLI matcher with the same warning text. Sync; takes `deniedModels` as a JSON value. |
 | `ORG_POLICY_LIMIT_PREFIXES` | 2794 | `types::constants::ORG_POLICY_LIMIT_PREFIXES` | done | - | `&[&str]`. |
-| `prewarm` | 3221 | - | missing | - | alpha (DECISIONS Q8); needs `claim_session`. |
-| `query` | 3809 | `query::query`, `query::stream_query`, `client::ClaudeAgentClient` | partial | stream_query_yields_messages_as_they_arrive | One-shot form returns a stream, not a `Query` handle; `ClaudeAgentClient` is the controllable form. |
+| `prewarm` | 3221 | `alpha::prewarm`, `alpha::SpareProcess::claim` | done | claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt, real_claude_cli_prewarm_and_claim | alpha (DECISIONS Q8); `--await-claim`, parked in `<config>/spares/spare-XXXXXX`, `claim_session` in TS write order. Deviations: the prompt is written after the claim answer (a refusal is an `Err`, not a `not_claimed` result); `exited` not ported. |
+| `query` | 3809 | `query::query`, `query::stream_query`, `client::ClaudeAgentClient` | done | stream_query_yields_messages_as_they_arrive | TS `Query` is an async generator with control methods; Rust splits it: `stream_query` for the message stream, `ClaudeAgentClient::connect_with_prompt` / `connect_with_stream` + `receive_messages` for the controllable handle (every `Query` method). |
 | `renameSession` | 3820 | `sessions::rename_session` | done | rename_appends_custom_title_line_and_skips_empty_stubs | none |
-| `resolveSettings` | 3923 | - | missing | - | alpha (DECISIONS Q8); CLI settings cascade. |
-| `startup` | 11111 | - | missing | - | alpha (DECISIONS Q8); `WarmQuery`. |
+| `resolveSettings` | 3923 | `alpha::resolve_settings` | partial | resolves_project_and_local_with_provenance, merge_follows_the_cli_rule | alpha (DECISIONS Q8); file cascade (user/project/local, managed file and drop-ins, `serverManagedSettings`) with the CLI merge rule. Lacks MDM (plist/registry), the remote-settings cache, `policyHelper`, `managedSettings`/`managedSettingsOverride`/`readRegistryPolicy`, validation, git-root local settings, per-source filtering, `machinePolicy`: TS runs the CLI's whole settings engine in-process, which is too large to port; the CLI's internal `get_settings` request would need a spawn that runs start-up hooks. |
+| `startup` | 11111 | `alpha::startup`, `alpha::WarmQuery` | done | startup_initializes_before_the_prompt | alpha (DECISIONS Q8); `WarmQuery::query` sends the prompt and returns the connected `ClaudeAgentClient`. |
 | `SYSTEM_PROMPT_DYNAMIC_BOUNDARY` | 11229 | `types::agent_options::SYSTEM_PROMPT_DYNAMIC_BOUNDARY` | done | initialize_request_carries_initialize_only_options | none |
 | `tagSession` | 11237 | `sessions::tag_session` | done | tag_lines_start_with_type_and_are_visible_to_lite_parse | none |
 | `tool` | 11306 | `mcp::tool`, `mcp::async_tool` | done | sdk_mcp_tool_helper_registers_and_calls_tool, tool_meta_server_instructions_and_always_load_reach_the_wire | `searchHint`/`alwaysLoad` are `SdkMcpTool::search_hint` / `always_load`, sent as `_meta["anthropic/searchHint"]` / `["anthropic/alwaysLoad"]`. |
