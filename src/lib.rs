@@ -24,7 +24,7 @@
 //!   ([`SubprocessCLITransport`] by default).
 //!
 //! ```no_run
-//! use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, Message};
+//! use sei_claude_agent_sdk::{claude_codes::ClaudeOutput, ClaudeAgentClient, ClaudeAgentOptions, Message};
 //! use futures::StreamExt;
 //!
 //! # async fn run() -> sei_claude_agent_sdk::Result<()> {
@@ -33,8 +33,8 @@
 //! client.query("What does this repository do?").await?;
 //! let mut messages = client.receive_response();
 //! while let Some(message) = messages.next().await {
-//!     if let Message::ResultMsg { result, .. } = message? {
-//!         println!("{result:?}");
+//!     if let Message::Output(ClaudeOutput::Result(result)) = message? {
+//!         println!("{:?}", result.result);
 //!     }
 //! }
 //! client.disconnect().await?;
@@ -84,6 +84,10 @@ pub mod internal {
 
 // Re-export commonly used types
 pub use types::*;
+
+/// The wire message types [`Message::Output`] wraps (`ClaudeOutput`,
+/// `ContentBlock`, the message structs).
+pub use claude_codes;
 
 pub type McpServerInfo = types::MCPServerInfo;
 pub type McpServerStatus = types::MCPServerStatus;

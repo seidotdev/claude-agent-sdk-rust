@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+use crate::client_stream::json_map;
 use crate::client_stream::stream_events_from_message;
 use crate::client_types::{MessageResponse, StreamEvent};
 use crate::error::{CLIConnectionError, Result};
@@ -27,9 +28,10 @@ use crate::internal::session_store_validation::validate_session_store_options;
 use crate::internal::transport::{SubprocessCLITransport, Transport, TransportOptions};
 use crate::types::config::warn_if_can_use_tool_shadowed;
 use crate::types::{
-    ClaudeAgentOptions, ContentBlock, ContextUsageResponse, MCPStatusResponse, Message,
-    PermissionMode, UserMessageInput,
+    ClaudeAgentOptions, ContextUsageResponse, MCPStatusResponse, Message, PermissionMode,
+    UserMessageInput,
 };
+use claude_codes::{ClaudeOutput, ContentBlock};
 
 type JsonMap = serde_json::Map<String, serde_json::Value>;
 
@@ -336,39 +338,30 @@ impl ClaudeAgentClient {
 
         for message in messages {
             match message {
-                Message::AssistantMsg {
-                    content: assistant_content,
-                    session_id: message_session,
-                    ..
-                } => {
+                Message::Output(ClaudeOutput::Assistant(assistant)) => {
                     if model.is_empty() {
-                        model.clone_from(&assistant_content.model);
+                        model.clone_from(&assistant.message.model);
                     }
-                    if session_id.is_none() {
-                        session_id = message_session;
+                    if session_id.is_none() && !assistant.session_id.is_empty() {
+                        session_id = Some(assistant.session_id);
                     }
-                    for block in &assistant_content.content {
-                        match block {
-                            ContentBlock::Text { text } => content_parts.push(text.clone()),
-                            ContentBlock::Thinking { thinking, .. } => {
-                                content_parts.push(thinking.clone())
+                    for block in assistant.message.content {
+                        match &block {
+                            ContentBlock::Text(text) => content_parts.push(text.text.clone()),
+                            ContentBlock::Thinking(thinking) => {
+                                content_parts.push(thinking.thinking.clone())
                             }
                             _ => {}
                         }
-                        blocks.push(block.clone());
+                        blocks.push(block);
                     }
                 }
-                Message::ResultMsg {
-                    stop_reason: reason,
-                    usage: u,
-                    session_id: result_session,
-                    ..
-                } => {
-                    stop_reason = reason;
-                    if let Some(u) = u {
-                        usage = Some(u.into_iter().collect());
+                Message::Output(ClaudeOutput::Result(result)) => {
+                    stop_reason = result.stop_reason;
+                    if let Some(u) = result.usage.as_ref().and_then(json_map) {
+                        usage = Some(u);
                     }
-                    session_id = Some(result_session);
+                    session_id = Some(result.session_id);
                 }
                 _ => {}
             }

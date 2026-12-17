@@ -137,7 +137,7 @@ async fn real_claude_cli_fable_5_streaming_smoke() {
         content.contains("fable-stream-pong"),
         "expected streamed content to contain fable-stream-pong, got {content:?}"
     );
-    // The AssistantMsg-derived Complete carries the model; ResultMsg-derived
+    // The assistant-derived Complete carries the model; result-derived
     // Completes have an empty model. At least one must identify Fable.
     assert!(
         completes

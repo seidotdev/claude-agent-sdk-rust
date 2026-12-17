@@ -19,6 +19,7 @@ use crate::internal::session_store_validation::validate_session_store_options;
 use crate::internal::transport::{SubprocessCLITransport, Transport, TransportOptions};
 use crate::types::config::warn_if_can_use_tool_shadowed;
 use crate::types::{ClaudeAgentOptions, Message};
+use claude_codes::{ClaudeOutput, ContentBlock, UsageInfo};
 use futures::stream::BoxStream;
 use futures::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -31,7 +32,6 @@ use std::sync::Arc;
 pub struct TokenUsage {
     pub input_tokens: i32,
     pub output_tokens: i32,
-    /// `total_tokens` if the CLI sent one, otherwise
     /// `input_tokens + output_tokens` (cache token counters are not
     /// included).
     pub total_tokens: i32,
@@ -138,13 +138,13 @@ pub async fn query(
 ///
 /// ```rust,no_run
 /// use futures::StreamExt;
-/// use sei_claude_agent_sdk::{stream_query, Message};
+/// use sei_claude_agent_sdk::{claude_codes::ClaudeOutput, stream_query, Message};
 ///
 /// # async fn example() -> sei_claude_agent_sdk::Result<()> {
 /// let mut messages = stream_query("What is Rust?", None);
 /// while let Some(message) = messages.next().await {
-///     if let Message::ResultMsg { result, .. } = message? {
-///         println!("{result:?}");
+///     if let Message::Output(ClaudeOutput::Result(result)) = message? {
+///         println!("{:?}", result.result);
 ///     }
 /// }
 /// # Ok(())
@@ -475,28 +475,23 @@ fn summarize_messages(messages: Vec<Message>) -> QueryResult {
 
     for message in messages {
         match message {
-            Message::AssistantMsg { content, .. } => {
-                for block in &content.content {
-                    if let crate::types::ContentBlock::Text { text } = block {
-                        content_parts.push(text.clone());
+            Message::Output(ClaudeOutput::Assistant(assistant)) => {
+                for block in &assistant.message.content {
+                    if let ContentBlock::Text(text) = block {
+                        content_parts.push(text.text.clone());
                     }
                 }
             }
-            Message::ResultMsg {
-                usage: msg_usage,
-                stop_reason,
-                result,
-                ..
-            } => {
-                if let Some(result_text) = result {
+            Message::Output(ClaudeOutput::Result(result)) => {
+                if let Some(result_text) = result.result {
                     if content_parts.is_empty() {
                         content_parts.push(result_text);
                     }
                 }
-                if let Some(u) = msg_usage {
-                    usage = extract_token_usage(&u);
+                if let Some(u) = &result.usage {
+                    usage = Some(token_usage(u));
                 }
-                if let Some(reason) = stop_reason {
+                if let Some(reason) = result.stop_reason {
                     finish_reason = reason;
                 }
             }
@@ -511,30 +506,12 @@ fn summarize_messages(messages: Vec<Message>) -> QueryResult {
     }
 }
 
-/// Extract TokenUsage from a JSON map.
-fn extract_token_usage(
-    usage_map: &serde_json::Map<String, serde_json::Value>,
-) -> Option<TokenUsage> {
-    let input_tokens = usage_map
-        .get("input_tokens")
-        .and_then(|v| v.as_i64())
-        .map(|v| v as i32)?;
-    let output_tokens = usage_map
-        .get("output_tokens")
-        .and_then(|v| v.as_i64())
-        .map(|v| v as i32)?;
-    // The CLI's result `usage` follows the Anthropic API shape
-    // (input_tokens, output_tokens, cache_*_input_tokens, ...) and carries
-    // no `total_tokens`; derive it when absent.
-    let total_tokens = usage_map
-        .get("total_tokens")
-        .and_then(|v| v.as_i64())
-        .map(|v| v as i32)
-        .unwrap_or_else(|| input_tokens.saturating_add(output_tokens));
-
-    Some(TokenUsage {
+fn token_usage(usage: &UsageInfo) -> TokenUsage {
+    let input_tokens = i32::try_from(usage.input_tokens).unwrap_or(i32::MAX);
+    let output_tokens = i32::try_from(usage.output_tokens).unwrap_or(i32::MAX);
+    TokenUsage {
         input_tokens,
         output_tokens,
-        total_tokens,
-    })
+        total_tokens: input_tokens.saturating_add(output_tokens),
+    }
 }

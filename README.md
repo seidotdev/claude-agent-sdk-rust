@@ -60,8 +60,14 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
 `Message` as it arrives. The prompt is a string or a `QueryPrompt::messages`
 stream of raw stream-json frames.
 
+`Message::Output` wraps a `ClaudeOutput` from the
+[`claude-codes`](https://crates.io/crates/claude-codes) crate, re-exported as
+`sei_claude_agent_sdk::claude_codes`. `Message::Unknown` holds a message whose
+top-level `type` claude-codes does not know, as raw JSON.
+
 ```rust,no_run
-use sei_claude_agent_sdk::{stream_query, ContentBlock, Message, QueryPrompt};
+use sei_claude_agent_sdk::claude_codes::{ClaudeOutput, ContentBlock};
+use sei_claude_agent_sdk::{stream_query, Message, QueryPrompt};
 use futures::StreamExt;
 
 #[tokio::main]
@@ -69,14 +75,17 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
     let mut messages = stream_query("List the files you would inspect first.", None);
     while let Some(message) = messages.next().await {
         match message? {
-            Message::AssistantMsg { content, .. } => {
-                for block in content.content {
-                    if let ContentBlock::Text { text } = block {
-                        println!("{text}");
+            Message::Output(ClaudeOutput::Assistant(assistant)) => {
+                for block in assistant.message.content {
+                    if let ContentBlock::Text(text) = block {
+                        println!("{}", text.text);
                     }
                 }
             }
-            Message::ResultMsg { total_cost_usd, .. } => println!("cost: {total_cost_usd:?}"),
+            Message::Output(ClaudeOutput::Result(result)) => {
+                println!("cost: {}", result.total_cost_usd)
+            }
+            // `Message::Unknown` holds a message type claude-codes does not know yet.
             _ => {}
         }
     }
@@ -107,6 +116,7 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
 client; `collect_response()` / `collect_messages()` gather them into a `Vec`.
 
 ```rust,no_run
+use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::{ClaudeAgentClient, ClaudeAgentOptions, Message, PermissionMode};
 use futures::StreamExt;
 
@@ -122,8 +132,8 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
     client.query("Summarize this repository's test strategy.").await?;
     let mut stream = client.receive_response();
     while let Some(message) = stream.next().await {
-        if let Message::ResultMsg { result, .. } = message? {
-            println!("{result:?}");
+        if let Message::Output(ClaudeOutput::Result(result)) = message? {
+            println!("{:?}", result.result);
         }
     }
 

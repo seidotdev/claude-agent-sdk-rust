@@ -13,6 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Forked to `seidotdev/claude-agent-sdk-rust`. The crate is now `sei-claude-agent-sdk` (import `sei_claude_agent_sdk`), version 0.6.0, `publish = false`.
 - Parity target moves from the Python SDK to the TypeScript `@anthropic-ai/claude-agent-sdk`.
 - MSRV is 1.89. Removed the unused `tokio-util` dependency.
+- **Breaking:** output messages now use the `claude-codes` crate's wire types
+  (pinned `=2.1.351`, re-exported as `sei_claude_agent_sdk::claude_codes`).
+  `Message` is now `#[non_exhaustive] enum Message { Output(ClaudeOutput),
+  Unknown(serde_json::Value) }`. The fork's own output types are gone
+  (`AssistantMsg`/`ResultMsg`/... variants, `ContentBlock`, `AssistantContent`,
+  `UserContent`, `ServerToolName`, `MessageOrigin`, `SystemInitData`,
+  `Task*Message`, `HookEventMessage`, `MirrorErrorMessage`, `RateLimitInfo`,
+  `ModelUsage` and their enums); use the `claude_codes` equivalents.
+  `MessageResponse::blocks` and `StreamEvent::{RateLimit, ConversationReset}`
+  carry `claude_codes` types.
+- Parsing: a message whose top-level `type` claude-codes does not know is now
+  yielded as `Message::Unknown` (it was dropped). A message that is not an
+  object or has no string `type`, or a known type whose payload does not parse,
+  is a `MessageParseError` with the raw data. Python parity is dropped: unknown
+  content blocks are kept as `ContentBlock::Unknown`, no top-level field copying,
+  no lenient coercions, no Python error wording.
+  `internal::parser::parse_message_value` now returns `Result<Message>`.
+- The SDK's `mirror_error` message is now a `system` message shaped like the
+  TypeScript `SDKMirrorErrorMessage` (`key: {projectKey, sessionId, subpath?}`).
+- `TokenUsage::total_tokens` is always `input_tokens + output_tokens`.
 
 ### Added
 

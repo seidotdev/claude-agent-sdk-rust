@@ -1,6 +1,7 @@
 mod support;
 
 use futures::StreamExt;
+use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::{
     create_sdk_mcp_server, query_messages_with_transport, query_stream_messages_with_transport,
     stream_query_with_transport, tool, ClaudeAgentOptions, ClaudeSDKError, HookCallback,
@@ -69,7 +70,7 @@ async fn query_messages_with_transport_answers_post_prompt_sdk_mcp_control_reque
 
     assert!(messages
         .iter()
-        .any(|message| matches!(message, Message::ResultMsg { .. })));
+        .any(|message| matches!(message, Message::Output(ClaudeOutput::Result(_)))));
     let state = transport.lock();
     let mcp_response = state.response_for("mcp_1").expect("mcp response");
     assert_eq!(
@@ -115,7 +116,10 @@ async fn query_reads_every_result_until_stdout_ends() {
         .await
         .unwrap();
     assert_eq!(messages.len(), 4);
-    assert!(matches!(messages[3], Message::ResultMsg { .. }));
+    assert!(matches!(
+        messages[3],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
 }
 
 #[tokio::test]
@@ -220,7 +224,10 @@ async fn tracked_background_agent_keeps_stdin_open_past_the_result() {
     };
     let (messages, ()) = tokio::join!(query, script);
     let messages = messages.unwrap();
-    assert!(matches!(messages.last(), Some(Message::ResultMsg { .. })));
+    assert!(matches!(
+        messages.last(),
+        Some(Message::Output(ClaudeOutput::Result(_)))
+    ));
 }
 
 #[tokio::test]
@@ -411,7 +418,7 @@ async fn stream_query_yields_messages_as_they_arrive() {
         .expect("streamed before the run ends")
         .unwrap()
         .unwrap();
-    assert!(matches!(first, Message::AssistantMsg { .. }));
+    assert!(matches!(first, Message::Output(ClaudeOutput::Assistant(_))));
     transport.push(result_frame());
     transport.push_item(ReadItem::Eof);
     let rest: Vec<_> = messages.collect().await;
@@ -492,11 +499,15 @@ async fn mirror_errors_reach_the_query_consumer() {
         .await
         .unwrap();
     assert_eq!(messages.len(), 2, "{messages:?}");
-    match &messages[0] {
-        Message::MirrorErrorMsg(error) => assert_eq!(error.error, "disk full"),
-        other => panic!("expected mirror error first, got {other:?}"),
-    }
-    assert!(matches!(messages[1], Message::ResultMsg { .. }));
+    assert_eq!(
+        support::mirror_error_text(&messages[0]).as_deref(),
+        Some("disk full"),
+        "{messages:?}"
+    );
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
 }
 
 #[test]

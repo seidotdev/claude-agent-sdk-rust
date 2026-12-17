@@ -1,8 +1,9 @@
+use sei_claude_agent_sdk::claude_codes::ContentBlock;
 use sei_claude_agent_sdk::{
-    AgentDefinition, ClaudeAgentOptions, ContentBlock, EffortLevel, HookInput,
-    MCPServerConnectionStatus, MCPServerStatus, MCPServerStatusConfig, MCPStatusResponse,
-    NotificationHookSpecificOutput, PermissionMode, PermissionRuleValue, PermissionUpdate,
-    PreCompactHookInput, PreToolUseHookInput, ServerToolName, SettingSource,
+    AgentDefinition, ClaudeAgentOptions, EffortLevel, HookInput, MCPServerConnectionStatus,
+    MCPServerStatus, MCPServerStatusConfig, MCPStatusResponse, NotificationHookSpecificOutput,
+    PermissionMode, PermissionRuleValue, PermissionUpdate, PreCompactHookInput,
+    PreToolUseHookInput, SettingSource,
 };
 
 #[test]
@@ -60,45 +61,21 @@ fn permission_update_round_trips_python_wire_shapes() {
 }
 
 #[test]
-fn message_content_blocks_match_python_contracts() {
-    let text = ContentBlock::Text {
-        text: "Hello, human!".to_string(),
-    };
-    assert_eq!(
-        serde_json::to_value(&text).unwrap(),
-        serde_json::json!({"type": "text", "text": "Hello, human!"})
-    );
-
-    let thinking = ContentBlock::Thinking {
-        thinking: "I'm thinking...".to_string(),
-        signature: "sig-123".to_string(),
-    };
-    assert_eq!(
-        serde_json::to_value(&thinking).unwrap(),
-        serde_json::json!({
-            "type": "thinking",
-            "thinking": "I'm thinking...",
-            "signature": "sig-123"
-        })
-    );
-
-    let tool_use = ContentBlock::ToolUse {
-        id: "tool-123".to_string(),
-        name: "Read".to_string(),
-        input: serde_json::json!({"file_path": "/test.txt"})
-            .as_object()
-            .unwrap()
-            .clone(),
-    };
-    assert_eq!(
-        serde_json::to_value(&tool_use).unwrap(),
+fn message_content_blocks_round_trip_the_wire_shape() {
+    for wire in [
+        serde_json::json!({"type": "text", "text": "Hello, human!"}),
+        serde_json::json!({"type": "thinking", "thinking": "I'm thinking...", "signature": "sig-123"}),
         serde_json::json!({
             "type": "tool_use",
             "id": "tool-123",
             "name": "Read",
             "input": {"file_path": "/test.txt"}
-        })
-    );
+        }),
+    ] {
+        let block: ContentBlock = serde_json::from_value(wire.clone()).unwrap();
+        assert!(!block.is_unknown(), "{wire}");
+        assert_eq!(serde_json::to_value(&block).unwrap(), wire);
+    }
 }
 
 #[test]
@@ -303,25 +280,7 @@ fn effort_level_serializes_to_python_literal_strings() {
 }
 
 #[test]
-fn server_tool_name_round_trips_and_is_forward_compatible() {
-    // Known names map to typed variants on the wire.
-    let known: ServerToolName = serde_json::from_value(serde_json::json!("web_search")).unwrap();
-    assert_eq!(known, ServerToolName::WebSearch);
-    assert_eq!(
-        serde_json::to_value(&known).unwrap(),
-        serde_json::json!("web_search")
-    );
-    assert_eq!(known.as_str(), "web_search");
-
-    // Unknown names are preserved (forward-compatible) rather than failing.
-    let unknown: ServerToolName = serde_json::from_value(serde_json::json!("future_tool")).unwrap();
-    assert_eq!(unknown, ServerToolName::Other("future_tool".to_string()));
-    assert_eq!(
-        serde_json::to_value(&unknown).unwrap(),
-        serde_json::json!("future_tool")
-    );
-
-    // A server_tool_use content block carries the typed name.
+fn server_tool_use_block_keeps_its_name() {
     let block: ContentBlock = serde_json::from_value(serde_json::json!({
         "type": "server_tool_use",
         "id": "srvtoolu_1",
@@ -330,7 +289,7 @@ fn server_tool_name_round_trips_and_is_forward_compatible() {
     }))
     .unwrap();
     match block {
-        ContentBlock::ServerToolUse { name, .. } => assert_eq!(name, ServerToolName::WebFetch),
+        ContentBlock::ServerToolUse(tool) => assert_eq!(tool.name, "web_fetch"),
         other => panic!("expected server_tool_use, got {other:?}"),
     }
 }

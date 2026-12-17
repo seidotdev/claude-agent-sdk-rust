@@ -1,220 +1,176 @@
+use std::collections::HashMap;
+
+use claude_codes::io::{ContentDelta, StreamEvent as ApiStreamEvent};
+use claude_codes::{ClaudeOutput, ContentBlock, KnownSystemEvent, ToolResultContent};
+use serde::Serialize;
+
 use crate::client_types::{MessageResponse, StreamEvent};
 use crate::error::error_result_text;
-use crate::types::{ContentBlock, Message};
+use crate::types::Message;
+
+/// A typed value as a JSON map (`None` unless it serializes to an object).
+pub(crate) fn json_map<T: Serialize>(value: &T) -> Option<HashMap<String, serde_json::Value>> {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::Object(map)) => Some(map.into_iter().collect()),
+        _ => None,
+    }
+}
+
+fn object(value: &serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+fn tool_result_content(content: &ToolResultContent) -> serde_json::Value {
+    match content {
+        ToolResultContent::Text(text) => serde_json::Value::String(text.clone()),
+        ToolResultContent::Structured(items) => serde_json::Value::Array(items.clone()),
+    }
+}
 
 pub(crate) fn stream_events_from_message(
     message: &Message,
     fallback_session_id: &str,
 ) -> Vec<StreamEvent> {
-    match message {
-        Message::AssistantMsg {
-            content,
-            stop_reason,
-            session_id,
-            usage,
-            ..
-        } => {
+    let Message::Output(output) = message else {
+        return Vec::new();
+    };
+    match output {
+        ClaudeOutput::Assistant(assistant) => {
+            let content = &assistant.message;
             let mut events = Vec::new();
             for block in &content.content {
                 match block {
-                    ContentBlock::Text { text } => {
-                        events.push(StreamEvent::ContentChunk(text.clone()));
+                    ContentBlock::Text(text) => {
+                        events.push(StreamEvent::ContentChunk(text.text.clone()));
                     }
-                    ContentBlock::Thinking {
-                        thinking,
-                        signature,
-                    } => {
+                    ContentBlock::Thinking(thinking) => {
                         events.push(StreamEvent::ThinkingChunk {
-                            thinking: thinking.clone(),
-                            signature: Some(signature.clone()),
+                            thinking: thinking.thinking.clone(),
+                            signature: Some(thinking.signature.clone()),
                         });
                     }
-                    ContentBlock::ToolUse { id, name, input } => {
+                    ContentBlock::ToolUse(tool) => {
                         events.push(StreamEvent::ToolUseStart {
-                            id: id.clone(),
-                            name: name.clone(),
-                            input: input.clone(),
+                            id: tool.id.clone(),
+                            name: tool.name.clone(),
+                            input: object(&tool.input),
                         });
                     }
-                    ContentBlock::ServerToolUse { id, name, input } => {
+                    ContentBlock::ServerToolUse(tool) => {
                         events.push(StreamEvent::ToolUseStart {
-                            id: id.clone(),
-                            name: name.as_str().to_string(),
-                            input: input.clone(),
+                            id: tool.id.clone(),
+                            name: tool.name.clone(),
+                            input: object(&tool.input),
                         });
                     }
-                    ContentBlock::ToolResult {
-                        tool_use_id,
-                        content,
-                        is_error,
-                    } => {
+                    ContentBlock::ToolResult(result) => {
                         events.push(StreamEvent::ToolResult {
-                            tool_use_id: tool_use_id.clone(),
-                            content: content.clone(),
-                            is_error: *is_error,
+                            tool_use_id: result.tool_use_id.clone(),
+                            content: result.content.as_ref().map(tool_result_content),
+                            is_error: result.is_error,
                         });
                     }
-                    ContentBlock::ServerToolResult {
-                        tool_use_id,
-                        content,
-                    } => {
+                    ContentBlock::WebSearchToolResult(result) => {
                         events.push(StreamEvent::ToolResult {
-                            tool_use_id: tool_use_id.clone(),
-                            content: Some(content.clone()),
+                            tool_use_id: result.tool_use_id.clone(),
+                            content: Some(result.content.clone()),
                             is_error: None,
                         });
                     }
+                    _ => {}
                 }
             }
             events.push(StreamEvent::Complete(MessageResponse {
-                content: content
-                    .content
-                    .iter()
-                    .filter_map(|block| match block {
-                        ContentBlock::Text { text } => Some(text.clone()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join(""),
+                content: output.text_content().unwrap_or_default(),
                 blocks: content.content.clone(),
                 model: content.model.clone(),
-                stop_reason: stop_reason.clone().or_else(|| content.stop_reason.clone()),
-                session_id: session_id
-                    .clone()
-                    .unwrap_or_else(|| fallback_session_id.to_string()),
-                // The CLI nests per-turn token usage inside `message.usage`
-                // (deserialized into `content.usage`); the top-level
-                // `AssistantMsg.usage` is only set by some SDK variants. Prefer
-                // the nested usage and fall back to the top-level field so we
-                // never drop input/output token counts.
-                usage: content
-                    .usage
-                    .clone()
-                    .or_else(|| usage.clone())
-                    .map(|usage| usage.into_iter().collect()),
+                stop_reason: content
+                    .stop_reason
+                    .as_ref()
+                    .map(|reason| reason.as_str().to_string()),
+                session_id: if assistant.session_id.is_empty() {
+                    fallback_session_id.to_string()
+                } else {
+                    assistant.session_id.clone()
+                },
+                // The CLI nests per-turn token usage inside `message.usage`.
+                usage: content.usage.as_ref().and_then(json_map),
             }));
             events
         }
-        Message::RateLimitEventMsg {
-            rate_limit_info, ..
-        } => vec![StreamEvent::RateLimit(rate_limit_info.clone())],
-        Message::StreamEventMsg {
-            event: Some(event),
-            session_id,
-            ..
-        } => stream_events_from_raw_event(event, session_id),
-        Message::ResultMsg { is_error: true, .. } => vec![StreamEvent::Error(
+        ClaudeOutput::RateLimitEvent(event) => {
+            vec![StreamEvent::RateLimit(event.rate_limit_info.clone())]
+        }
+        ClaudeOutput::StreamEvent(event) => {
+            stream_events_from_api_event(&event.event, &event.session_id)
+        }
+        ClaudeOutput::Result(result) if result.is_error => vec![StreamEvent::Error(
             // The same text selection as the ResultError raised after an
             // error result (errors, then result, then subtype, then status).
-            serde_json::to_value(message)
+            serde_json::to_value(output)
                 .ok()
                 .and_then(|value| value.as_object().map(error_result_text))
                 .unwrap_or_else(|| "unknown error".to_string()),
         )],
-        Message::ResultMsg {
-            is_error: false,
-            session_id,
-            stop_reason,
-            usage,
-            model_usage,
-            ..
-        } => vec![StreamEvent::TurnComplete(MessageResponse {
+        ClaudeOutput::Result(result) => vec![StreamEvent::TurnComplete(MessageResponse {
             content: String::new(),
             blocks: Vec::new(),
             model: String::new(),
-            stop_reason: stop_reason.clone(),
-            session_id: session_id.clone(),
-            usage: usage
-                .clone()
-                .or_else(|| model_usage.clone())
-                .map(|usage| usage.into_iter().collect()),
+            stop_reason: result.stop_reason.clone(),
+            session_id: result.session_id.clone(),
+            usage: result
+                .usage
+                .as_ref()
+                .and_then(json_map)
+                .or_else(|| result.model_usage.as_ref().and_then(json_map)),
         })],
-        Message::ConversationResetMsg(reset) => vec![StreamEvent::ConversationReset(reset.clone())],
-        Message::MirrorErrorMsg(mirror) => vec![StreamEvent::Error(mirror.error.clone())],
+        ClaudeOutput::ConversationReset(reset) => {
+            vec![StreamEvent::ConversationReset(reset.clone())]
+        }
+        ClaudeOutput::System(system) => match system.as_known_system_event() {
+            Some(KnownSystemEvent::MirrorError(mirror)) => vec![StreamEvent::Error(mirror.error)],
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
 
-fn stream_events_from_raw_event(
-    event: &serde_json::Map<String, serde_json::Value>,
-    session_id: &str,
-) -> Vec<StreamEvent> {
-    match event.get("type").and_then(|value| value.as_str()) {
-        Some("content_block_delta") => {
-            let Some(delta) = event.get("delta").and_then(|value| value.as_object()) else {
-                return Vec::new();
-            };
-            match delta.get("type").and_then(|value| value.as_str()) {
-                Some("text_delta") => delta
-                    .get("text")
-                    .and_then(|value| value.as_str())
-                    .map(|text| vec![StreamEvent::ContentChunk(text.to_string())])
-                    .unwrap_or_default(),
-                Some("thinking_delta") => delta
-                    .get("thinking")
-                    .and_then(|value| value.as_str())
-                    .map(|thinking| {
-                        vec![StreamEvent::ThinkingChunk {
-                            thinking: thinking.to_string(),
-                            signature: None,
-                        }]
-                    })
-                    .unwrap_or_default(),
-                _ => Vec::new(),
+fn stream_events_from_api_event(event: &ApiStreamEvent, session_id: &str) -> Vec<StreamEvent> {
+    match event {
+        ApiStreamEvent::ContentBlockDelta(delta) => match &delta.delta {
+            ContentDelta::Text(text) => vec![StreamEvent::ContentChunk(text.text.clone())],
+            ContentDelta::Thinking(thinking) => vec![StreamEvent::ThinkingChunk {
+                thinking: thinking.thinking.clone(),
+                signature: None,
+            }],
+            _ => Vec::new(),
+        },
+        ApiStreamEvent::ContentBlockStart(start) => match &start.content_block {
+            ContentBlock::ToolUse(tool) => vec![StreamEvent::ToolUseStart {
+                id: tool.id.clone(),
+                name: tool.name.clone(),
+                input: object(&tool.input),
+            }],
+            ContentBlock::ServerToolUse(tool) => vec![StreamEvent::ToolUseStart {
+                id: tool.id.clone(),
+                name: tool.name.clone(),
+                input: object(&tool.input),
+            }],
+            _ => Vec::new(),
+        },
+        ApiStreamEvent::MessageDelta(delta) => match &delta.usage {
+            Some(serde_json::Value::Object(usage)) => {
+                vec![StreamEvent::Complete(MessageResponse {
+                    content: String::new(),
+                    blocks: Vec::new(),
+                    model: String::new(),
+                    stop_reason: delta.delta.stop_reason.clone(),
+                    session_id: session_id.to_string(),
+                    usage: Some(usage.clone().into_iter().collect()),
+                })]
             }
-        }
-        Some("content_block_start") => {
-            let Some(block) = event
-                .get("content_block")
-                .and_then(|value| value.as_object())
-            else {
-                return Vec::new();
-            };
-            match block.get("type").and_then(|value| value.as_str()) {
-                Some("tool_use" | "server_tool_use") => vec![StreamEvent::ToolUseStart {
-                    id: block
-                        .get("id")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    name: block
-                        .get("name")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    input: block
-                        .get("input")
-                        .and_then(|value| value.as_object())
-                        .cloned()
-                        .unwrap_or_default(),
-                }],
-                _ => Vec::new(),
-            }
-        }
-        Some("message_delta") => {
-            let usage = event
-                .get("usage")
-                .and_then(|value| value.as_object())
-                .cloned();
-            let stop_reason = event
-                .get("delta")
-                .and_then(|value| value.as_object())
-                .and_then(|delta| delta.get("stop_reason"))
-                .and_then(|value| value.as_str())
-                .map(str::to_string);
-            usage
-                .map(|usage| {
-                    vec![StreamEvent::Complete(MessageResponse {
-                        content: String::new(),
-                        blocks: Vec::new(),
-                        model: String::new(),
-                        stop_reason,
-                        session_id: session_id.to_string(),
-                        usage: Some(usage.into_iter().collect()),
-                    })]
-                })
-                .unwrap_or_default()
-        }
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
@@ -222,7 +178,7 @@ fn stream_events_from_raw_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Message;
+    use crate::internal::parser::parse_message_value;
 
     #[test]
     fn assistant_message_complete_carries_nested_usage() {
@@ -232,6 +188,7 @@ mod tests {
             "type": "assistant",
             "message": {
                 "id": "msg_1",
+                "role": "assistant",
                 "model": "claude-sonnet-4-5",
                 "stop_reason": "end_turn",
                 "usage": {"input_tokens": 11, "output_tokens": 7},
@@ -240,7 +197,7 @@ mod tests {
             "session_id": "sess_1",
             "uuid": "assistant-1"
         });
-        let message: Message = serde_json::from_value(raw).expect("valid assistant message");
+        let message = parse_message_value(raw).expect("valid assistant message");
 
         let events = stream_events_from_message(&message, "fallback");
         let complete = events
@@ -258,9 +215,9 @@ mod tests {
 
     #[test]
     fn error_result_uses_result_error_text_selection() {
-        let message: Message = serde_json::from_value(serde_json::json!({
+        let message = parse_message_value(serde_json::json!({
             "type": "result", "subtype": "success", "is_error": true,
-            "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1,
+            "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1, "total_cost_usd": 0.0,
             "session_id": "s", "errors": [], "result": "  API Error: 529 overloaded "
         }))
         .unwrap();
@@ -273,11 +230,10 @@ mod tests {
 
     #[test]
     fn conversation_reset_maps_to_its_own_event() {
-        let message = crate::internal::parser::parse_message_value(serde_json::json!({
+        let message = parse_message_value(serde_json::json!({
             "type": "conversation_reset", "new_conversation_id": "c2",
             "uuid": "u", "session_id": "s"
         }))
-        .unwrap()
         .unwrap();
         let events = stream_events_from_message(&message, "fallback");
         assert!(matches!(

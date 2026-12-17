@@ -10,8 +10,7 @@
 //!
 //! In the Claude Code CLI, web search and web fetch are *built-in* tools named
 //! `WebSearch` and `WebFetch` (they surface as `ToolUseStart` stream events,
-//! distinct from the API-level `web_search`/`web_fetch` server tools typed by
-//! `ServerToolName`). These tests assert the tool-call plumbing: that the model
+//! distinct from the API-level `web_search`/`web_fetch` server tools). These tests assert the tool-call plumbing: that the model
 //! actually invokes the web tool and that real fetched/searched content round-
 //! trips back into the reply. Each test skips gracefully (rather than failing)
 //! when the model is gated or the account lacks web-tool access, so a live run

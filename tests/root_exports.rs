@@ -111,28 +111,20 @@ fn session_helpers_are_exported_at_crate_root() {
     assert_eq!(payload["deferredBuiltinTools"], serde_json::json!([]));
     assert!(!VERSION.is_empty());
 
-    // task_updated lifecycle exports (upstream parity).
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::TaskUpdatedMessage>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::TaskUpdatedStatus>();
+    // task_updated lifecycle helpers.
     assert!(sei_claude_agent_sdk::is_terminal_task_status("completed"));
     assert!(!sei_claude_agent_sdk::is_terminal_task_status("running"));
     assert!(sei_claude_agent_sdk::TERMINAL_TASK_STATUSES.contains(&"killed"));
 }
 
 #[test]
-fn messages_workstream_types_are_exported_at_crate_root() {
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::ConversationResetMessage>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::MessageOrigin>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::MessageOriginKind>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::TaskNotificationOriginSubkind>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitData>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitMcpServer>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitPlugin>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::SystemInitPluginError>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::FastModeState>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::FastModeDisabledReason>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::ModelUsage>();
-    let _ = std::mem::size_of::<sei_claude_agent_sdk::AssistantMessageError>();
+fn message_types_are_reachable_from_the_crate_root() {
+    use sei_claude_agent_sdk::claude_codes;
+    let _ = std::mem::size_of::<sei_claude_agent_sdk::Message>();
+    let _ = std::mem::size_of::<claude_codes::ClaudeOutput>();
+    let _ = std::mem::size_of::<claude_codes::ContentBlock>();
+    let _ = std::mem::size_of::<claude_codes::ConversationResetMessage>();
+    let _ = std::mem::size_of::<claude_codes::MirrorErrorMessage>();
     let _ = std::mem::size_of::<sei_claude_agent_sdk::ResultError>();
 }
 
@@ -209,5 +201,4 @@ fn types_workstream_exports_are_at_crate_root() {
     let _ = std::mem::size_of::<sei_claude_agent_sdk::AgentEffort>();
     let _ = std::mem::size_of::<sei_claude_agent_sdk::PermissionUpdateMode>();
     let _ = std::mem::size_of::<sei_claude_agent_sdk::SandboxIgnoreViolations>();
-    let _ = sei_claude_agent_sdk::MirrorErrorMessage::SUBTYPE;
 }

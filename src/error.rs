@@ -364,9 +364,8 @@ impl ErrorResultTracker {
                 | "transcript_mirror",
             ) => {}
             Some("result") => {
-                let is_error = message
-                    .get("is_error")
-                    .is_some_and(|value| !crate::types::messages::is_falsy(value));
+                let is_error =
+                    message.get("is_error").and_then(|value| value.as_bool()) == Some(true);
                 self.last_error_result = if is_error {
                     message.as_object().cloned()
                 } else {

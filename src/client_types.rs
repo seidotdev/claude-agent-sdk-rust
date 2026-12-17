@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::types::{ContentBlock, ConversationResetMessage, RateLimitInfo};
+use claude_codes::{ContentBlock, ConversationResetMessage, RateLimitInfo};
 
 /// Response from sending a message to Claude.
 #[derive(Debug, Clone)]
@@ -14,6 +14,7 @@ pub struct MessageResponse {
 }
 
 /// Events that can occur during streaming.
+#[allow(clippy::large_enum_variant)] // claude-codes RateLimitInfo is large; events are moved, not copied
 #[derive(Debug, Clone)]
 pub enum StreamEvent {
     ContentChunk(String),
@@ -55,13 +56,13 @@ impl MessageResponse {
     pub fn has_tool_uses(&self) -> bool {
         self.blocks
             .iter()
-            .any(|b| matches!(b, ContentBlock::ToolUse { .. }))
+            .any(|b| matches!(b, ContentBlock::ToolUse(_)))
     }
 
     pub fn get_tool_uses(&self) -> Vec<&ContentBlock> {
         self.blocks
             .iter()
-            .filter(|b| matches!(b, ContentBlock::ToolUse { .. }))
+            .filter(|b| matches!(b, ContentBlock::ToolUse(_)))
             .collect()
     }
 }

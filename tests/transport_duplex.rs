@@ -5,6 +5,7 @@
 //! would block forever; every test fails on a timeout instead.
 #![cfg(unix)]
 
+use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::{
     query_messages, query_stream_messages, ClaudeAgentClient, ClaudeAgentOptions, Message,
     PermissionResult,
@@ -52,10 +53,10 @@ answer_init() {
   printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "$id"
 }
 assistant() {
-  printf '{"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"%s"}]},"session_id":"s"}\n' "$1"
+  printf '{"type":"assistant","message":{"id":"msg_1","role":"assistant","model":"m","content":[{"type":"text","text":"%s"}]},"session_id":"s"}\n' "$1"
 }
 result() {
-  printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"num_turns":1,"session_id":"s"}\n'
+  printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}\n'
 }
 pad=x
 while [ ${#pad} -lt 1000 ]; do pad="$pad$pad"; done
@@ -81,7 +82,7 @@ fn read_lines(path: &Path) -> Vec<Value> {
 fn count_assistants(messages: &[Message]) -> usize {
     messages
         .iter()
-        .filter(|m| matches!(m, Message::AssistantMsg { .. }))
+        .filter(|m| matches!(m, Message::Output(ClaudeOutput::Assistant(_))))
         .count()
 }
 
@@ -107,7 +108,10 @@ drain_stdin
     let messages = outcome.expect("stdout must drain while the prompt is written");
     assert_eq!(messages.len(), FLOOD_LINES + 1);
     assert_eq!(count_assistants(&messages), FLOOD_LINES);
-    assert!(matches!(messages.last(), Some(Message::ResultMsg { .. })));
+    assert!(matches!(
+        messages.last(),
+        Some(Message::Output(ClaudeOutput::Result(_)))
+    ));
 
     let prompt = read_lines(&dir.join("prompt.json"));
     assert_eq!(prompt.len(), 1);

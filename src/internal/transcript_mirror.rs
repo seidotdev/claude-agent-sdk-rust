@@ -24,6 +24,9 @@ use crate::session_store::{
     file_path_to_session_key, SessionKey, SessionStoreEntry, SessionStoreHandle,
 };
 use crate::types::{ClaudeAgentOptions, Message, SessionStoreFlushMode};
+use claude_codes::{
+    ClaudeOutput, MirrorErrorKey, MirrorErrorMessage, SystemMessage, SystemSubtype,
+};
 
 const MAX_PENDING_ENTRIES: usize = 500;
 const MAX_PENDING_BYTES: usize = 1 << 20;
@@ -268,7 +271,7 @@ impl Drainer {
                     "[TranscriptMirrorBatcher] flush failed for {}: {error}",
                     file_path.display()
                 );
-                errors.push(mirror_error_message(Some(key), error));
+                errors.push(mirror_error_message(key, error));
             }
         }
         errors
@@ -333,48 +336,26 @@ fn projects_dir_for_options(options: &ClaudeAgentOptions) -> PathBuf {
     crate::sessions::paths::projects_dir(Some(&options.env))
 }
 
-/// The SDK-synthesized `mirror_error` system message (Python
-/// `report_mirror_error`); `data` is the full payload
-/// `{type, subtype, error, key, uuid, session_id}`.
-pub fn mirror_error_message(key: Option<SessionKey>, error: impl Into<String>) -> Message {
-    let error = error.into();
-    let key = key.map(|key| {
-        let mut value = serde_json::Map::new();
-        value.insert(
-            "project_key".to_string(),
-            serde_json::json!(key.project_key),
-        );
-        value.insert("session_id".to_string(), serde_json::json!(key.session_id));
-        if let Some(subpath) = key.subpath {
-            value.insert("subpath".to_string(), serde_json::json!(subpath));
-        }
-        value
-    });
-    let session_id = key
-        .as_ref()
-        .and_then(|key| key.get("session_id"))
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let mut data = serde_json::Map::new();
-    data.insert("type".to_string(), serde_json::json!("system"));
-    data.insert(
-        "subtype".to_string(),
-        serde_json::json!(crate::types::MirrorErrorMessage::SUBTYPE),
-    );
-    data.insert("error".to_string(), serde_json::json!(error));
-    data.insert(
-        "key".to_string(),
-        key.clone()
-            .map(serde_json::Value::Object)
-            .unwrap_or(serde_json::Value::Null),
-    );
-    data.insert(
-        "uuid".to_string(),
-        serde_json::json!(uuid::Uuid::new_v4().to_string()),
-    );
-    data.insert("session_id".to_string(), serde_json::json!(session_id));
-    Message::MirrorErrorMsg(crate::types::MirrorErrorMessage { key, error, data })
+/// The SDK-synthesized `mirror_error` system message (TS
+/// `SDKMirrorErrorMessage`): `{type: "system", subtype: "mirror_error",
+/// error, key: {projectKey, sessionId, subpath?}, uuid, session_id}`.
+pub fn mirror_error_message(key: SessionKey, error: impl Into<String>) -> Message {
+    let session_id = key.session_id.clone();
+    let mirror = MirrorErrorMessage {
+        error: error.into(),
+        key: MirrorErrorKey {
+            project_key: key.project_key,
+            session_id: key.session_id,
+            subpath: key.subpath,
+        },
+        uuid: Some(uuid::Uuid::new_v4().to_string()),
+        session_id: Some(session_id),
+    };
+    Message::Output(ClaudeOutput::System(SystemMessage {
+        subtype: SystemSubtype::MirrorError,
+        written_at: None,
+        data: serde_json::to_value(mirror).expect("mirror_error serializes"),
+    }))
 }
 
 #[cfg(test)]
@@ -568,22 +549,15 @@ mod tests {
 
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         assert_eq!(errors.len(), 1);
-        match &errors[0] {
-            Message::MirrorErrorMsg(message) => {
-                assert!(message.error.contains("store failed"));
-                assert_eq!(
-                    message.key.as_ref().and_then(|key| key.get("project_key")),
-                    Some(&serde_json::json!("proj"))
-                );
-                assert_eq!(message.data["type"], "system");
-                assert_eq!(message.data["subtype"], "mirror_error");
-                assert_eq!(message.data["session_id"], "session-1");
-                assert_eq!(message.data["key"]["session_id"], "session-1");
-                assert!(message.data["uuid"].as_str().is_some());
-                assert!(message.data.get("filePath").is_none());
-            }
-            other => panic!("expected mirror_error system message, got {other:?}"),
-        }
+        let json = serde_json::to_value(&errors[0]).unwrap();
+        assert!(json["error"].as_str().unwrap().contains("store failed"));
+        assert_eq!(json["type"], "system");
+        assert_eq!(json["subtype"], "mirror_error");
+        assert_eq!(json["session_id"], "session-1");
+        assert_eq!(json["key"]["projectKey"], "proj");
+        assert_eq!(json["key"]["sessionId"], "session-1");
+        assert!(json["uuid"].as_str().is_some());
+        assert!(json.get("filePath").is_none());
     }
 
     #[tokio::test]
@@ -723,16 +697,11 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         let reported = take(&errors);
         assert_eq!(reported.len(), 1);
-        match &reported[0] {
-            Message::MirrorErrorMsg(message) => {
-                assert!(
-                    message.error.contains("store exploded"),
-                    "{}",
-                    message.error
-                );
-            }
-            other => panic!("expected mirror error, got {other:?}"),
-        }
+        let error = serde_json::to_value(&reported[0]).unwrap()["error"].clone();
+        assert!(
+            error.as_str().unwrap().contains("store exploded"),
+            "{error}"
+        );
 
         // The drain task survives for later batches.
         batcher
@@ -744,44 +713,34 @@ mod tests {
     }
 
     #[test]
-    fn mirror_error_without_key_has_null_key_and_empty_session_id() {
-        let Message::MirrorErrorMsg(message) = mirror_error_message(None, "boom") else {
-            panic!("expected mirror error");
-        };
-        assert_eq!(message.data["key"], serde_json::Value::Null);
-        assert_eq!(message.data["session_id"], "");
-        assert_eq!(message.error, "boom");
-        assert_eq!(message.subtype(), "mirror_error");
-    }
-
-    #[test]
-    fn mirror_error_data_matches_python_report_mirror_error_shape() {
+    fn mirror_error_matches_ts_sdk_mirror_error_message_shape() {
         let key = SessionKey {
             project_key: "proj".to_string(),
             session_id: "sess".to_string(),
-            subpath: None,
+            subpath: Some("subagents/agent-1".to_string()),
         };
-        let message = mirror_error_message(Some(key), "boom");
-        let Message::MirrorErrorMsg(mirror) = &message else {
-            panic!("expected mirror error");
+        let message = mirror_error_message(key, "boom");
+        let Message::Output(ClaudeOutput::System(system)) = &message else {
+            panic!("expected a system message, got {message:?}");
         };
-        // Same keys, in the same order, as Python's report_mirror_error dict.
-        let keys: Vec<&str> = mirror.data.keys().map(String::as_str).collect();
+        assert_eq!(system.subtype, SystemSubtype::MirrorError);
+        let json = serde_json::to_value(&message).unwrap();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
         assert_eq!(
             keys,
-            ["type", "subtype", "error", "key", "uuid", "session_id"]
+            ["error", "key", "session_id", "subtype", "type", "uuid"]
         );
-        assert_eq!(mirror.data["type"], "system");
-        assert_eq!(mirror.data["subtype"], mirror.subtype());
+        assert_eq!(json["error"], "boom");
         assert_eq!(
-            mirror.data["key"],
-            serde_json::json!({"project_key": "proj", "session_id": "sess"})
+            json["key"],
+            serde_json::json!({"projectKey": "proj", "sessionId": "sess", "subpath": "subagents/agent-1"})
         );
-        assert_eq!(mirror.data["session_id"], "sess");
-        assert_eq!(
-            mirror.session_key().map(|k| k.session_id),
-            Some("sess".to_string())
-        );
-        assert_eq!(message.as_system().map(|(s, _)| s), Some("mirror_error"));
+        assert_eq!(json["session_id"], "sess");
     }
 }

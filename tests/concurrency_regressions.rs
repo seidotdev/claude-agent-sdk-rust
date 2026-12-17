@@ -8,6 +8,7 @@ mod support;
 
 use async_trait::async_trait;
 use futures::StreamExt;
+use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::session_store::{SessionKey, SessionStore, SessionStoreEntry};
 use sei_claude_agent_sdk::{
     query_messages_with_transport, ClaudeAgentClient, ClaudeAgentOptions, Message, Result,
@@ -140,7 +141,7 @@ async fn slow_store_result_flush_waits_for_the_in_flight_drain() {
     let mut messages = client.receive_response();
     let mut saw_result = false;
     while let Some(message) = messages.next().await {
-        if matches!(message.unwrap(), Message::ResultMsg { .. }) {
+        if matches!(message.unwrap(), Message::Output(ClaudeOutput::Result(_))) {
             // Both background drains landed, in order, before the result.
             assert_eq!(*seen.lock().unwrap(), ["entry-1", "entry-2"]);
             saw_result = true;
@@ -176,13 +177,12 @@ async fn panicking_store_reports_a_mirror_error_and_keeps_the_session_alive() {
         .expect("the response must end")
         .unwrap();
     assert_eq!(messages.len(), 2, "{messages:?}");
-    match &messages[0] {
-        Message::MirrorErrorMsg(error) => {
-            assert!(error.error.contains("store exploded"), "{}", error.error)
-        }
-        other => panic!("expected a mirror error first, got {other:?}"),
-    }
-    assert!(matches!(messages[1], Message::ResultMsg { .. }));
+    let error = support::mirror_error_text(&messages[0]).expect("a mirror error first");
+    assert!(error.contains("store exploded"), "{error}");
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
     assert_eq!(
         calls.load(Ordering::SeqCst),
         3,
@@ -221,8 +221,14 @@ async fn panicking_store_in_one_shot_query_still_delivers_the_result() {
     .expect("the query must end")
     .unwrap();
     assert_eq!(messages.len(), 2, "{messages:?}");
-    assert!(matches!(messages[0], Message::MirrorErrorMsg(_)));
-    assert!(matches!(messages[1], Message::ResultMsg { .. }));
+    assert!(
+        support::mirror_error_text(&messages[0]).is_some(),
+        "{messages:?}"
+    );
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
 }
 
 #[tokio::test]
@@ -313,7 +319,7 @@ mod subprocess {
 id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
 printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "$id"
 read -r prompt
-printf '%s\n%s\n' '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"num_turns":1,"session_id":"s"}' '{"type": oops'
+printf '%s\n%s\n' '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}' '{"type": oops'
 while read -r line; do :; done
 "#,
         );
@@ -328,7 +334,12 @@ while read -r line; do :; done
         .expect("the query must end");
         assert_eq!(items.len(), 2, "{items:?}");
         assert!(
-            matches!(items[0], Ok(Message::ResultMsg { .. })),
+            matches!(
+                items[0],
+                Ok(Message::Output(
+                    sei_claude_agent_sdk::claude_codes::ClaudeOutput::Result(_)
+                ))
+            ),
             "the result was lost: {items:?}"
         );
         assert!(

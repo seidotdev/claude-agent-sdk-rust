@@ -248,6 +248,8 @@ pub fn assistant(text: &str) -> Value {
     serde_json::json!({
         "type": "assistant",
         "message": {
+            "id": "msg_1",
+            "role": "assistant",
             "model": "claude-sonnet-4-5",
             "content": [{"type": "text", "text": text}]
         },
@@ -263,6 +265,7 @@ pub fn result_frame() -> Value {
         "duration_api_ms": 1,
         "is_error": false,
         "num_turns": 1,
+        "total_cost_usd": 0.0,
         "session_id": "default",
         "stop_reason": "end_turn"
     })
@@ -276,6 +279,7 @@ pub fn error_result_frame() -> Value {
         "duration_api_ms": 1,
         "is_error": true,
         "num_turns": 3,
+        "total_cost_usd": 0.0,
         "session_id": "sess-err",
         "errors": ["Reached maximum number of turns (3)"],
         "terminal_reason": "max_turns"
@@ -294,4 +298,18 @@ pub fn session_state(state: &str, host_only: bool) -> Value {
         frame["sdk_host_only"] = Value::Bool(true);
     }
     frame
+}
+
+/// The `error` text of an SDK `mirror_error` system message, else `None`.
+pub fn mirror_error_text(message: &sei_claude_agent_sdk::Message) -> Option<String> {
+    use sei_claude_agent_sdk::claude_codes::{ClaudeOutput, KnownSystemEvent};
+    match message {
+        sei_claude_agent_sdk::Message::Output(ClaudeOutput::System(system)) => {
+            match system.as_known_system_event()? {
+                KnownSystemEvent::MirrorError(mirror) => Some(mirror.error),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }

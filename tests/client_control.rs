@@ -1,6 +1,7 @@
 mod support;
 
 use futures::{StreamExt, TryStreamExt};
+use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::session_store::{InMemorySessionStore, SessionKey, SessionStore};
 use sei_claude_agent_sdk::{
     ClaudeAgentClient, ClaudeAgentOptions, ClaudeSDKError, HookCallback, HookMatcher, Message,
@@ -80,8 +81,14 @@ async fn client_connects_initializes_sends_query_and_receives_response() {
     let messages = client.collect_response().await.expect("messages");
 
     assert_eq!(messages.len(), 2);
-    assert!(matches!(messages[0], Message::AssistantMsg { .. }));
-    assert!(matches!(messages[1], Message::ResultMsg { .. }));
+    assert!(matches!(
+        messages[0],
+        Message::Output(ClaudeOutput::Assistant(_))
+    ));
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
 
     let state = transport.lock();
     assert_eq!(state.connected, 1);
@@ -212,9 +219,18 @@ async fn client_receive_messages_drains_without_stopping_at_result() {
     let messages = client.collect_messages().await.expect("messages");
 
     assert_eq!(messages.len(), 3);
-    assert!(matches!(messages[0], Message::AssistantMsg { .. }));
-    assert!(matches!(messages[1], Message::ResultMsg { .. }));
-    assert!(matches!(messages[2], Message::AssistantMsg { .. }));
+    assert!(matches!(
+        messages[0],
+        Message::Output(ClaudeOutput::Assistant(_))
+    ));
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
+    assert!(matches!(
+        messages[2],
+        Message::Output(ClaudeOutput::Assistant(_))
+    ));
     assert_eq!(client.get_conversation_history().await.unwrap().len(), 3);
 }
 
@@ -232,7 +248,7 @@ async fn receive_response_streams_messages_as_they_arrive() {
         .expect("first message before the turn ends")
         .unwrap()
         .unwrap();
-    assert!(matches!(first, Message::AssistantMsg { .. }));
+    assert!(matches!(first, Message::Output(ClaudeOutput::Assistant(_))));
     // The turn is still running: nothing else is ready.
     assert!(
         tokio::time::timeout(Duration::from_millis(50), stream.next())
@@ -241,7 +257,7 @@ async fn receive_response_streams_messages_as_they_arrive() {
     );
     transport.push(result_frame());
     let last = stream.next().await.unwrap().unwrap();
-    assert!(matches!(last, Message::ResultMsg { .. }));
+    assert!(matches!(last, Message::Output(ClaudeOutput::Result(_))));
     assert!(stream.next().await.is_none());
 }
 
@@ -347,7 +363,10 @@ async fn control_request_mid_turn_does_not_drop_interleaved_messages() {
 
     let messages = client.collect_response().await.unwrap();
     assert_eq!(messages.len(), 2, "{messages:?}");
-    assert!(matches!(messages[1], Message::ResultMsg { .. }));
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::Result(_))
+    ));
 }
 
 #[tokio::test]
@@ -582,6 +601,8 @@ async fn client_stream_message_returns_before_the_turn_ends() {
     transport.push(serde_json::json!({
         "type": "assistant",
         "message": {
+            "id": "msg_1",
+            "role": "assistant",
             "model": "claude-sonnet-4-5",
             "content": [
                 {"type": "text", "text": "hello"},
@@ -653,9 +674,15 @@ async fn sdk_host_only_session_state_frames_are_not_yielded() {
     client.connect().await.unwrap();
     let messages = client.collect_response().await.unwrap();
     assert_eq!(messages.len(), 3, "{messages:?}");
-    assert!(matches!(messages[0], Message::AssistantMsg { .. }));
+    assert!(matches!(
+        messages[0],
+        Message::Output(ClaudeOutput::Assistant(_))
+    ));
     // The caller opted into this one (no sdk_host_only flag).
-    assert!(matches!(messages[1], Message::SystemMsg { .. }));
+    assert!(matches!(
+        messages[1],
+        Message::Output(ClaudeOutput::System(_))
+    ));
 }
 
 #[tokio::test]
@@ -667,9 +694,13 @@ async fn malformed_known_message_is_yielded_as_error_and_the_stream_goes_on() {
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
     client.connect().await.unwrap();
     let items: Vec<_> = client.receive_response().collect().await;
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3, "{items:?}");
     assert!(matches!(&items[0], Err(ClaudeSDKError::MessageParse(_))));
-    assert!(matches!(&items[1], Ok(Message::ResultMsg { .. })));
+    assert!(matches!(&items[1], Ok(Message::Unknown(raw)) if raw["type"] == "brand_new_type"));
+    assert!(matches!(
+        &items[2],
+        Ok(Message::Output(ClaudeOutput::Result(_)))
+    ));
 }
 
 #[tokio::test]
@@ -686,14 +717,14 @@ async fn a_kept_but_idle_receive_stream_does_not_block_later_receives() {
     // (e.g. after breaking out of a loop over it).
     let mut all = client.receive_messages();
     let first = all.next().await.unwrap().unwrap();
-    assert!(matches!(first, Message::AssistantMsg { .. }));
+    assert!(matches!(first, Message::Output(ClaudeOutput::Assistant(_))));
 
     let rest = tokio::time::timeout(Duration::from_secs(5), client.collect_response())
         .await
         .expect("an idle stream must not hold the message queue")
         .unwrap();
     assert_eq!(rest.len(), 1);
-    assert!(matches!(rest[0], Message::ResultMsg { .. }));
+    assert!(matches!(rest[0], Message::Output(ClaudeOutput::Result(_))));
     let next = tokio::time::timeout(Duration::from_secs(5), client.collect_response())
         .await
         .expect("second turn")
@@ -719,7 +750,7 @@ async fn receive_response_ends_after_a_malformed_result() {
     assert_eq!(items.len(), 1);
     assert!(matches!(&items[0], Err(ClaudeSDKError::MessageParse(_))));
     let next = client.receive_messages().next().await.unwrap().unwrap();
-    assert!(matches!(next, Message::AssistantMsg { .. }));
+    assert!(matches!(next, Message::Output(ClaudeOutput::Assistant(_))));
     client.disconnect().await.unwrap();
 }
 
@@ -735,7 +766,7 @@ async fn process_error_after_error_result_becomes_result_error() {
     assert_eq!(items.len(), 2);
     assert!(matches!(
         &items[0],
-        Ok(Message::ResultMsg { is_error: true, .. })
+        Ok(Message::Output(ClaudeOutput::Result(result))) if result.is_error
     ));
     let error = items[1].as_ref().unwrap_err();
     assert!(error.is_process_error());
@@ -884,7 +915,10 @@ async fn connect_with_stream_keeps_stdin_open_until_the_run_ends() {
         .wait_until("input closed", |s| s.input_closed)
         .await;
     let messages = client.collect_response().await.unwrap();
-    assert!(matches!(messages.last(), Some(Message::ResultMsg { .. })));
+    assert!(matches!(
+        messages.last(),
+        Some(Message::Output(ClaudeOutput::Result(_)))
+    ));
 }
 
 #[tokio::test]

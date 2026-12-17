@@ -217,59 +217,6 @@ impl From<i32> for AgentEffort {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UserContentKind {
-    Text,
-    Blocks,
-}
-
-open_string_enum! {
-    /// Error kind reported on an assistant message (`AssistantMessage.error`).
-    ///
-    /// Mirrors the upstream Python `AssistantMessageError` literal. Unknown
-    /// values sent by newer CLIs are preserved in
-    /// [`AssistantMessageErrorKind::Other`] instead of failing the message.
-    pub enum AssistantMessageErrorKind {
-        AuthenticationFailed => "authentication_failed",
-        BillingError => "billing_error",
-        RateLimit => "rate_limit",
-        InvalidRequest => "invalid_request",
-        ServerError => "server_error",
-        Unknown => "unknown",
-    }
-}
-
-/// Python SDK-compatible name for [`AssistantMessageErrorKind`].
-pub type AssistantMessageError = AssistantMessageErrorKind;
-
-open_string_enum! {
-    /// Status of a `task_notification` system message. Unknown values are
-    /// preserved in [`TaskNotificationStatus::Other`].
-    pub enum TaskNotificationStatus {
-        Completed => "completed",
-        Failed => "failed",
-        Stopped => "stopped",
-    }
-}
-
-open_string_enum! {
-    /// Status values reported inside a `task_updated` patch.
-    ///
-    /// `pending`/`running`/`paused` are non-terminal; `completed`/`failed`/`killed`
-    /// are terminal. Note `task_updated` reports the raw `killed`; the CLI maps that
-    /// to `stopped` only when it emits a `task_notification`. Unknown values are
-    /// preserved in [`TaskUpdatedStatus::Other`].
-    pub enum TaskUpdatedStatus {
-        Pending => "pending",
-        Running => "running",
-        Paused => "paused",
-        Completed => "completed",
-        Failed => "failed",
-        Killed => "killed",
-    }
-}
-
 /// Task statuses that mean the task has finished and should be cleared from any
 /// "active task" tracking. Spans both lifecycle vocabularies: `task_notification`
 /// reports `stopped` (the CLI's mapped form of a killed task) while `task_updated`
@@ -281,28 +228,6 @@ pub const TERMINAL_TASK_STATUSES: [&str; 4] = ["completed", "failed", "stopped",
 /// [`TERMINAL_TASK_STATUSES`]).
 pub fn is_terminal_task_status(status: &str) -> bool {
     TERMINAL_TASK_STATUSES.contains(&status)
-}
-
-open_string_enum! {
-    /// Rate limit status (`"allowed" | "allowed_warning" | "rejected"`).
-    /// Unknown values are preserved in [`RateLimitStatus::Other`].
-    pub enum RateLimitStatus {
-        Allowed => "allowed",
-        AllowedWarning => "allowed_warning" | "allowedWarning",
-        Rejected => "rejected",
-    }
-}
-
-open_string_enum! {
-    /// Which rate limit window applies. Unknown values are preserved in
-    /// [`RateLimitType::Other`].
-    pub enum RateLimitType {
-        FiveHour => "five_hour",
-        SevenDay => "seven_day",
-        SevenDayOpus => "seven_day_opus",
-        SevenDaySonnet => "seven_day_sonnet",
-        Overage => "overage",
-    }
 }
 
 open_string_enum! {
@@ -762,120 +687,6 @@ pub struct ContextUsageResponse {
     pub slash_commands: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills: Option<serde_json::Value>,
-}
-
-/// Usage statistics reported in `task_progress` and `task_notification`
-/// messages.
-///
-/// Parsed leniently (Python passes the raw dict through): missing counters
-/// default to `0` and unmodelled keys are kept in `extra`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct TaskUsage {
-    #[serde(default, alias = "totalTokens", deserialize_with = "lenient_counter")]
-    pub total_tokens: i64,
-    #[serde(default, alias = "toolUses", deserialize_with = "lenient_counter")]
-    pub tool_uses: i64,
-    #[serde(default, alias = "durationMs", deserialize_with = "lenient_counter")]
-    pub duration_ms: i64,
-    /// Keys not modelled above, passed through verbatim.
-    #[serde(flatten)]
-    pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-/// A usage counter: integers and integral floats are kept; `null` or any
-/// other shape becomes `0` instead of failing the whole message.
-fn lenient_counter<'de, D>(deserializer: D) -> std::result::Result<i64, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value {
-        serde_json::Value::Number(number) => number.as_i64().unwrap_or_else(|| {
-            number
-                .as_f64()
-                .filter(|float| float.is_finite() && float.fract() == 0.0)
-                .map(|float| float as i64)
-                .unwrap_or_default()
-        }),
-        _ => 0,
-    })
-}
-
-/// `usage` on a task message: Python keeps the raw value; a non-object
-/// becomes an all-zero [`TaskUsage`] instead of failing the message.
-pub(crate) fn lenient_task_usage<'de, D>(
-    deserializer: D,
-) -> std::result::Result<TaskUsage, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
-}
-
-/// Rate limit status emitted by the CLI when rate limit state changes.
-///
-/// `raw` always holds the full `rate_limit_info` object as received (it is
-/// populated on deserialization and never serialized), matching Python's
-/// `RateLimitInfo.raw`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RateLimitInfo {
-    pub status: RateLimitStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resets_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rate_limit_type: Option<RateLimitType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub utilization: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overage_status: Option<RateLimitStatus>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overage_resets_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overage_disabled_reason: Option<String>,
-    /// Full raw dict from the CLI, including any fields not modelled above.
-    #[serde(skip)]
-    pub raw: serde_json::Map<String, serde_json::Value>,
-}
-
-impl<'de> Deserialize<'de> for RateLimitInfo {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Wire {
-            status: RateLimitStatus,
-            #[serde(default)]
-            resets_at: Option<i64>,
-            #[serde(default)]
-            rate_limit_type: Option<RateLimitType>,
-            #[serde(default)]
-            utilization: Option<f64>,
-            #[serde(default)]
-            overage_status: Option<RateLimitStatus>,
-            #[serde(default)]
-            overage_resets_at: Option<i64>,
-            #[serde(default)]
-            overage_disabled_reason: Option<String>,
-        }
-
-        let raw = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
-        let wire: Wire = serde_json::from_value(serde_json::Value::Object(raw.clone()))
-            .map_err(serde::de::Error::custom)?;
-        Ok(RateLimitInfo {
-            status: wire.status,
-            resets_at: wire.resets_at,
-            rate_limit_type: wire.rate_limit_type,
-            utilization: wire.utilization,
-            overage_status: wire.overage_status,
-            overage_resets_at: wire.overage_resets_at,
-            overage_disabled_reason: wire.overage_disabled_reason,
-            raw,
-        })
-    }
 }
 
 // MCP Server Status Config (tagged enum)

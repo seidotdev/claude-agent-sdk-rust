@@ -51,6 +51,7 @@ use crate::internal::transcript_mirror::TranscriptMirrorBatcher;
 use crate::internal::transport::Transport;
 use crate::types::hooks::check_initialize_response_hook_on_failure;
 use crate::types::{ClaudeAgentOptions, Message, TERMINAL_TASK_STATUSES};
+use claude_codes::ClaudeOutput;
 
 type JsonMap = Map<String, Value>;
 
@@ -878,7 +879,13 @@ fn message_stream(
         let (item, next) = item;
         match item {
             StreamItem::Message(message) => {
-                let done = stop_at_result && matches!(message, Message::ResultMsg { .. });
+                let done = stop_at_result
+                    && matches!(
+                        message,
+                        Message::Output(
+                            ClaudeOutput::Result(_) | ClaudeOutput::TranscriptResult(_)
+                        )
+                    );
                 Some((Ok(message), (!done).then_some(next)))
             }
             StreamItem::ParseError { error, is_result } => {
@@ -1149,8 +1156,7 @@ async fn route_frame(
 
     let is_result = msg_type.as_deref() == Some("result");
     let item = match parse_message_value(value) {
-        Ok(Some(message)) => StreamItem::Message(message),
-        Ok(None) => return,
+        Ok(message) => StreamItem::Message(message),
         Err(error) => StreamItem::ParseError { error, is_result },
     };
     let _ = messages.send(item);

@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use futures::StreamExt;
+use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::{
     query_messages, ClaudeAgentClient, ClaudeAgentOptions, ClaudeSDKError, Message,
     PermissionResult,
@@ -39,10 +40,10 @@ answer_init() {
   printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"commands":[]}}}\n' "$id"
 }
 assistant() {
-  printf '{"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"%s"}]},"session_id":"s"}\n' "$1"
+  printf '{"type":"assistant","message":{"id":"msg_1","role":"assistant","model":"m","content":[{"type":"text","text":"%s"}]},"session_id":"s"}\n' "$1"
 }
 result() {
-  printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"num_turns":1,"session_id":"s"}\n'
+  printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}\n'
 }
 drain_stdin() { while read -r line; do :; done; }
 "#;
@@ -78,10 +79,10 @@ drain_stdin
             .expect("query succeeds");
     assert_eq!(messages.len(), 2, "{messages:?}");
     match &messages[0] {
-        Message::AssistantMsg { content, .. } => {
+        Message::Output(ClaudeOutput::Assistant(assistant)) => {
             assert!(matches!(
-                &content.content[0],
-                sei_claude_agent_sdk::ContentBlock::Text { text } if text == "allowed"
+                &assistant.message.content[0],
+                sei_claude_agent_sdk::claude_codes::ContentBlock::Text(text) if text.text == "allowed"
             ));
         }
         other => panic!("unexpected {other:?}"),
@@ -97,7 +98,7 @@ async fn error_result_then_exit_raises_result_error() {
     let (dir, script) = fake_cli(
         r#"answer_init
 read -r prompt
-printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":true,"num_turns":1,"session_id":"s","errors":[],"result":"API Error: 529 overloaded","api_error_status":529,"terminal_reason":"api_error"}\n'
+printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":true,"total_cost_usd":0,"num_turns":1,"session_id":"s","errors":[],"result":"API Error: 529 overloaded","api_error_status":529,"terminal_reason":"api_error"}\n'
 exit 1
 "#,
     );
@@ -142,14 +143,17 @@ drain_stdin
     client.query("hi").await.unwrap();
     let mut stream = client.receive_response();
     let first = stream.next().await.unwrap().unwrap();
-    assert!(matches!(first, Message::AssistantMsg { .. }));
+    assert!(matches!(first, Message::Output(ClaudeOutput::Assistant(_))));
     tokio::time::timeout(Duration::from_secs(20), client.interrupt())
         .await
         .expect("interrupt answered")
         .unwrap();
     let rest: Vec<_> = stream.collect().await;
     assert_eq!(rest.len(), 2, "{rest:?}");
-    assert!(matches!(rest[1], Ok(Message::ResultMsg { .. })));
+    assert!(matches!(
+        rest[1],
+        Ok(Message::Output(ClaudeOutput::Result(_)))
+    ));
     client.disconnect().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -223,7 +227,7 @@ async fn query_result_usage_is_populated_from_cli_result_usage() {
         r#"answer_init
 read -r prompt
 assistant hello
-printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"num_turns":1,"session_id":"s","stop_reason":"end_turn","usage":{"input_tokens":12,"cache_creation_input_tokens":100,"cache_read_input_tokens":200,"output_tokens":30,"server_tool_use":{"web_search_requests":0},"service_tier":"standard"}}\n'
+printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s","stop_reason":"end_turn","usage":{"input_tokens":12,"cache_creation_input_tokens":100,"cache_read_input_tokens":200,"output_tokens":30,"server_tool_use":{"web_search_requests":0},"service_tier":"standard"}}\n'
 drain_stdin
 "#,
     );
