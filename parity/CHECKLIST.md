@@ -1,0 +1,323 @@
+# Parity checklist: `sei-claude-agent-sdk` vs `@anthropic-ai/claude-agent-sdk` 0.3.350
+
+Parity version: **0.3.350** (`TS_SDK_PARITY_VERSION`). Reference: [`sdk.d.ts`](sdk.d.ts), the exact
+file from `npm pack @anthropic-ai/claude-agent-sdk@0.3.350`.
+
+Status key:
+
+- `done`: same behavior as TS.
+- `partial`: exists, but differs or lacks fields (see notes).
+- `missing`: no Rust equivalent yet.
+- `skip-ts-only`: TS-only, not ported. Exactly three items: zod schemas, `abortController`,
+  `executable`/`executableArgs`.
+- `skip-internal`: not in the public `sdk.d.ts` surface (CLI-internal control requests).
+
+Columns: `TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes`. Rust mappings are
+paths relative to the crate root (`path::item`). `verified-by` names a test function, `live` (only a
+live-CLI test covers it) or `-` (none).
+
+How to regenerate: take the new `sdk.d.ts` with `npm pack` (never run package code), copy it over
+`parity/sdk.d.ts`, `git diff` it, and add, remove or re-line rows for each changed member. Section
+anchors in `sdk.d.ts`: `export declare interface Query`, `export declare type Options = {`,
+`export declare const HOOK_EVENTS`, `export declare type SDKMessage =`, and the top-level
+`export declare function|const|class` lines. Alpha exports count toward parity (DECISIONS Q8).
+
+## 1. `Query` methods
+
+Rust control handle: `client::ClaudeAgentClient`. The one-shot `query::query` / `query::stream_query`
+have no handle.
+
+| TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
+|---|---|---|---|---|---|
+| `interrupt` | 3368 | `client::ClaudeAgentClient::interrupt` | partial | dynamic_control_methods_send_requests | Discards the response; TS returns `still_queued[]` receipt. |
+| `setPermissionMode` | 3380 | `client::ClaudeAgentClient::set_permission_mode` | partial | dynamic_control_methods_send_requests | Returns `()`; TS returns `{mode?}` (`"manual"` maps to `default`). |
+| `setMcpPermissionModeOverride` | 3397 | - | missing | - | Subtype `set_mcp_permission_mode_override`; returns `{warning?}`. |
+| `setModel` | 3410 | `client::ClaudeAgentClient::set_model` | done | dynamic_control_methods_send_requests | Sends `"model":null` for `None`; TS leaves the key out. Harmless. |
+| `setMaxThinkingTokens` | 3438 | - | missing | - | Subtype `set_max_thinking_tokens` with `thinking_display`. |
+| `applyFlagSettings` | 3472 | - | missing | - | Subtype `apply_flag_settings`; take a JSON map. |
+| `updateSettings` | 3487 | - | missing | - | Subtype `update_settings`, `source: localSettings\|userSettings`. |
+| `initializationResult` | 3496 | `client::ClaudeAgentClient::initialization_result` | partial | initialization_result_returns_initialize_response_and_clears_on_disconnect | Returns the raw initialize response map; typed `SDKControlInitializeResponse` pending. |
+| `reinitialize` | 3522 | - | missing | - | Resend `initialize`; replayed `can_use_tool` needs request-id dedupe (DECISIONS Q9). |
+| `supportedCommands` | 3529 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map; no typed accessor, no `commands_changed` tracking. |
+| `supportedModels` | 3535 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map. |
+| `supportedAgents` | 3541 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map. |
+| `mcpServerStatus` | 3547 | `client::ClaudeAgentClient::get_mcp_status` | done | live | Returns the `{mcpServers}` wrapper (`types::MCPStatusResponse`), not the bare list. |
+| `getContextUsage` | 3558 | `client::ClaudeAgentClient::get_context_usage` | partial | - | No `detail: summary\|full` argument. |
+| `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` | 3578 | - | missing | - | Subtype `get_usage`; keep untyped. |
+| `readFile` | 3605 | - | missing | - | Subtype `read_file`; any control error gives `null` (`Ok(None)`). |
+| `reloadPlugins` | 3639 | - | missing | - | Subtype `reload_plugins`; busy error code `reload_plugins_busy`. |
+| `reloadSkills` | 3649 | - | missing | - | Subtype `reload_skills`. |
+| `reloadOutputStyles` | 3659 | - | missing | - | Subtype `reload_output_styles`. |
+| `accountInfo` | 3665 | `client::ClaudeAgentClient::initialization_result` | partial | - | Only via the raw map (`account`). |
+| `rewindFiles` | 3674 | `client::ClaudeAgentClient::rewind_files` | partial | - | No `dry_run`; discards `RewindFilesResult`. |
+| `seedReadState` | 3687 | - | missing | - | Subtype `seed_read_state`, `mtime` in ms. |
+| `reconnectMcpServer` | 3706 | `client::ClaudeAgentClient::reconnect_mcp_server` | done | - | Subtype `mcp_reconnect`. |
+| `toggleMcpServer` | 3714 | `client::ClaudeAgentClient::toggle_mcp_server` | done | - | Subtype `mcp_toggle`. |
+| `readMcpResource` | 3727 | - | missing | - | Subtype `mcp_read_resource`. |
+| `setMcpServers` | 3765 | - | missing | - | Subtype `mcp_set_servers`; SDK server table must become replaceable (DECISIONS Q9). |
+| `streamInput` | 3772 | `client::ClaudeAgentClient::query_stream` | done | client_query_stream_sends_prompt_frames_and_defaults_session_id | Writes `SDKUserMessage` lines. |
+| `stopTask` | 3777 | `client::ClaudeAgentClient::stop_task` | done | control_error_response_fails_the_request_with_its_text | none |
+| `backgroundTasks` | 3792 | - | missing | - | Subtype `background_tasks`; `response.backgrounded ?? true`. |
+| `close` | 3805 | `client::ClaudeAgentClient::close` | done | client_disconnect_closes_transport_and_allows_reconnect | Also `disconnect` / `abort`. |
+
+## 2. `Options` fields
+
+Rust: `types::agent_options::ClaudeAgentOptions` (builder `options::ClaudeAgentOptionsBuilder`), argv in
+`internal::cli_args`, env in `internal::transport`, initialize payload in `internal::control`.
+
+| TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
+|---|---|---|---|---|---|
+| `abortController` | 1731 | `client::ClaudeAgentClient::abort` | skip-ts-only | - | Rust cancellation: drop the client or stream, `disconnect()`, or `abort()`. No `AbortController` in Rust. |
+| `additionalDirectories` | 1736 | `types::agent_options::ClaudeAgentOptions::add_dirs` | done | argv_order_is_stable | `--add-dir` per entry. |
+| `projectConfigRoot` | 1746 | - | missing | - | `--project-config-root <abs>`. |
+| `agent` | 1765 | - | missing | - | `--agent <name>`. |
+| `agents` | 1781 | `types::agent_options::ClaudeAgentOptions::agents` | partial | initialize_request_includes_agents_dynamic_prompt_and_skill_filter | `types::config::AgentDefinition` lacks `autoCompactWindow`, `omitClaudeMd`, `observer`, `observerMessage`. |
+| `allowedTools` | 1789 | `types::agent_options::ClaudeAgentOptions::allowed_tools` | done | argv_order_is_stable | none |
+| `canUseTool` | 1794 | `types::agent_options::ClaudeAgentOptions::can_use_tool` | partial | can_use_tool_control_request_can_allow | Rejects `permission_prompt_tool_name` like TS (can_use_tool_rejects_explicit_permission_prompt_tool_name). Context lacks fields; see section 4. |
+| `continue` | 1799 | `types::agent_options::ClaudeAgentOptions::continue_conversation` | done | argv_order_is_stable | none |
+| `cwd` | 1803 | `types::agent_options::ClaudeAgentOptions::cwd` | done | - | Spawn cwd. |
+| `disallowedTools` | 1809 | `types::agent_options::ClaudeAgentOptions::disallowed_tools` | done | argv_order_is_stable | argv only. |
+| `toolAliases` | 1839 | - | missing | - | Initialize `toolAliases`. |
+| `tools` | 1850 | `types::agent_options::ClaudeAgentOptions::tools` | done | tools_and_tools_preset_are_last_write_wins | Three fields (`tools`, `tools_set`, `tools_preset`). |
+| `env` | 1870 | `types::agent_options::ClaudeAgentOptions::env` | partial | process_env_subprocess_defaults | Merges over the parent env; DECISIONS Q6 requires TS replace semantics. Always overwrites `CLAUDE_AGENT_SDK_VERSION`. |
+| `executable` | 1877 | - | skip-ts-only | - | JS runtime choice (`bun`/`deno`/`node`); Rust spawns the native `claude` binary. |
+| `executableArgs` | 1881 | - | skip-ts-only | - | Same reason as `executable`. |
+| `extraArgs` | 1887 | `types::agent_options::ClaudeAgentOptions::extra_args` | done | extra_args_keep_insertion_order_position_and_equals_for_dash_values | none |
+| `fallbackModel` | 1894 | `types::agent_options::ClaudeAgentOptions::fallback_model` | partial | empty_values_are_not_sent | No error when it equals `model` (TS throws). |
+| `enableFileCheckpointing` | 1905 | `types::agent_options::ClaudeAgentOptions::enable_file_checkpointing` | done | session_store_rejects_file_checkpointing_combo | Env `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`. |
+| `toolConfig` | 1916 | - | missing | - | Env `CLAUDE_CODE_QUESTION_*`. |
+| `forkSession` | 1921 | `types::agent_options::ClaudeAgentOptions::fork_session` | done | argv_order_is_stable | none |
+| `betas` | 1928 | `types::agent_options::ClaudeAgentOptions::betas` | done | serializes_permission_mode_and_betas_as_cli_wire_values | none |
+| `hooks` | 1942 | `types::agent_options::ClaudeAgentOptions::hooks` | done | hook_callback_request_invokes_registered_callback | Wire works for every event; typed gaps in section 3. |
+| `onElicitation` | 1963 | - | missing | - | See section 4 `elicitation`. |
+| `onUserDialog` | 1977 | - | missing | - | See section 4 `request_user_dialog`. |
+| `supportedDialogKinds` | 1999 | - | missing | - | Initialize `supportedDialogKinds`. |
+| `perTaskStopAffordance` | 2019 | - | missing | - | Initialize key. |
+| `askWhenAutoModeCannotCheck` | 2027 | - | missing | - | Initialize key. |
+| `persistSession` | 2037 | - | missing | - | `--no-session-persistence` when false; TS throws with `sessionStore`. |
+| `sessionStore` | 2049 | `types::agent_options::ClaudeAgentOptions::session_store` | done | session_store_enables_session_mirror_flag | none |
+| `sessionStoreFlush` | 2057 | `types::agent_options::ClaudeAgentOptions::session_store_flush` | done | eager_enqueue_hands_off_without_waiting_and_keeps_append_order | none |
+| `loadTimeoutMs` | 2067 | `types::agent_options::ClaudeAgentOptions::load_timeout_ms` | done | - | none |
+| `includeHookEvents` | 2077 | `types::agent_options::ClaudeAgentOptions::include_hook_events` | done | serializes_session_and_control_flags | none |
+| `includePartialMessages` | 2082 | `types::agent_options::ClaudeAgentOptions::include_partial_messages` | done | argv_order_is_stable | none |
+| `forwardSubagentText` | 2089 | `types::agent_options::ClaudeAgentOptions::forward_subagent_text` | done | initialize_request_sends_snapshot_forward_subagent_text_and_on_failure | none |
+| `verbatimPrompts` | 2113 | `types::agent_options::ClaudeAgentOptions::verbatim_prompts` | done | verbatim_prompts_stamps_every_outgoing_user_message | none |
+| `thinking` | 2126 | `types::agent_options::ClaudeAgentOptions::thinking` | partial | serializes_thinking_and_json_schema | `enabled` without a budget sends nothing; TS sends `--thinking=adaptive`. |
+| `effort` | 2133 | `types::agent_options::ClaudeAgentOptions::effort` | done | serializes_effort_level_as_cli_wire_value | none |
+| `maxThinkingTokens` | 2142 | `types::agent_options::ClaudeAgentOptions::max_thinking_tokens` | partial | - | `0` sends `--max-thinking-tokens 0`; TS sends `--thinking=disabled`. |
+| `maxTurns` | 2147 | `types::agent_options::ClaudeAgentOptions::max_turns` | done | empty_values_are_not_sent | none |
+| `maxBudgetUsd` | 2152 | `types::agent_options::ClaudeAgentOptions::max_budget_usd` | done | argv_order_is_stable | JS number formatting (`1`, not `1.0`). |
+| `taskBudget` | 2160 | `types::agent_options::ClaudeAgentOptions::task_budget` | done | serializes_session_and_control_flags | none |
+| `mcpServers` | 2179 | `types::agent_options::ClaudeAgentOptions::mcp_servers` | partial | serializes_mcp_servers_raw_config | argv only; SDK servers go as `{type:"sdk"}` in `--mcp-config`, not initialize `sdkMcpServers`. Also `sdk_mcp_servers`, `mcp_servers_config`. |
+| `mcpServersDelivery` | 2209 | - | missing | - | Needs the CLI-version gate (DECISIONS Q7). |
+| `model` | 2214 | `types::agent_options::ClaudeAgentOptions::model` | done | empty_values_are_not_sent | none |
+| `outputFormat` | 2227 | `types::agent_options::ClaudeAgentOptions::output_format` | partial | serializes_thinking_and_json_schema | argv `--json-schema` only; no initialize `jsonSchema`; untyped map. |
+| `pathToClaudeCodeExecutable` | 2231 | `types::agent_options::ClaudeAgentOptions::cli_path` | done | fallback_locations_order | none |
+| `permissionMode` | 2246 | `types::agent_options::ClaudeAgentOptions::permission_mode` | done | serializes_permission_mode_and_betas_as_cli_wire_values | none |
+| `planModeInstructions` | 2253 | - | missing | - | Initialize key. |
+| `allowDangerouslySkipPermissions` | 2258 | - | missing | - | `--allow-dangerously-skip-permissions`. |
+| `permissionPromptToolName` | 2263 | `types::agent_options::ClaudeAgentOptions::permission_prompt_tool_name` | done | empty_values_are_not_sent | none |
+| `permissionPrompts` | 2272 | - | missing | - | `--permission-prompts host\|none`. |
+| `plugins` | 2287 | `types::agent_options::ClaudeAgentOptions::plugins` | partial | any_tools_preset_maps_to_default_and_empty_plugin_path_is_forwarded | `types::SDKPluginConfig` lacks `skipMcpDiscovery` (`--plugin-dir-no-mcp`). |
+| `pluginDelivery` | 2302 | - | missing | - | `argv` is the TS default. |
+| `promptSuggestions` | 2328 | - | missing | - | Initialize key. |
+| `agentProgressSummaries` | 2346 | - | missing | - | Initialize key. |
+| `resume` | 2351 | `types::agent_options::ClaudeAgentOptions::resume` | done | resume_and_session_id_use_single_equals_token_and_skip_empty | none |
+| `sessionId` | 2357 | `types::agent_options::ClaudeAgentOptions::session_id` | done | resume_and_session_id_use_single_equals_token_and_skip_empty | none |
+| `resumeSessionAt` | 2365 | `types::agent_options::ClaudeAgentOptions::resume_session_at` | done | resume_session_at_and_drops_turn_flags | none |
+| `resumeDropsTurn` | 2416 | `types::agent_options::ClaudeAgentOptions::resume_drops_turn` | done | resume_session_at_and_drops_turn_flags | none |
+| `sandbox` | 2485 | `types::agent_options::ClaudeAgentOptions::sandbox` | done | sandbox_settings_are_merged_into_settings_json | Merged into `--settings`. |
+| `settings` | 2503 | `types::agent_options::ClaudeAgentOptions::settings` | partial | empty_values_are_not_sent | Path/JSON string only; no object form, no initialize delivery. |
+| `managedSettings` | 2544 | - | missing | - | `--managed-settings <json>`. |
+| `settingsDelivery` | 2574 | - | missing | - | Needs the CLI-version gate (DECISIONS Q7). |
+| `settingSources` | 2592 | `types::agent_options::ClaudeAgentOptions::setting_sources` | done | serializes_session_and_control_flags, skills_config_adds_skill_tool_without_setting_sources | Sent only when set, as TS (`skills` no longer implies it). |
+| `skills` | 2615 | `types::agent_options::ClaudeAgentOptions::skills` | done | skills_all_deduplicates_skill_tool_and_respects_explicit_setting_sources | none |
+| `debug` | 2623 | - | missing | - | `--debug`. |
+| `debugFile` | 2628 | - | missing | - | `--debug-file <path>`. |
+| `stderr` | 2633 | `types::agent_options::ClaudeAgentOptions::stderr` | done | subprocess_stderr_callback_receives_lines | none |
+| `strictMcpConfig` | 2641 | `types::agent_options::ClaudeAgentOptions::strict_mcp_config` | done | serializes_session_and_control_flags | none |
+| `systemPrompt` | 2743 | `types::agent_options::ClaudeAgentOptions::system_prompt` | partial | custom_system_prompt_uses_system_prompt_flag_and_setters_are_exclusive | argv, not initialize; no `string[]` form. Also `system_prompt_preset`, `system_prompt_custom`, `system_prompt_file` (Rust extension). |
+| `title` | 2762 | - | missing | - | Initialize `title`. |
+| `spawnClaudeCodeProcess` | 2784 | `client::ClaudeAgentClient::with_transport` | done | custom_transport_runs_can_use_tool_validation | Rust equivalent: the `Transport` trait; also `query::stream_query_with_transport`. |
+
+## 3. Hook events (`HOOK_EVENTS`, sdk.d.ts 1068)
+
+Wire: every event works, because `types::hooks::HookMap` uses string keys and callbacks get raw JSON.
+Rows track the typed API: `types::hooks::HookEvent`, `HookInput`, `HookSpecificOutput`. The line is
+the TS `*HookInput` declaration. Common gaps: `BaseHookInput` (193) lacks `agent_id`/`agent_type` in
+the base, `model`, `context_window`; `SyncHookJSONOutput` lacks `terminalSequence`; `HookInput` has
+no unknown-event fallback.
+
+| TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
+|---|---|---|---|---|---|
+| `PreToolUse` | 3125 | `types::hooks::HookEvent::PreToolUse`, `HookInput::PreToolUse`, `HookSpecificOutput::PreToolUse` | partial | hook_input_deserializes_wire_shapes | Input lacks `mcp_server`. |
+| `PostToolUse` | 3002 | `types::hooks::HookEvent::PostToolUse`, `HookInput::PostToolUse`, `HookSpecificOutput::PostToolUse` | partial | hook_input_deserializes_wire_shapes | Input lacks `mcp_server`; output lacks `classifierContext`. |
+| `PostToolUseFailure` | 2983 | `types::hooks::HookEvent::PostToolUseFailure`, `HookInput::PostToolUseFailure`, `HookSpecificOutput::PostToolUseFailure` | partial | - | Input lacks `mcp_server`. |
+| `PostToolBatch` | 2966 | `types::hooks::HookSpecificOutput::PostToolBatch` | partial | - | No `HookEvent` variant or input struct. |
+| `Notification` | 1668 | `types::hooks::HookEvent::Notification`, `HookInput::Notification`, `HookSpecificOutput::Notification` | done | - | none |
+| `UserPromptSubmit` | 11486 | `types::hooks::HookEvent::UserPromptSubmit`, `HookInput::UserPromptSubmit`, `HookSpecificOutput::UserPromptSubmit` | partial | base_hook_input_carries_prompt_id_and_effort | Input lacks `source`, `session_title`, `attachments`. |
+| `UserPromptExpansion` | 11468 | `types::hooks::HookSpecificOutput::UserPromptExpansion` | partial | - | No event variant or input. |
+| `SessionStart` | 7824 | `types::hooks::HookSpecificOutput::SessionStart` | partial | - | No event variant or input. |
+| `SessionEnd` | 7763 | - | missing | - | Input `reason: ExitReason`. |
+| `Stop` | 11136 | `types::hooks::HookEvent::Stop`, `HookInput::Stop`, `HookSpecificOutput::Stop` | done | stop_inputs_carry_background_tasks_and_session_crons | none |
+| `StopFailure` | 11129 | - | missing | - | none |
+| `Interrupt` | 1201 | - | missing | - | none |
+| `SubagentStart` | 11163 | `types::hooks::HookEvent::SubagentStart`, `HookInput::SubagentStart`, `HookSpecificOutput::SubagentStart` | done | - | none |
+| `SubagentStop` | 11174 | `types::hooks::HookEvent::SubagentStop`, `HookInput::SubagentStop`, `HookSpecificOutput::SubagentStop` | done | stop_inputs_carry_background_tasks_and_session_crons | none |
+| `PreCompact` | 3032 | `types::hooks::HookEvent::PreCompact`, `HookInput::PreCompact` | done | - | TS has no specific output. |
+| `PostCompact` | 2908 | - | missing | - | none |
+| `PreModelSwitch` | 3038 | `types::hooks::HookSpecificOutput::PreModelSwitch` | partial | - | No event variant or input. |
+| `PostModelSwitch` | 2917 | `types::hooks::HookSpecificOutput::PostModelSwitch` | partial | - | No event variant or input. |
+| `PermissionRequest` | 2826 | `types::hooks::HookEvent::PermissionRequest`, `HookInput::PermissionRequest`, `HookSpecificOutput::PermissionRequest` | partial | - | Input lacks `mcp_server`; output `decision` is a raw map. |
+| `PermissionDenied` | 2807 | `types::hooks::HookSpecificOutput::PermissionDenied` | partial | - | No event variant or input. |
+| `Setup` | 10876 | - | missing | - | Input and output. |
+| `TeammateIdle` | 11263 | - | missing | - | none |
+| `TaskCreated` | 11251 | - | missing | - | none |
+| `TaskCompleted` | 11239 | - | missing | - | none |
+| `Elicitation` | 799 | `types::hooks::HookSpecificOutput::Elicitation` | partial | - | No event variant or input. |
+| `ElicitationResult` | 851 | `types::hooks::HookSpecificOutput::ElicitationResult` | partial | - | No event variant or input. |
+| `ConfigChange` | 439 | - | missing | - | none |
+| `WorktreeCreate` | 11536 | `types::hooks::HookSpecificOutput::WorktreeCreate` | partial | - | No event variant or input. |
+| `WorktreeRemove` | 11549 | - | missing | - | none |
+| `InstructionsLoaded` | 1188 | - | missing | - | none |
+| `CwdChanged` | 734 | `types::hooks::HookSpecificOutput::CwdChanged` | partial | - | No event variant or input. |
+| `FileChanged` | 883 | `types::hooks::HookSpecificOutput::FileChanged` | partial | - | No event variant or input. |
+| `DirectoryAdded` | 777 | - | missing | - | none |
+| `MessageDisplay` | 1548 | `types::hooks::HookSpecificOutput::MessageDisplay` | partial | - | No event variant or input. |
+| `PreSkillShellCommand` | 3085 | - | missing | - | Input and output (`permissionDecision`, `updatedInput`). |
+
+## 4. Incoming control requests (CLI to SDK)
+
+Rust dispatch: `internal::control::control_request_response`; an unknown subtype gets an error
+response, so the CLI never hangs. TS: `processControlRequest` in `sdk.mjs`. The line is the matching
+`Options` callback where one exists.
+
+| TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
+|---|---|---|---|---|---|
+| `can_use_tool` | 1794 | `internal::control::control_request_response` (`types::CanUseToolCallback`) | partial | can_use_tool_control_request_can_allow | `types::ToolPermissionContext` lacks `mcp_server`, `default_to_no`, `auto_mode_unchecked`, `suppress_always_allow_rule`, `request_id`, `matched_ask_rule`; no silent (`null`) answer; no `decision_classification`. |
+| `hook_callback` | 1942 | `internal::control::control_request_response` | done | hook_callback_request_invokes_registered_callback | none |
+| `mcp_message` | 2179 | `internal::sdk_mcp` | done | sdk_mcp_control_request_answers_tools_list | none |
+| `elicitation` | 1963 | - | missing | unsupported_inbound_control_request_gets_error_response | Rust answers an error; TS answers `{action:"decline"}` without a handler. |
+| `request_user_dialog` | 1977 | - | missing | - | TS stays silent without a handler; Rust declares no dialog kinds, so the CLI never sends it. |
+| `control_cancel_request` | - | `internal::runtime` (aborts the handler task) | done | control_cancel_request_aborts_the_handler_without_a_response | Envelope frame. |
+| `keep_alive` | - | - | partial | - | Not routed by the runtime; reaches the stream as `Message::Unknown`. |
+| `oauth_token_refresh` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `host_auth_token_refresh` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `remote_control_work_secret` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `ui_copy` | - | - | skip-internal | - | Not in public sdk.d.ts surface (internal `uiHost`). |
+| `ui_view` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `ui_prompt_read` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `ui_prompt_fill` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `ui_prompt_paint` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `ui_prompt_suggest` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `ui_read_selection` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `remote_tool_call` | - | - | skip-internal | - | Not in public sdk.d.ts surface (remote transports only). |
+| `remote_plumbing_call` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `remote_tools_probe` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+| `remote_tools_reannounce` | - | - | skip-internal | - | Not in public sdk.d.ts surface. |
+
+## 5. Top-level exports
+
+| TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
+|---|---|---|---|---|---|
+| `AbortError` | 19 | `error::ClaudeSDKError` | partial | - | Error enum; no dedicated aborted variant. |
+| `archiveSession` | 153 | - | missing | - | Sidecar `archived.json`; throws with `sessionStore`. |
+| `BUILTIN_TOOL_NAMES` | 247 | - | missing | - | `pub const` slice. |
+| `createSdkMcpServer` | 702 | `mcp::create_sdk_mcp_server` | partial | initialize_reports_server_info_capabilities_and_negotiates_version | Lacks `instructions` and server-level `alwaysLoad`. |
+| `deleteSession` | 763 | `sessions::delete_session` | done | delete_removes_transcript_and_errors_when_missing | Store form: `sessions::delete_session_via_store`. |
+| `EXIT_REASONS` | 869 | - | missing | - | `pub const` slice. |
+| `filterEscalatingDefaultMode` | 902 | - | missing | - | alpha (DECISIONS Q8); depends on `resolveSettings`. |
+| `foldSessionSummary` | 923 | `session_summary::fold_session_summary` | done | folds_first_prompt_and_last_wins_fields | none |
+| `forkSession` | 941 | `sessions::fork_session` | done | fork_builds_fork_lines | `SessionMutationOptions.session_id` is redundant with the argument. |
+| `getSessionInfo` | 981 | `sessions::get_session_info` | done | get_session_info_returns_none_for_invalid_missing_sidechain_and_empty | Store form: `sessions::get_session_info_from_store`. |
+| `getSessionMessages` | 1011 | `sessions::get_session_messages` | partial | messages_follow_parent_chain_and_return_raw_api_message | Lacks `includeSystemMessages`. |
+| `getSubagentMessages` | 1048 | `sessions::get_subagent_messages` | done | subagent_messages_keep_sidechain_lines_and_read_meta_sidecar | none |
+| `HOOK_EVENTS` | 1068 | - | missing | - | `pub const` slice; `HookEvent` has 10 of 35 events. |
+| `importSessionToStore` | 1125 | `sessions::import_session_to_store` | done | imports_main_transcript | none |
+| `InMemorySessionStore` | 1162 | `session_store::InMemorySessionStore` | done | in_memory_store_lists_loads_and_cascades_delete | none |
+| `LEGACY_TOOL_NAME_ALIASES` | 1229 | - | missing | - | `pub const` map. |
+| `listSessions` | 1250 | `sessions::list_sessions` | partial | list_sessions_sorts_pages_and_skips_non_uuid_files | Lacks `includeProgrammatic`; `SDKSessionInfo` lacks `archived`. |
+| `listSubagents` | 1306 | `sessions::list_subagents` | done | subagent_messages_keep_sidechain_lines_and_read_meta_sidecar | none |
+| `matchDeniedModels` | 1336 | - | missing | - | alpha (DECISIONS Q8). |
+| `ORG_POLICY_LIMIT_PREFIXES` | 2794 | - | missing | - | `pub const` slice. |
+| `prewarm` | 3221 | - | missing | - | alpha (DECISIONS Q8); needs `claim_session`. |
+| `query` | 3809 | `query::query`, `query::stream_query`, `client::ClaudeAgentClient` | partial | stream_query_yields_messages_as_they_arrive | One-shot form returns a stream, not a `Query` handle; `ClaudeAgentClient` is the controllable form. |
+| `renameSession` | 3820 | `sessions::rename_session` | done | rename_appends_custom_title_line_and_skips_empty_stubs | none |
+| `resolveSettings` | 3923 | - | missing | - | alpha (DECISIONS Q8); CLI settings cascade. |
+| `startup` | 11111 | - | missing | - | alpha (DECISIONS Q8); `WarmQuery`. |
+| `SYSTEM_PROMPT_DYNAMIC_BOUNDARY` | 11229 | - | missing | - | `pub const` string. |
+| `tagSession` | 11237 | `sessions::tag_session` | done | tag_lines_start_with_type_and_are_visible_to_lite_parse | none |
+| `tool` | 11306 | `mcp::tool`, `mcp::async_tool` | partial | sdk_mcp_tool_helper_registers_and_calls_tool | Lacks `searchHint`/`alwaysLoad` (`_meta`). |
+| `zod input schemas (tool inputSchema)` | 11306 | `mcp::SdkMcpTool` (JSON Schema `Value`) | skip-ts-only | input_schemas_are_normalized | Zod is a TS library; Rust takes a JSON Schema. |
+| `unarchiveSession` | 11406 | - | missing | - | Same sidecar, `archived:false`. |
+| `USAGE_LIMIT_ERROR_PREFIXES` | 11415 | - | missing | - | `pub const` slice. |
+| `USAGE_TRANSITION_PREFIXES` | 11423 | - | missing | - | `pub const` slice. |
+| `USAGE_WARNING_PREFIXES` | 11433 | - | missing | - | `pub const` slice. |
+
+## 6. `SDKMessage` members (sdk.d.ts 6336)
+
+Rust: `types::messages::Message::Output(claude_codes::ClaudeOutput)` (claude-codes 2.1.351). System
+messages are `ClaudeOutput::System` with `SystemSubtype` and a typed view through
+`SystemMessage::as_known_system_event` (`KnownSystemEvent`). A top-level `type` that claude-codes
+does not know is `Message::Unknown`.
+
+| TS name | sdk.d.ts line | Rust mapping | status | verified-by | notes |
+|---|---|---|---|---|---|
+| `SDKAssistantMessage` | 4158 | `claude_codes::ClaudeOutput::Assistant` | done | deserializes_assistant_message_with_nested_metadata_and_server_tools | none |
+| `SDKUserMessage` | 7500 | `claude_codes::ClaudeOutput::User` | done | deserializes_user_message_from_cli_wire_shape, user_session_id_accepts_every_ts_form | TS `session_id?: string`; claude-codes needs a UUID. `internal::parser` reads an absent, empty or non-UUID id as `None` (DECISIONS Q11); the original string is not kept. |
+| `SDKUserMessageReplay` | 7624 | `claude_codes::ClaudeOutput::User` (`is_replay`) | done | user_session_id_accepts_every_ts_form | TS `session_id: string` (any string); same parser fallback as `SDKUserMessage`. |
+| `SDKResultMessage` | 6821 | `claude_codes::ClaudeOutput::Result` | done | deserializes_result_message_current_fields | Success and error subtypes. |
+| `SDKSystemMessage` | 7089 | `claude_codes::KnownSystemEvent::Init` | done | system_init_typed_view | Subtype `init`. |
+| `SDKPartialAssistantMessage` | 6510 | `claude_codes::ClaudeOutput::StreamEvent` | done | stream_event_carries_user_message_uuids | Type `stream_event`. |
+| `SDKCompactBoundaryMessage` | 4326 | `claude_codes::KnownSystemEvent::CompactBoundary` | done | system_message_round_trips_its_raw_payload | none |
+| `SDKStatusMessage` | 7069 | `claude_codes::KnownSystemEvent::Status` | done | - | none |
+| `SDKAPIRetryMessage` | 4127 | `claude_codes::KnownSystemEvent::ApiRetry` | done | - | none |
+| `SDKControlRequestProgressMessage` | 5939 | `claude_codes::KnownSystemEvent::ControlRequestProgress` | done | - | none |
+| `SDKModelRefusalFallbackMessage` | 6435 | `claude_codes::KnownSystemEvent::ModelRefusalFallback` | done | - | none |
+| `SDKModelRefusalNoFallbackMessage` | 6475 | `claude_codes::KnownSystemEvent::ModelRefusalNoFallback` | done | - | none |
+| `SDKLocalCommandOutputMessage` | 6274 | `claude_codes::KnownSystemEvent::LocalCommandOutput` | done | - | none |
+| `SDKHookStartedMessage` | 6214 | `claude_codes::KnownSystemEvent::HookStarted` | done | system_messages_with_partial_payloads_still_reach_the_caller | none |
+| `SDKHookProgressMessage` | 6183 | `claude_codes::KnownSystemEvent::HookProgress` | done | - | none |
+| `SDKHookResponseMessage` | 6198 | `claude_codes::KnownSystemEvent::HookResponse` | done | parser_returns_typed_hook_system_messages | none |
+| `SDKPluginInstallMessage` | 6649 | `claude_codes::KnownSystemEvent::PluginInstall` | done | - | none |
+| `SDKToolProgressMessage` | 7391 | `claude_codes::ClaudeOutput::ToolProgress` | done | - | none |
+| `SDKAuthStatusMessage` | 4256 | `claude_codes::ClaudeOutput::AuthStatus` | done | - | none |
+| `SDKTaskNotificationMessage` | 7205 | `claude_codes::KnownSystemEvent::TaskNotification` | done | - | none |
+| `SDKTaskStartedMessage` | 7296 | `claude_codes::KnownSystemEvent::TaskStarted` | done | system_messages_with_partial_payloads_still_reach_the_caller | none |
+| `SDKTaskUpdatedMessage` | 7349 | `claude_codes::KnownSystemEvent::TaskUpdated` | done | parser_returns_typed_task_updated_message_with_status_from_patch | none |
+| `SDKTaskProgressMessage` | 7262 | `claude_codes::KnownSystemEvent::TaskProgress` | done | parser_returns_typed_task_system_messages | none |
+| `SDKBackgroundTasksChangedMessage` | 4270 | `claude_codes::KnownSystemEvent::BackgroundTasksChanged` | done | - | none |
+| `SDKThinkingTokensMessage` | 7378 | `claude_codes::KnownSystemEvent::ThinkingTokens` | done | - | none |
+| `SDKSessionStateChangedMessage` | 7012 | `claude_codes::KnownSystemEvent::SessionStateChanged` | done | sdk_host_only_session_state_frames_are_not_yielded | none |
+| `SDKWorkerShuttingDownMessage` | 7731 | `claude_codes::KnownSystemEvent::WorkerShuttingDown` | done | - | none |
+| `SDKCommandsChangedMessage` | 4317 | `claude_codes::KnownSystemEvent::CommandsChanged` | done | - | none |
+| `SDKNotificationMessage` | 6492 | `claude_codes::KnownSystemEvent::Notification` | done | - | none |
+| `SDKFilesPersistedEvent` | 6133 | `claude_codes::KnownSystemEvent::FilesPersisted` | done | - | none |
+| `SDKToolUseSummaryMessage` | 7415 | `claude_codes::ClaudeOutput::ToolUseSummary` | done | - | none |
+| `SDKMemoryRecallMessage` | 6310 | `claude_codes::KnownSystemEvent::MemoryRecall` | done | - | none |
+| `SDKRateLimitEvent` | 6674 | `claude_codes::ClaudeOutput::RateLimitEvent` | done | parser_accepts_rate_limit_wire_values | none |
+| `SDKElicitationCompleteMessage` | 6123 | `claude_codes::KnownSystemEvent::ElicitationComplete` | done | - | none |
+| `SDKPermissionDeniedMessage` | 6553 | `claude_codes::KnownSystemEvent::PermissionDenied` | done | - | none |
+| `SDKPromptSuggestionMessage` | 6663 | `claude_codes::ClaudeOutput::PromptSuggestion` | done | - | none |
+| `SDKMirrorErrorMessage` | 6418 | `claude_codes::KnownSystemEvent::MirrorError` | done | mirror_error_exposes_typed_session_key | none |
+| `SDKInformationalMessage` | 6231 | `claude_codes::KnownSystemEvent::Informational` | done | - | none |
+| `SDKConversationResetMessage` | 6093 | `claude_codes::ClaudeOutput::ConversationReset` | done | conversation_reset_message_parses_and_requires_fields | none |
+| `SDKSessionWritesLostMessage` | 7024 | `claude_codes::KnownSystemEvent::SessionWritesLost` | done | - | none |
+
+## 7. Python-isms
+
+Behavior and names left over from the Python port that TS does not have.
+
+| item | status | notes |
+|---|---|---|
+| `ClaudeSDKClient` alias | done | Removed; use `ClaudeAgentClient`. |
+| `py_repr` (cli_args, sdk_mcp) | done | Rust/JSON rendering in error text and schema-validation messages. |
+| `py_isspace`, `py_strip`, `py_rstrip` | done | `str::trim` / `trim_end` (Unicode White_Space, close to JS `trim()`). |
+| `python_float_str` | done | `--max-budget-usd` uses JS number formatting. |
+| `py_json` module | done | New writes use `serde_json`; readers accept old `\uXXXX`-escaped and new UTF-8 transcripts (DECISIONS Q10). Verified by `lite_reads_escaped_and_raw_utf8_split_at_window_edges`. |
+| skills -> setting-sources default | done | `--setting-sources` only when set, as TS. |
+| `get_server_info` -> `initialization_result` | done | TS `initializationResult()`. |
+| `DEFAULT_SESSION_ID` `"default"` -> `""` | done | TS writes `session_id: ""` on prompts. |
+| Python comment and doc sweep | done | Comments, docs and error text refer to the TS SDK. |
+| `convert_hook_output_for_cli` `async_`/`continue_` rename | done | Removed; hook output is sent as returned (only the object check stays). |
+| `SystemPromptPreset` / `ThinkingConfig` snake_case keys vs TS camelCase | done | camelCase (`excludeDynamicSections`, `budgetTokens`); snake_case accepted on input. |

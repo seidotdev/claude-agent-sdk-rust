@@ -59,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `TS_SDK_PARITY_VERSION` (`"0.3.350"`): the `sdk.d.ts` version this crate tracks.
+- `parity/sdk.d.ts` (the exact 0.3.350 file) and `parity/CHECKLIST.md`: one
+  row per TS `Query` method, `Options` field, hook event, incoming control
+  request, top-level export and `SDKMessage` member, with its Rust mapping,
+  status and verifying test.
 - GitHub Actions CI: fmt, clippy `-D warnings`, tests, MSRV check.
 
 ## [0.5.1] - 2026-11-26
