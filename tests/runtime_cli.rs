@@ -54,7 +54,10 @@ drain_stdin
     }
     let prompt: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("prompt.json")).unwrap()).unwrap();
-    assert_eq!(prompt["message"]["content"], "hi");
+    assert_eq!(
+        prompt["message"]["content"],
+        serde_json::json!([{"type": "text", "text": "hi"}])
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

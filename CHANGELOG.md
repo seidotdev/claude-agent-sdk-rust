@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Forked to `seidotdev/claude-agent-sdk-rust`. The crate is now `sei-claude-agent-sdk` (import `sei_claude_agent_sdk`), version 0.6.0, `publish = false`.
 - Parity target moves from the Python SDK to the TypeScript `@anthropic-ai/claude-agent-sdk`.
 - MSRV is 1.89. Removed the unused `tokio-util` dependency.
+- A string prompt to `query`, `stream_query`, `SpareProcess::claim` and `WarmQuery::query` is now sent as one text block (`content: [{type: "text", text}]`), as TS 0.3.352 writes it. `ClaudeAgentClient::query` (Rust-only) still sends a plain string.
 - **Breaking:** output messages now use the `claude-codes` crate's wire types
   (pinned `=2.1.351`, re-exported as `sei_claude_agent_sdk::claude_codes`).
   `Message` is now `#[non_exhaustive] enum Message { Output(ClaudeOutput),

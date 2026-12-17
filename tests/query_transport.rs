@@ -99,7 +99,7 @@ async fn string_query_writes_user_frame_and_closes_stdin_at_once() {
     let users = transport.lock().writes_of("user");
     assert_eq!(
         serde_json::to_string(&users[0]).unwrap(),
-        r#"{"type":"user","session_id":"","message":{"role":"user","content":"hi"},"parent_tool_use_id":null,"client_composed":true}"#
+        r#"{"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"hi"}]},"parent_tool_use_id":null,"client_composed":true}"#
     );
 }
 

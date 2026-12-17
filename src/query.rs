@@ -373,12 +373,12 @@ impl Drop for QuerySession {
     }
 }
 
-/// The user message a string prompt is sent as.
+/// The user message a string prompt is sent as: one text block, as TS writes it.
 fn text_prompt(prompt: String) -> serde_json::Value {
     serde_json::json!({
         "type": "user",
         "session_id": "",
-        "message": {"role": "user", "content": prompt},
+        "message": {"role": "user", "content": [{"type": "text", "text": prompt}]},
         "parent_tool_use_id": null,
     })
 }

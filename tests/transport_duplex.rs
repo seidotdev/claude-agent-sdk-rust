@@ -206,7 +206,9 @@ drain_stdin
         .find(|line| line["type"] == "user")
         .expect("prompt");
     assert_eq!(
-        prompt["message"]["content"].as_str().map(str::len),
+        prompt["message"]["content"][0]["text"]
+            .as_str()
+            .map(str::len),
         Some(PROMPT_BYTES)
     );
     let answer = lines
