@@ -60,38 +60,6 @@ pub(crate) fn projects_dir(env_override: Option<&HashMap<String, String>>) -> Pa
     }
 }
 
-/// Makes the path absolute, resolves symlinks for the longest existing
-/// prefix and normalizes the remainder lexically.
-pub(crate) fn realpath(path: &Path) -> PathBuf {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("/"))
-            .join(path)
-    };
-    if let Ok(resolved) = std::fs::canonicalize(&absolute) {
-        return resolved;
-    }
-    let mut resolved = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::Prefix(_) | Component::RootDir => resolved.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                resolved.pop();
-            }
-            Component::Normal(part) => {
-                resolved.push(part);
-                if let Ok(canonical) = std::fs::canonicalize(&resolved) {
-                    resolved = canonical;
-                }
-            }
-        }
-    }
-    resolved
-}
-
 /// TS `OU`: the resolved directory's real path (its lexical absolute form
 /// when that fails), NFC on macOS (TS `st`).
 pub(crate) fn canonicalize_path(directory: &str) -> String {
@@ -582,13 +550,6 @@ mod tests {
             sanitize_path(&long),
             format!("-x{}-rq304y", "-".repeat(198))
         );
-    }
-
-    #[test]
-    fn realpath_normalizes_missing_suffix() {
-        let base = realpath(&std::env::temp_dir());
-        let missing = base.join("does-not-exist-xyz").join("..").join("other");
-        assert_eq!(realpath(&missing), base.join("other"));
     }
 
     fn projects(platform: Platform, fixed_name: Option<&str>, short_names: bool) -> Projects {
