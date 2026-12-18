@@ -786,19 +786,20 @@ impl ClaudeAgentClient {
     }
 
     /// Rewind tracked files to their state at `user_message_id` (TS
-    /// `rewindFiles`; needs `enable_file_checkpointing`). With `dry_run`
-    /// nothing changes and the result previews the rewind.
+    /// `rewindFiles`; needs `enable_file_checkpointing`). With
+    /// `dry_run: Some(true)` nothing changes and the result previews the
+    /// rewind; `None` leaves `dry_run` out, as TS `rewindFiles(id)`.
     pub async fn rewind_files(
         &self,
         user_message_id: impl Into<String>,
-        dry_run: bool,
+        dry_run: Option<bool>,
     ) -> Result<RewindFilesResult> {
         let mut request = serde_json::json!({
             "subtype": "rewind_files",
             "user_message_id": user_message_id.into(),
         });
-        if dry_run {
-            request["dry_run"] = serde_json::Value::Bool(true);
+        if let Some(dry_run) = dry_run {
+            request["dry_run"] = serde_json::Value::Bool(dry_run);
         }
         self.control_as(request).await
     }
@@ -970,7 +971,9 @@ impl ClaudeAgentClient {
 
     /// Read a file from the session's filesystem, under the Read tool's
     /// permission rules (TS `readFile`). `None` on any failure: permission
-    /// denied, missing file, transport error or not connected.
+    /// denied, missing file, transport error or not connected. An answer
+    /// that does not decode is still returned, as TS returns it unchecked:
+    /// its keys are in [`ReadFileResponse::extra`].
     pub async fn read_file(
         &self,
         path: impl Into<String>,
@@ -984,7 +987,15 @@ impl ClaudeAgentClient {
         if let Some(encoding) = encoding {
             request["encoding"] = serde_json::json!(encoding);
         }
-        self.control_as(request).await.ok()
+        let response = self.control(request).await.ok()?;
+        Some(
+            serde_json::from_value(serde_json::Value::Object(response.clone())).unwrap_or(
+                ReadFileResponse {
+                    extra: response,
+                    ..Default::default()
+                },
+            ),
+        )
     }
 
     /// Reload plugins from disk (TS `reloadPlugins`). With

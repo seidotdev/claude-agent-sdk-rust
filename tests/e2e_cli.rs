@@ -294,7 +294,7 @@ async fn real_claude_cli_answers_query_control_methods() {
     assert!(usage.contains_key("session"), "{usage:?}");
     // No checkpoint for this id: the CLI answers, it does not hang.
     let _ = client
-        .rewind_files("00000000-0000-0000-0000-000000000000", true)
+        .rewind_files("00000000-0000-0000-0000-000000000000", Some(true))
         .await;
     assert!(!client
         .background_tasks(Some("toolu_none".into()))

@@ -302,6 +302,14 @@ async fn read_file_decodes_the_answer_and_maps_errors_to_none() {
     assert_eq!(file.abs_path, "/w/a.png");
     assert_eq!(file.encoding.as_deref(), Some("base64"));
 
+    // TS returns the answer unchecked; one that does not decode is kept.
+    transport.lock().canned.insert(
+        "read_file".into(),
+        json!({"subtype": "success", "response": {"contents": 7, "absPath": "/w/b"}}),
+    );
+    let odd = client.read_file("b", None, None).await.unwrap();
+    assert_eq!(odd.extra["contents"], 7);
+
     transport.lock().canned.insert(
         "read_file".into(),
         json!({"subtype": "error", "error": "permission denied"}),
@@ -405,7 +413,7 @@ async fn rewind_files_sends_dry_run_and_returns_the_result() {
         json!({"canRewind": true, "filesChanged": ["a.rs"], "insertions": 3, "deletions": 1}),
     )
     .await;
-    let result = client.rewind_files("msg-1", true).await.unwrap();
+    let result = client.rewind_files("msg-1", Some(true)).await.unwrap();
     assert_eq!(
         last_request(&transport),
         json!({"subtype": "rewind_files", "user_message_id": "msg-1", "dry_run": true})
@@ -414,7 +422,10 @@ async fn rewind_files_sends_dry_run_and_returns_the_result() {
     assert_eq!(result.files_changed, Some(vec!["a.rs".to_string()]));
     assert_eq!(result.insertions, Some(3));
 
-    client.rewind_files("msg-1", false).await.unwrap();
+    // TS sends `dryRun` as given and leaves it out when unset.
+    client.rewind_files("msg-1", Some(false)).await.unwrap();
+    assert_eq!(last_request(&transport)["dry_run"], false);
+    client.rewind_files("msg-1", None).await.unwrap();
     assert!(last_request(&transport).get("dry_run").is_none());
 }
 
