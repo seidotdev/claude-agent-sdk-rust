@@ -14,7 +14,7 @@ categories = ["api-bindings", "asynchronous"]
 exclude = [".agents/", ".github/"]
 
 [dependencies]
-claude-codes = { version = "=2.1.351", default-features = false, features = ["types"] }
+claude-codes = { version = "=2.1.352", default-features = false, features = ["types"] }
 tokio = { version = "1", features = ["process", "io-util", "sync", "rt-multi-thread", "time", "fs", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
