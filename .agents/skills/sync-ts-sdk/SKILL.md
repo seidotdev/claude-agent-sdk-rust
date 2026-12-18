@@ -187,6 +187,14 @@ open with `[needs-review]` and a body that names every open item.
 
 ## 6. Report
 
+First remove the temp folders this run made, so daily runs do not fill the disk (a paired CLI is
+about 320 MB). Name only the exact paths `mktemp -d` printed; if a shell variable is gone, use the
+path you noted, and skip any folder the run never made. Never a wildcard.
+
+```bash
+rm -rf "$d" "$a" "$t"   # step 2 package, step 3 acorn, step 4 CLI
+```
+
 Your final message is the Paseo task report. A schedule run shows as succeeded whenever the agent
 finishes, so the outcome lives in the report's first line, exactly one of:
 
