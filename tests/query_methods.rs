@@ -731,7 +731,10 @@ async fn reinitialize_answers_replayed_user_dialog_requests() {
     let transport = MockTransport::new();
     let options = ClaudeAgentOptions::builder()
         .on_user_dialog(|request, options| async move {
-            assert_eq!(request.dialog_kind, "refusal_fallback_prompt");
+            assert_eq!(
+                request.dialog_kind.as_deref(),
+                Some("refusal_fallback_prompt")
+            );
             assert_eq!(options.request_id, "dialog-1");
             Ok(Some(UserDialogResult::Completed {
                 result: json!({"choice": "retry"}),

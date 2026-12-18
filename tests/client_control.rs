@@ -7,7 +7,6 @@ use sei_claude_agent_sdk::{
     ClaudeAgentClient, ClaudeAgentOptions, ClaudeSDKError, HookCallback, HookMatcher, Message,
     PermissionResult, StreamEvent,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use support::{
@@ -571,28 +570,14 @@ async fn control_handlers_run_concurrently() {
     assert_eq!(order, vec!["fast", "slow"]);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn control_cancel_request_aborts_the_handler_without_a_response() {
-    struct Flag(Arc<AtomicBool>);
-    impl Drop for Flag {
-        fn drop(&mut self) {
-            self.0.store(true, Ordering::SeqCst);
-        }
-    }
-    let dropped = Arc::new(AtomicBool::new(false));
-    let started = Arc::new(AtomicBool::new(false));
-    let signal = Arc::new(std::sync::Mutex::new(None));
-    let (dropped_in, started_in, signal_in) = (dropped.clone(), started.clone(), signal.clone());
+#[tokio::test]
+async fn control_cancel_request_fires_the_signal_and_the_handler_still_answers() {
+    // TS `handleControlCancelRequest` only aborts the signal; the callback's
+    // answer is still written.
     let options = ClaudeAgentOptions::builder()
-        .can_use_tool(move |_, _, context| {
-            let flag = Flag(dropped_in.clone());
-            *signal_in.lock().unwrap() = Some(context.signal);
-            started_in.store(true, Ordering::SeqCst);
-            async move {
-                let _flag = flag;
-                futures::future::pending::<()>().await;
-                Ok(PermissionResult::allow())
-            }
+        .can_use_tool(|_, _, context| async move {
+            context.signal.aborted().await;
+            Ok(PermissionResult::deny("withdrawn"))
         })
         .build();
     let transport = MockTransport::new();
@@ -600,26 +585,57 @@ async fn control_cancel_request_aborts_the_handler_without_a_response() {
     client.connect().await.unwrap();
 
     transport.push(can_use_tool_request("perm_cancel", "Bash"));
-    let started_check = started.clone();
-    transport
-        .wait_until("callback started", move |_| {
-            started_check.load(Ordering::SeqCst)
-        })
-        .await;
     transport
         .push(serde_json::json!({"type": "control_cancel_request", "request_id": "perm_cancel"}));
-    let dropped_check = dropped.clone();
     transport
-        .wait_until("callback cancelled", move |_| {
-            dropped_check.load(Ordering::SeqCst)
+        .wait_until("answer after cancel", |s| {
+            s.response_for("perm_cancel").is_some()
         })
         .await;
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    assert!(transport.lock().response_for("perm_cancel").is_none());
-    // The callback's TS-style signal fired too.
-    let signal = signal.lock().unwrap().take().unwrap();
-    assert!(signal.is_aborted());
-    signal.aborted().await;
+    assert_eq!(
+        transport.lock().response_for("perm_cancel").unwrap()["response"]["response"],
+        serde_json::json!({"behavior": "deny", "message": "withdrawn", "toolUseID": "toolu_1"})
+    );
+}
+
+#[tokio::test]
+async fn control_requests_are_answered_whatever_their_request_id_and_body() {
+    // TS `handleControlRequest` answers any frame with its `request_id` as
+    // sent (`JSON.stringify` drops an absent one); a missing `request` fails
+    // on TS's `e.request.subtype`.
+    let transport = MockTransport::new();
+    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    client.connect().await.unwrap();
+    transport.push(serde_json::json!({
+        "type": "control_request", "request_id": 7, "request": {"subtype": "zzz"}
+    }));
+    transport.push(serde_json::json!({"type": "control_request", "request": null}));
+    transport
+        .wait_until("both answers", |s| {
+            s.writes_of("control_response").len() == 2
+        })
+        .await;
+    let mut answers: Vec<_> = transport
+        .lock()
+        .writes_of("control_response")
+        .into_iter()
+        .map(|w| w["response"].clone())
+        .collect();
+    answers.sort_by_key(|answer| answer.get("request_id").is_none());
+    assert_eq!(
+        answers,
+        vec![
+            serde_json::json!({
+                "subtype": "error", "request_id": 7,
+                "error": "Unsupported control request subtype: zzz",
+                "error_code": "unsupported_request"
+            }),
+            serde_json::json!({
+                "subtype": "error",
+                "error": "Cannot read properties of null (reading 'subtype')"
+            }),
+        ]
+    );
 }
 
 #[tokio::test]

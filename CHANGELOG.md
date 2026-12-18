@@ -19,8 +19,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ClaudeSDKError::error_code()` also returns TS `code` (Node's errno name for a failed CLI spawn,
   `ENOTEMPTY` for a session folder delete could not empty).
 - **Breaking:** `PermissionUpdate` and `PermissionRuleValue` have a flattened `extra` that keeps
-  unknown keys, `null`s and values of another shape, so `can_use_tool` suggestions returned as
-  `updated_permissions` reach the CLI as they came, as TS sends them.
+  unknown keys, `null`s and values of another shape. `ToolPermissionContext::suggestions` and
+  `PermissionResult::Allow::updated_permissions` are `serde_json::Value`s, passed and sent as
+  given, so echoing the suggestions sends what TS sends. `ToolPermissionContext::request` and
+  `HookContext::request` hold the request as received; the `can_use_tool` callback runs for any
+  `tool_name` and `input`.
+- **Breaking:** `control_cancel_request` only fires the handler's signal, as TS
+  `handleControlCancelRequest` does: the callback keeps running and its answer is sent. Nothing is
+  written after close.
+- **Breaking:** `ElicitationRequest` and `UserDialogRequest` decode any request: their fields are
+  `Option`s and other values go in `extra`. `ElicitationResult::extra` (`_meta` and other keys)
+  is sent as given. `control_{error,success}_response_payload` take an optional request id.
+- Control requests are answered whatever their `request_id` (an absent id is left out), as TS
+  does. A frame without `request` gets TS's "Cannot read properties of undefined (reading
+  'subtype')".
 - **Breaking:** `ToolPermissionContext` has the fields TS passes at runtime (`decision_reason_type`,
   `decision_reason_code`, `server_policy_ask_only`, `plan_floor_ask_only`,
   `checked_call_ask_only`, `ask_only_false_cause`, `turn_in_own_words`, `non_blocking`,

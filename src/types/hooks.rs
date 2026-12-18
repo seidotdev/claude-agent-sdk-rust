@@ -15,6 +15,11 @@ type HookFn = dyn Fn(serde_json::Value, Option<String>, HookContext) -> HookFutu
 pub struct HookContext {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: super::AbortSignal,
+    /// The `hook_callback` request as received. TS passes its `input` and
+    /// `tool_use_id` as they come; the callback gets `null` for an absent
+    /// `input` and `None` for a `tool_use_id` that is not a string, so those
+    /// values are only here.
+    pub request: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone)]
