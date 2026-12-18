@@ -4715,6 +4715,105 @@
    ],
    "fingerprint": "c37874916a7ca827",
    "deep": "ff26fae746eb4483"
+  },
+  {
+   "label": "kpt",
+   "rust": "src/types/config.rs::shadowed_warning_message",
+   "module": "sdk.mjs",
+   "ts": "kpt",
+   "anchor": [
+    "Bare allowedTools entries auto-approve the whole tool"
+   ],
+   "fingerprint": "b8ed5802f9c25491",
+   "deep": "14c574d2b0a4eb1b"
+  },
+  {
+   "label": "_ie",
+   "rust": "src/types/config.rs::can_use_tool_shadowed_warning",
+   "module": "sdk.mjs",
+   "ts": "_ie",
+   "anchor": [
+    "\"CLAUDE_SDK_CAN_USE_TOOL_SHADOWED\""
+   ],
+   "fingerprint": "1f7a41f84b2bc709",
+   "deep": "d5ec56abfbd15c93"
+  },
+  {
+   "label": "ph (Query)",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values",
+   "module": "sdk.mjs",
+   "ts": "ph",
+   "anchor": [
+    "[Query.processControlRequest]"
+   ],
+   "fingerprint": "d869b1f997161ba1",
+   "deep": "99a04bd872c51806"
+  },
+  {
+   "label": "aU",
+   "rust": "src/internal/control.rs::initialize_request",
+   "module": "sdk.mjs",
+   "ts": "aU",
+   "anchor": [
+    "remoteControlMetaKeys"
+   ],
+   "fingerprint": "7b62186315f1f716",
+   "deep": "e968ec9e7d8a91ab"
+  },
+  {
+   "label": "k8e (createSdkMcpServer)",
+   "rust": "src/internal/sdk_mcp.rs::dispatch_builtin",
+   "module": "sdk.mjs",
+   "ts": "k8e",
+   "anchor": [
+    "\"anthropic/alwaysLoad\":!0,..."
+   ],
+   "fingerprint": "20fd52411485451b",
+   "deep": "0bc6e6ef8463e596"
+  },
+  {
+   "label": "McpServer",
+   "rust": "src/internal/sdk_mcp.rs::{dispatch_builtin, run_tool, convert_tool_content}",
+   "module": "sdk.mjs",
+   "ts": "pP",
+   "anchor": [
+    "Input validation error: Invalid arguments for tool"
+   ],
+   "fingerprint": "f8079d4e42ee2a1e",
+   "deep": "dc206da5af7a10b1"
+  },
+  {
+   "label": "Server (MCP)",
+   "rust": "src/internal/sdk_mcp.rs::dispatch_builtin",
+   "module": "sdk.mjs",
+   "ts": "CX",
+   "anchor": [
+    "_oninitialize"
+   ],
+   "fingerprint": "59ef307f0ba9f8a3",
+   "deep": "8833e7a373012066"
+  },
+  {
+   "label": "Protocol (MCP)",
+   "rust": "src/internal/sdk_mcp.rs::handle_request",
+   "module": "sdk.mjs",
+   "ts": "pI",
+   "anchor": [
+    "Failed to send an error response"
+   ],
+   "fingerprint": "34570e3a6056d9f8",
+   "deep": "25bb7c9b5ef50cb7"
+  },
+  {
+   "label": "fq / yD / be (MCP types)",
+   "rust": "src/internal/sdk_mcp.rs::{SUPPORTED_PROTOCOL_VERSIONS, LATEST_PROTOCOL_VERSION, run_tool}",
+   "module": "sdk.mjs",
+   "ts": "Bg",
+   "anchor": [
+    "\"2024-10-07\""
+   ],
+   "fingerprint": "3128ccac3efd7d5c",
+   "deep": "89deae6157982bba"
   }
  ]
 }

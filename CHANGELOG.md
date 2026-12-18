@@ -403,6 +403,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and keeps mtimes rising across `clear()` (TS `fP`).
 - **Breaking:** option-validation errors use TS's messages and order (TS
   `pse`); an empty `resume` no longer satisfies the `continue` check.
+- **Breaking:** removed `PermissionUpdate::to_dict` / `from_dict`. `can_use_tool`
+  `updated_permissions` are sent as they serialize, as TS sends the result as
+  given: no validation, no `"session"` default, no all-or-nothing drop. A
+  suggestion that does not decode is skipped. Added
+  `PermissionUpdateDestination::CliArg`.
+- `CanUseToolShadowedWarning` follows TS `kpt` (rule and text); `skills` adds
+  no implicit `Skill`.
+- Initialize leaves out `hooks` when there are none and a matcher's `matcher`
+  when unset; `sdkMcpServerConfigs` sends only a positive timeout;
+  `hook_on_failure_supported` must be exactly `true`; the hook-guard errors use
+  TS's texts. A hook callback's value is sent as is. Control request ids follow
+  TS.
+- `query` waits for initialize as TS does: 660 s only with a blocking hook or
+  initialize-delivered settings, otherwise no limit.
+  `CLAUDE_CODE_STREAM_CLOSE_TIMEOUT` is no longer read.
+  `ClaudeAgentClient::connect` uses a fixed 60 s (TS `startup()`'s default).
+- **Breaking (in-process MCP):** `mcp_message` and the in-process server answer
+  as TS `pP`/`CX`/`pI`: an unknown server is a control error, a non-request is
+  acknowledged, a cancelled request gets no answer, capabilities are
+  `{tools:{}}`, `tools/*` without tools is "Method not found", protocol
+  `2024-10-07` is accepted, `MCP error -32602` texts, and tool content keeps
+  its MCP shape. `answer_mcp_control_request` returns
+  `Result<Option<Value>, String>`; removed `answer_mcp_message`,
+  `MISSING_SERVER_OR_MESSAGE` and `REQUEST_CANCELLED`.
+- Removed the dead `internal::protocol` and `internal::message_parser` modules.
 
 ## [0.5.1] - 2026-11-26
 
