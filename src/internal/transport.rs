@@ -1666,21 +1666,32 @@ mod tests {
     #[tokio::test]
     async fn cancelled_read_during_stderr_drain_keeps_the_stderr_tail() {
         // A background subshell holds only stderr open past the exit and
-        // writes to it 100ms later, within TS's `Sdt` window.
-        let (dir, script) =
-            fake_cli("(sleep 0.1; echo 'late stderr line' >&2) >/dev/null </dev/null &\nexit 3\n");
+        // writes to it when the test opens `go`, inside TS's `Sdt` window.
+        let (dir, script) = fake_cli(
+            "here=\"$(dirname \"$0\")\"; mkfifo \"$here/go\"\n\
+             (read _ < \"$here/go\"; echo 'late stderr line' >&2) >/dev/null </dev/null &\n\
+             exit 3\n",
+        );
         let mut transport = transport_for(&script);
         transport.connect().await.unwrap();
 
         let mut cancelled = 0;
+        let mut released = false;
         let error = loop {
             match tokio::time::timeout(Duration::from_millis(20), transport.read()).await {
-                Err(_) => cancelled += 1,
+                Err(_) => {
+                    cancelled += 1;
+                    // Once the exit is seen, a dropped read was waiting on the drain.
+                    if !released && *transport.exit_watch().borrow() {
+                        std::fs::write(dir.join("go"), "go\n").unwrap();
+                        released = true;
+                    }
+                }
                 Ok(result) => break result.expect_err("a non-zero exit is an error"),
             }
             assert!(cancelled < 100, "read never finished");
         };
-        assert!(cancelled > 0, "the read was never cancelled mid-drain");
+        assert!(released, "the read was never cancelled mid-drain");
         match error {
             ClaudeSDKError::Process(error) => {
                 assert_eq!(error.exit_code, Some(3));
