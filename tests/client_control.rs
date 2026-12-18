@@ -245,18 +245,6 @@ async fn client_query_requires_explicit_connect() {
 }
 
 #[tokio::test]
-async fn initialization_result_returns_initialize_response_and_clears_on_disconnect() {
-    let transport = MockTransport::new();
-    transport.lock().init_response = Some(serde_json::json!({"commands": [], "output_style": "x"}));
-    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
-    client.connect().await.unwrap();
-    let info = client.initialization_result().await.unwrap();
-    assert_eq!(info.output_style, "x");
-    client.disconnect().await.unwrap();
-    assert!(client.initialization_result().await.is_err());
-}
-
-#[tokio::test]
 async fn client_receive_messages_drains_without_stopping_at_result() {
     let transport = MockTransport::new();
     transport.push(assistant("first"));

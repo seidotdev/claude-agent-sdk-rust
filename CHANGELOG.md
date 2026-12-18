@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `ClaudeAgentClient::connect` returns once `initialize` is written, as TS
+  `query()`. It waits for and checks the answer only when initialize holds the prompt (a hook set
+  to block, or settings or MCP servers sent in initialize); an error answer no longer ends the
+  session.
+- **Breaking:** `initialization_result`, `supported_commands`, `supported_models`,
+  `supported_agents` and `account_info` are async. They wait for the initialize answer and fail
+  with its error; `supported_commands` waits for the answer before it uses the latest
+  `commands_changed` list. After `disconnect` they keep answering from the last session, as TS
+  does after `close`; an answer still pending at close fails with TS's "Query closed before
+  response received".
+- **Breaking (alpha):** after `SpareProcess::claim`, `initialization_result()` waits for the
+  claim's answer and keeps the parked process's answer when the claim is refused or has no
+  `initialize`, as TS `claimSession`.
+- An empty prompt stream with bidirectional needs keeps stdin open for the run when the initialize
+  answer has `resumes_deferred_tool: true`, as TS `sendStream`.
 - **Breaking:** error texts and shapes follow TS. `Display` of every `ClaudeSDKError` is the bare
   message (no `IO error: `, `Serialization error: `, `Session error: `, `MCP error: ` or
   `Control request error: {subtype} - ` prefix), and `ResultError` no longer appends
