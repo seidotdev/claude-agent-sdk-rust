@@ -190,7 +190,8 @@ impl ClaudeAgentClient {
         drop(tx);
         let exit = client.cli_exit.clone();
         let close_result = client.disconnect_with(!abandoned).await;
-        // Unlike TS `close`, the CLI child is gone when this returns.
+        // This Rust-only host API (no TS counterpart) promises the CLI child
+        // is gone when it returns, so hosts can own the process lifecycle.
         if let Some(exit) = exit {
             crate::internal::transport::cli_exited(exit).await;
         }

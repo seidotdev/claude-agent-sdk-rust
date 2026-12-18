@@ -657,46 +657,72 @@ impl Shared {
     }
 
     /// Write every prompt from `stream`, then close stdin once the run ends,
-    /// or at once if the stream was empty (TS `sendStream`). An item TS
-    /// refuses (`gse`) fails it before stdin is closed.
+    /// or at once if the stream was empty (TS `streamInput`, `sendStream`
+    /// with `t = false`). An item TS refuses (`gse`), a failed write or a
+    /// panicking stream (TS: a throwing iterator) fails it and leaves stdin
+    /// open, as TS rethrows before `endInput`.
     pub(crate) async fn stream_input<S>(&self, stream: S) -> Result<()>
+    where
+        S: Stream<Item = Value>,
+    {
+        self.send_stream(stream, false).await
+    }
+
+    /// TS `streamPrompt` as `DU` runs it: a refused item ends the session
+    /// with that error (TS `endForRefusal`); any other failure aborts the
+    /// query (TS `abortController.abort`), which ends the message stream
+    /// with TS `ch()`'s error.
+    pub(crate) async fn stream_prompt<S>(&self, stream: S)
+    where
+        S: Stream<Item = Value>,
+    {
+        if let Err(error) = self.send_stream(stream, true).await {
+            tracing::debug!("prompt stream failed: {error}");
+            self.refuse(ClaudeSDKError::Other(
+                "Claude Code process aborted by user".to_string(),
+            ))
+            .await;
+        }
+    }
+
+    /// TS `sendStream(stream, refuses)`.
+    async fn send_stream<S>(&self, stream: S, refuses: bool) -> Result<()>
     where
         S: Stream<Item = Value>,
     {
         futures::pin_mut!(stream);
         let mut written = 0usize;
         loop {
-            // A panicking prompt stream is like a throwing async iterator:
-            // stop reading it, but still close stdin, or
-            // the CLI would wait for input forever.
             let message = match AssertUnwindSafe(stream.next()).catch_unwind().await {
                 Ok(Some(message)) => message,
                 Ok(None) => break,
                 Err(panic) => {
-                    tracing::error!(
-                        "Prompt stream failed; closing stdin: prompt stream panicked: {}",
+                    return Err(ClaudeSDKError::Other(format!(
+                        "prompt stream panicked: {}",
                         panic_text(&panic).unwrap_or_default()
-                    );
-                    break;
+                    )));
                 }
             };
             if self.is_closed() {
                 break;
             }
             written += 1;
-            let write = self.check_prompt_item(&message)?;
+            let write = match self.check_prompt_item(&message) {
+                Ok(write) => write,
+                Err(error) if refuses => {
+                    self.refuse(error).await;
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            };
             {
                 let mut run = lock(&self.run);
                 run.reopen_run();
                 run.result_received = false;
                 run.clear_ceiling();
             }
-            if !write {
-                continue;
-            }
-            if let Err(error) = self.write_json(&self.stamp(message)).await {
-                tracing::error!("Prompt stream failed; closing stdin: {error}");
-                break;
+            if write {
+                self.write_json(&self.stamp(message)).await?;
             }
         }
         let result = if written > 0 {
@@ -709,17 +735,6 @@ impl Shared {
             tracing::debug!("Error closing input stream: {error}");
         }
         Ok(())
-    }
-
-    /// [`Self::stream_input`] for a prompt (TS `streamPrompt`): a refused
-    /// item ends the session with that error (TS `endForRefusal`).
-    pub(crate) async fn stream_prompt<S>(&self, stream: S)
-    where
-        S: Stream<Item = Value>,
-    {
-        if let Err(error) = self.stream_input(stream).await {
-            self.refuse(error).await;
-        }
     }
 
     /// TS `cleanup(error, {refused: true})`: `error` ends the message stream

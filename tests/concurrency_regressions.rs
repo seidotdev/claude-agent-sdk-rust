@@ -256,8 +256,10 @@ async fn cancelled_connect_leaves_the_client_disconnected_not_wedged() {
     assert!(error.to_string().contains("Not connected"), "{error}");
 }
 
+/// TS `DU`: a prompt stream that throws aborts the query, so the CLI is
+/// ended at once and the message stream ends with TS `ch()`'s error.
 #[tokio::test]
-async fn panicking_prompt_stream_still_closes_stdin() {
+async fn panicking_prompt_stream_aborts_the_session() {
     let transport = MockTransport::new();
     let mut client =
         ClaudeAgentClient::with_transport(ClaudeAgentOptions::default(), transport.boxed())
@@ -275,9 +277,47 @@ async fn panicking_prompt_stream_still_closes_stdin() {
     });
     client.connect_with_stream(prompts).await.unwrap();
     transport
-        .wait_until("stdin closed", |s| s.input_closed)
+        .wait_until("transport aborted", |s| {
+            s.log.contains(&"abort".to_string())
+        })
         .await;
-    assert_eq!(transport.lock().writes_of("user").len(), 1);
+    let state = transport.lock();
+    assert_eq!(state.writes_of("user").len(), 1);
+    assert!(!state.input_closed);
+    drop(state);
+    let mut messages = client.receive_messages();
+    let error = loop {
+        match messages
+            .next()
+            .await
+            .expect("the stream ends with an error")
+        {
+            Ok(_) => continue,
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(error.to_string(), "Claude Code process aborted by user");
+    client.disconnect().await.unwrap();
+}
+
+/// TS `streamInput` rethrows a throwing iterator before `endInput`: the
+/// call fails and stdin stays open.
+#[tokio::test]
+async fn panicking_stream_input_fails_the_call_and_keeps_stdin_open() {
+    let transport = MockTransport::new();
+    let mut client =
+        ClaudeAgentClient::with_transport(ClaudeAgentOptions::default(), transport.boxed())
+            .unwrap();
+    client.connect().await.unwrap();
+    let prompts = futures::stream::iter([1]).map(|_| -> serde_json::Value {
+        panic!("prompt source failed");
+    });
+    let error = client.stream_input(prompts).await.unwrap_err();
+    assert!(
+        error.to_string().contains("prompt source failed"),
+        "{error}"
+    );
+    assert!(!transport.lock().input_closed);
     client.disconnect().await.unwrap();
 }
 

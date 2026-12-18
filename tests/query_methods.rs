@@ -4,10 +4,10 @@
 mod support;
 
 use sei_claude_agent_sdk::{
-    ClaudeAgentClient, ClaudeAgentOptions, ContextUsageCategoryId, ContextUsageDetail,
-    McpPermissionModeOverride, PermissionMode, PermissionResult, ReadFileEncoding,
-    ReloadPluginsOptions, SDKPluginConfig, SettingsUpdateSource, ThinkingDisplayOverride,
-    UserDialogResult,
+    ClaudeAgentClient, ClaudeAgentOptions, ContextUsageCategoryId, ContextUsageCategoryKind,
+    ContextUsageDetail, McpPermissionModeOverride, PermissionMode, PermissionResult,
+    ReadFileEncoding, ReloadPluginsOptions, SDKPluginConfig, SettingsUpdateSource,
+    ThinkingDisplayOverride, UserDialogResult,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -233,11 +233,12 @@ async fn get_context_usage_sends_detail() {
             "categories": [
                 {"id": "free_space", "name": "Free space", "tokens": 90, "color": "gray", "kind": "free"},
                 {"id": "future_row", "name": "New", "tokens": 1, "color": "red", "kind": "used"},
-                {"name": "Messages", "tokens": 9, "color": "blue", "kind": "used"}
+                {"name": "Messages", "tokens": 9, "kind": "used", "isDeferred": false}
             ],
             "totalTokens": 10, "maxTokens": 100, "rawMaxTokens": 100,
             "percentage": 10.0, "model": "m", "isAutoCompactEnabled": true,
-            "memoryFiles": [], "mcpTools": [], "agents": [], "gridRows": []
+            "memoryFiles": [], "mcpTools": [], "agents": [], "gridRows": [],
+            "apiUsage": {"input_tokens": 3}
         }),
     )
     .await;
@@ -259,6 +260,14 @@ async fn get_context_usage_sends_detail() {
             None
         ]
     );
+    // TS returns the answer as is: a row without `color` and keys this
+    // crate does not name survive.
+    assert_eq!(
+        usage.categories[2].kind,
+        Some(ContextUsageCategoryKind::Used)
+    );
+    assert_eq!(usage.categories[2].color, None);
+    assert_eq!(usage.extra["apiUsage"], json!({"input_tokens": 3}));
     client.get_context_usage(None).await.unwrap();
     assert_eq!(
         last_request(&transport),

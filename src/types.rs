@@ -904,6 +904,19 @@ open_string_enum! {
     }
 }
 
+open_string_enum! {
+    /// `SDKContextUsageCategory.kind`: what the row is.
+    pub enum ContextUsageCategoryKind {
+        Used => "used",
+        Free => "free",
+        Buffer => "buffer",
+        Deferred => "deferred",
+    }
+}
+
+/// One row of [`ContextUsageResponse::categories`]. TS `getContextUsage`
+/// returns the CLI's answer as is, so keys this type does not name are kept
+/// in `extra`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextUsageCategory {
@@ -913,9 +926,15 @@ pub struct ContextUsageCategory {
     pub id: Option<ContextUsageCategoryId>,
     pub name: String,
     pub tokens: i32,
-    pub color: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// What the row is; classify rows on this, not on `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ContextUsageCategoryKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_deferred: Option<bool>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -944,6 +963,10 @@ pub struct ContextUsageResponse {
     pub slash_commands: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills: Option<serde_json::Value>,
+    /// The rest of the CLI's answer (e.g. `messageBreakdown`, `apiUsage`),
+    /// which TS returns as is.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 // MCP Server Status Config (tagged enum)

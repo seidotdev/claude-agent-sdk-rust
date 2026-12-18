@@ -5,11 +5,12 @@ use sei_claude_agent_sdk::{
     get_subagent_messages, get_subagent_messages_from_store, initialize_server, list_sessions,
     list_sessions_from_store, list_subagents, list_subagents_from_store, query_messages,
     rename_session, rename_session_via_store, tag_session, tag_session_via_store,
-    tool_with_annotations, ContextUsageCategory, ContextUsageResponse, ForkSessionResult,
-    ListSessionsOptions, LocalForkSessionResult, MCPToolAnnotations, McpServerInfo,
-    McpServerStatus, McpStatusResponse, McpToolAnnotations, McpToolInfo, SDKSessionInfo,
-    SDKSessionMessage, SdkMcpTool, SessionInfo, SessionMessage, SessionMutationOptions,
-    SessionQueryOptions, SimpleMCPServer, StderrCallback, TS_SDK_PARITY_VERSION, VERSION,
+    tool_with_annotations, ContextUsageCategory, ContextUsageCategoryKind, ContextUsageResponse,
+    ForkSessionResult, ListSessionsOptions, LocalForkSessionResult, MCPToolAnnotations,
+    McpServerInfo, McpServerStatus, McpStatusResponse, McpToolAnnotations, McpToolInfo,
+    SDKSessionInfo, SDKSessionMessage, SdkMcpTool, SessionInfo, SessionMessage,
+    SessionMutationOptions, SessionQueryOptions, SimpleMCPServer, StderrCallback,
+    TS_SDK_PARITY_VERSION, VERSION,
 };
 
 #[test]
@@ -80,8 +81,10 @@ fn session_helpers_are_exported_at_crate_root() {
             id: None,
             name: "messages".to_string(),
             tokens: 12,
-            color: "blue".to_string(),
+            kind: Some(ContextUsageCategoryKind::Used),
+            color: Some("blue".to_string()),
             is_deferred: Some(false),
+            extra: Default::default(),
         }],
         total_tokens: 12,
         max_tokens: 200_000,
@@ -99,6 +102,7 @@ fn session_helpers_are_exported_at_crate_root() {
         system_prompt_sections: Some(Vec::new()),
         slash_commands: Some(serde_json::json!({})),
         skills: Some(serde_json::json!({})),
+        extra: Default::default(),
     };
     assert_eq!(usage.categories[0].name, "messages");
     let payload = serde_json::to_value(&usage).unwrap();
