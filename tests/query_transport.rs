@@ -343,6 +343,36 @@ async fn empty_prompt_stream_closes_stdin_at_once() {
     assert!(messages.unwrap().is_empty());
 }
 
+/// TS `sendStream`: with no prompt, a session whose initialize answer says
+/// it resumes a deferred tool runs anyway, so stdin stays open for the run.
+#[tokio::test]
+async fn empty_prompt_stream_waits_for_a_resumed_deferred_tool_run() {
+    let transport = MockTransport::new();
+    transport.lock().init_response =
+        Some(serde_json::json!({"commands": [], "resumes_deferred_tool": true}));
+    let query = query_stream_messages_with_transport(
+        futures::stream::empty(),
+        Some(hook_options()),
+        transport.boxed(),
+    );
+    let script = async {
+        transport.push(session_state("running", true));
+        transport.push(result_frame());
+        transport
+            .wait_until("result read", |s| s.position("read:result").is_some())
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!transport.lock().input_closed);
+        transport.push(session_state("idle", true));
+        transport
+            .wait_until("stdin closed at idle", |s| s.input_closed)
+            .await;
+        transport.push_item(ReadItem::Eof);
+    };
+    let (messages, ()) = tokio::join!(query, script);
+    assert_eq!(messages.unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn query_raises_result_error_after_an_error_result() {
     let transport = MockTransport::new();

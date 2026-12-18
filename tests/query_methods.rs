@@ -189,20 +189,20 @@ async fn init_accessors_decode_the_initialize_response_and_track_commands_change
             .unwrap();
     client.connect().await.unwrap();
 
-    let init = client.initialization_result().unwrap();
+    let init = client.initialization_result().await.unwrap();
     assert_eq!(init.extra["hooks_applied"], true);
     assert_eq!(init.available_output_styles, vec!["default"]);
-    let models = client.supported_models().unwrap();
+    let models = client.supported_models().await.unwrap();
     assert_eq!(models[0].display_name, "Sonnet");
     assert_eq!(models[0].supported_effort_levels.as_ref().unwrap().len(), 2);
     assert_eq!(
-        client.supported_agents().unwrap()[0].model.as_deref(),
+        client.supported_agents().await.unwrap()[0].model.as_deref(),
         Some("haiku")
     );
-    let account = client.account_info().unwrap();
+    let account = client.account_info().await.unwrap();
     assert_eq!(account.email.as_deref(), Some("a@example.com"));
     assert_eq!(account.api_provider.as_deref(), Some("firstParty"));
-    let commands = client.supported_commands().unwrap();
+    let commands = client.supported_commands().await.unwrap();
     assert_eq!(commands[0].argument_hint, "<pr>");
     assert_eq!(commands[0].builtin, Some(true));
 
@@ -211,7 +211,7 @@ async fn init_accessors_decode_the_initialize_response_and_track_commands_change
         "commands": [{"name": "deploy", "description": "Deploy", "argumentHint": ""}]
     }));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client.supported_commands().unwrap()[0].name != "deploy" {
+    while client.supported_commands().await.unwrap()[0].name != "deploy" {
         assert!(
             tokio::time::Instant::now() < deadline,
             "commands_changed not applied"
@@ -220,7 +220,7 @@ async fn init_accessors_decode_the_initialize_response_and_track_commands_change
     }
     // The first initialize response is kept.
     assert_eq!(
-        client.initialization_result().unwrap().commands[0].name,
+        client.initialization_result().await.unwrap().commands[0].name,
         "review"
     );
 }

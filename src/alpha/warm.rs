@@ -105,10 +105,18 @@ pub async fn startup_with_transport(
 
 async fn warm(mut client: ClaudeAgentClient, timeout_ms: Option<u64>) -> Result<WarmQuery> {
     let hooks = client.observe_startup_hooks();
-    // `connect` is cancel-safe: a timed-out start is closed in the background.
-    tokio::select! {
-        connected = client.connect() => connected?,
-        expired = startup_clock(hooks, timeout_ms) => return Err(expired),
+    // TS `startup` races `initializationResult()`; `connect` is cancel-safe.
+    let initialized = async {
+        client.connect().await?;
+        client.initialization().await.map(drop)
+    };
+    let outcome = tokio::select! {
+        initialized = initialized => initialized,
+        expired = startup_clock(hooks, timeout_ms) => Err(expired),
+    };
+    if let Err(error) = outcome {
+        let _ = client.disconnect().await;
+        return Err(error);
     }
     Ok(WarmQuery { client })
 }
@@ -533,9 +541,10 @@ impl SpareProcess {
     /// closed and the process exits; `claimed` gives the reason. Start the
     /// session with `query()` instead.
     ///
-    /// The session's [`ClaudeAgentClient::initialization_result`] describes
-    /// the claimed session once `claimed` has settled with the claim
-    /// accepted; before that it describes the parked process.
+    /// The session's [`ClaudeAgentClient::initialization_result`] waits for
+    /// the claim's answer, then describes the claimed session (the parked
+    /// process when the claim is refused or its answer has no `initialize`),
+    /// as TS `claimSession`.
     ///
     /// Fails when called a second time, when the spare was closed or has
     /// exited, or when `settings` has a key that governs hooks; in that
@@ -628,6 +637,8 @@ impl SpareProcess {
             flag(before),
         );
         let claimed = shared.start_control_request(claim);
+        // TS `claimSession`: `initialization` now waits for the claim.
+        let parked = shared.replace_initialization(None);
         let model = start(
             options.model.is_some(),
             json!({"subtype": "set_model", "model": options.model}),
@@ -646,11 +657,11 @@ impl SpareProcess {
         };
 
         let state = Arc::clone(&self.state);
-        let init = client.initialization_map();
         tokio::spawn(async move {
             let response = match claimed.await {
                 Ok(response) => response,
                 Err(error) => {
+                    shared.replace_initialization(parked);
                     // TS `zn()`: the CLI answers the prompt and exits.
                     let _ = shared.end_input().await;
                     state.settle(Err(ClaimError::new(reason(&error), None)));
@@ -675,17 +686,21 @@ impl SpareProcess {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
             };
-            if let Some(Value::Object(mut claimed_init)) = response.get("initialize").cloned() {
-                let mut stored = init.lock().unwrap_or_else(|e| e.into_inner());
-                for key in APPLIED_KEYS {
-                    if claimed_init.get(key).is_none_or(Value::is_null) {
-                        if let Some(value) = stored.as_ref().and_then(|init| init.get(key)) {
-                            claimed_init.insert(key.to_string(), value.clone());
+            let initialization = match response.get("initialize").cloned() {
+                Some(Value::Object(mut claimed_init)) => {
+                    let parked = parked.as_ref().and_then(|outcome| outcome.as_ref().ok());
+                    for key in APPLIED_KEYS {
+                        if claimed_init.get(key).is_none_or(Value::is_null) {
+                            if let Some(value) = parked.and_then(|init| init.get(key)) {
+                                claimed_init.insert(key.to_string(), value.clone());
+                            }
                         }
                     }
+                    Some(Ok(claimed_init))
                 }
-                *stored = Some(claimed_init);
-            }
+                _ => parked,
+            };
+            shared.replace_initialization(initialization);
             let settings = if held {
                 let (before, after) = futures::join!(answer(overlay_before), answer(overlay_after));
                 Some(before.and(after))

@@ -11,8 +11,8 @@ use futures::StreamExt;
 use sei_claude_agent_sdk::claude_codes::ClaudeOutput;
 use sei_claude_agent_sdk::session_store::{SessionKey, SessionStore, SessionStoreEntry};
 use sei_claude_agent_sdk::{
-    query_messages_with_transport, ClaudeAgentClient, ClaudeAgentOptions, Message, Result,
-    SessionStoreFlushMode,
+    query_messages_with_transport, ClaudeAgentClient, ClaudeAgentOptions, HookCallback,
+    HookMatcher, Message, Result, SessionStoreFlushMode,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -234,18 +234,26 @@ async fn panicking_store_in_one_shot_query_still_delivers_the_result() {
 #[tokio::test]
 async fn cancelled_connect_leaves_the_client_disconnected_not_wedged() {
     let transport = MockTransport::new();
-    // The CLI never answers initialize.
+    // The CLI never answers initialize, which holds the prompt (a hook set
+    // to block), so `connect` waits for it.
     transport.lock().init_response = None;
-    let mut client =
-        ClaudeAgentClient::with_transport(ClaudeAgentOptions::default(), transport.boxed())
-            .unwrap();
+    let options = ClaudeAgentOptions::builder()
+        .hook(
+            "PreToolUse",
+            HookMatcher::new(HookCallback::new(|_, _, _| async {
+                Ok(serde_json::json!({}))
+            }))
+            .on_failure("block"),
+        )
+        .build();
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
 
     let outcome = tokio::time::timeout(Duration::from_millis(200), client.connect()).await;
     assert!(outcome.is_err(), "connect should still be waiting");
 
     // The half-started session is torn down, not left behind.
     transport.wait_until("transport closed", |s| s.closed).await;
-    assert!(client.initialization_result().is_err());
+    assert!(client.initialization_result().await.is_err());
     // A later connect must not report success over a dead session.
     let reconnect = client.connect().await;
     assert!(

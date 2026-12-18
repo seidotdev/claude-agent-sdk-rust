@@ -374,6 +374,8 @@ pub(crate) struct Shared {
     startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
     /// TS `cleanupCause`: the error the session ended with, if any.
     cleanup_cause: Mutex<Option<ClaudeSDKError>>,
+    /// TS `this.initialization`: the initialize outcome, `None` while owed.
+    initialization: watch::Sender<Option<Result<JsonMap>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -699,7 +701,13 @@ impl Shared {
                 break;
             }
         }
-        let result = if written > 0 {
+        // TS: with no prompt, a session that resumes a deferred tool still
+        // runs, so stdin waits for its end too.
+        let result = if written > 0
+            || (self.bidirectional
+                && self.initialization().await.is_ok_and(|answer| {
+                    answer.get("resumes_deferred_tool") == Some(&Value::Bool(true))
+                })) {
             self.wait_for_result_and_end_input().await
         } else {
             lock(&self.run).run_final = true;
@@ -817,6 +825,67 @@ impl Shared {
     pub(crate) fn latest_commands(&self) -> Option<Value> {
         lock(&self.latest_commands).clone()
     }
+
+    /// Wait for the initialize outcome (TS `await this.initialization`);
+    /// each caller gets its own copy of an error.
+    pub(crate) async fn initialization(&self) -> Result<JsonMap> {
+        let mut outcome = self.initialization.subscribe();
+        let outcome = outcome
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| query_closed_error())?;
+        match &*outcome {
+            Some(Ok(answer)) => Ok(answer.clone()),
+            Some(Err(error)) => Err(clone_error(error)),
+            None => unreachable!("waited for an outcome"),
+        }
+    }
+
+    /// Replace the initialize outcome (a `prewarm` claim), returning the
+    /// previous one.
+    pub(crate) fn replace_initialization(
+        &self,
+        outcome: Option<Result<JsonMap>>,
+    ) -> Option<Result<JsonMap>> {
+        self.initialization.send_replace(outcome)
+    }
+
+    /// Wait for the initialize response and check it as TS
+    /// `initialize({first: true})` does, then record the outcome for
+    /// [`Self::initialization`]. A `deadline` (see `initialize_deadline`)
+    /// ends the wait with its error. A failed check or the deadline closes
+    /// the transport at once, as TS `cleanup(error, {refused: true})`; an
+    /// error answer changes nothing else.
+    async fn finish_initialize(
+        &self,
+        call: Result<PendingCall>,
+        deadline: Option<(Duration, &'static str)>,
+    ) -> Result<JsonMap> {
+        let outcome = async {
+            let answer = self.finish_control_request(call?, None);
+            let response = match deadline {
+                Some((limit, message)) => match tokio::time::timeout(limit, answer).await {
+                    Ok(answer) => answer?,
+                    Err(_) => {
+                        let error = ClaudeSDKError::Other(message.to_string());
+                        self.refuse(clone_error(&error)).await;
+                        return Err(error);
+                    }
+                },
+                None => answer.await?,
+            };
+            if let Err(error) = self.check_initialize(&response, true) {
+                self.refuse(clone_error(&error)).await;
+                return Err(error);
+            }
+            Ok(response)
+        }
+        .await;
+        self.initialization.send_replace(Some(
+            outcome.as_ref().map(JsonMap::clone).map_err(clone_error),
+        ));
+        outcome
+    }
 }
 
 /// Forgets a control request whose wait stopped early (see
@@ -930,6 +999,7 @@ impl Runtime {
             refusal: Mutex::new(None),
             startup_hooks,
             cleanup_cause: Mutex::new(None),
+            initialization: watch::Sender::new(None),
         });
         let init = InitCall {
             call: shared.begin_control_request(init_request),
@@ -973,34 +1043,15 @@ impl Runtime {
 
     /// Wait for the initialize response and check that a fail-closed hook
     /// configuration and the delivered fields are honored (TS
-    /// `initialize({first: true})`). A `deadline` (see
-    /// `initialize_deadline`) ends the wait with its error. A failed check or
-    /// the deadline closes the transport at once, as TS
-    /// `cleanup(error, {refused: true})`; other failures leave the close to
+    /// `initialize({first: true})`; see [`Shared::finish_initialize`]).
+    /// Failures other than a failed check or the deadline leave the close to
     /// the caller.
     pub(crate) async fn finish_initialize(
         &self,
         init: InitCall,
         deadline: Option<(Duration, &'static str)>,
     ) -> Result<JsonMap> {
-        let shared = self.shared();
-        let answer = shared.finish_control_request(init.call?, None);
-        let response = match deadline {
-            Some((limit, message)) => match tokio::time::timeout(limit, answer).await {
-                Ok(answer) => answer?,
-                Err(_) => {
-                    let error = ClaudeSDKError::Other(message.to_string());
-                    shared.refuse(clone_error(&error)).await;
-                    return Err(error);
-                }
-            },
-            None => answer.await?,
-        };
-        if let Err(error) = shared.check_initialize(&response, true) {
-            shared.refuse(clone_error(&error)).await;
-            return Err(error);
-        }
-        Ok(response)
+        self.shared().finish_initialize(init.call, deadline).await
     }
 
     /// TS `initialize` when no prompt waits for it: the answer is checked in
@@ -1009,16 +1060,8 @@ impl Runtime {
     pub(crate) fn spawn_initialize(&self, init: InitCall) {
         let shared = Arc::clone(self.shared());
         self.spawn_background(async move {
-            let Ok(call) = init.call else {
-                return;
-            };
-            match shared.finish_control_request(call, None).await {
-                Ok(response) => {
-                    if let Err(error) = shared.check_initialize(&response, true) {
-                        shared.refuse(error).await;
-                    }
-                }
-                Err(error) => tracing::debug!("initialize failed: {error}"),
+            if let Err(error) = shared.finish_initialize(init.call, None).await {
+                tracing::debug!("initialize failed: {error}");
             }
         });
     }

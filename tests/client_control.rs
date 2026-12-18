@@ -230,7 +230,10 @@ async fn client_query_requires_explicit_connect() {
 
     let err = client.query("hi").await.expect_err("not connected");
     assert!(err.to_string().contains("Not connected"));
-    let err = client.initialization_result().expect_err("not connected");
+    let err = client
+        .initialization_result()
+        .await
+        .expect_err("not connected");
     assert!(err.is_connection_error());
     let err = client
         .receive_response()
@@ -247,10 +250,10 @@ async fn initialization_result_returns_initialize_response_and_clears_on_disconn
     transport.lock().init_response = Some(serde_json::json!({"commands": [], "output_style": "x"}));
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
     client.connect().await.unwrap();
-    let info = client.initialization_result().unwrap();
+    let info = client.initialization_result().await.unwrap();
     assert_eq!(info.output_style, "x");
     client.disconnect().await.unwrap();
-    assert!(client.initialization_result().is_err());
+    assert!(client.initialization_result().await.is_err());
 }
 
 #[tokio::test]
@@ -866,11 +869,88 @@ async fn pending_initialize_fails_with_the_result_error() {
     transport.push(error_result_frame());
     transport.push_item(ReadItem::ProcessExit(1));
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
-    let err = client.connect().await.unwrap_err();
+    // Nothing waits for the answer (no prompt hold): the session ends with
+    // the result error, and the pending initialize fails with it.
+    client.connect().await.unwrap();
+    let err = client.initialization_result().await.unwrap_err();
     assert!(err.as_result_error().is_some(), "{err:?}");
-    // The failed connect tore the session down.
+}
+
+/// The request id of the connect-time initialize, once it is written.
+async fn initialize_id(transport: &MockTransport) -> String {
+    transport
+        .wait_until("initialize", |s| !s.writes.is_empty())
+        .await;
+    transport.lock().writes_of("control_request")[0]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// TS `query()`: an error answer to initialize does not end the session;
+/// only `initializationResult()` and the getters that await it fail.
+#[tokio::test]
+async fn initialize_error_answer_fails_the_getters_and_leaves_the_session_usable() {
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    transport.lock().auto_control_responses = true;
+    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    client.connect().await.unwrap();
+    transport.push(serde_json::json!({
+        "type": "system", "subtype": "commands_changed", "session_id": "s", "uuid": "u",
+        "commands": [{"name": "deploy", "description": "Deploy", "argumentHint": ""}]
+    }));
+    let id = initialize_id(&transport).await;
+    transport.push(serde_json::json!({
+        "type": "control_response",
+        "response": {"subtype": "error", "request_id": id, "error": "no auth"}
+    }));
+
+    let err = client.initialization_result().await.unwrap_err();
+    assert!(
+        matches!(err, ClaudeSDKError::ControlRequest { .. }),
+        "{err:?}"
+    );
+    assert_eq!(err.to_string(), "no auth");
+    // TS `supportedCommands` awaits the answer before `commands_changed`.
+    assert_eq!(
+        client.supported_commands().await.unwrap_err().to_string(),
+        "no auth"
+    );
+    assert_eq!(
+        client.account_info().await.unwrap_err().to_string(),
+        "no auth"
+    );
+
+    client.interrupt().await.unwrap();
+    client.query("hi").await.unwrap();
+    transport.push(assistant("hello"));
+    transport.push(result_frame());
+    let messages = client.collect_response().await.unwrap();
+    assert!(matches!(
+        messages.last(),
+        Some(Message::Output(ClaudeOutput::Result(_)))
+    ));
+}
+
+/// With a prompt hold `connect` still waits for the answer, and an error
+/// answer ends the session (TS `promptHold` rejects into `cleanup`).
+#[tokio::test]
+async fn held_connect_fails_on_an_initialize_error_answer() {
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    let mut client = make_client(blocking_hook_options(), &transport);
+    let answer = async {
+        let id = initialize_id(&transport).await;
+        transport.push(serde_json::json!({
+            "type": "control_response",
+            "response": {"subtype": "error", "request_id": id, "error": "no auth"}
+        }));
+    };
+    let (connected, ()) = tokio::join!(client.connect(), answer);
+    assert_eq!(connected.unwrap_err().to_string(), "no auth");
     assert!(transport.lock().closed);
-    assert!(client.initialization_result().is_err());
+    assert!(client.query("hi").await.is_err());
 }
 
 fn blocking_hook_options() -> ClaudeAgentOptions {
@@ -1007,17 +1087,27 @@ async fn receive_response_stream_does_not_borrow_the_client() {
     assert_eq!(messages.len(), 1);
 }
 
-/// TS `query()` puts no limit on initialize unless it holds the prompt for
-/// it (then `dh + _se`, 660 s, as `query` does).
+/// TS `query()` with no prompt hold: nothing waits for the initialize
+/// answer, the prompt follows the request at once, and
+/// `initializationResult()` waits for the answer without a limit.
 #[tokio::test(start_paused = true)]
-async fn connect_waits_for_initialize_without_a_limit() {
+async fn prompt_follows_initialize_whose_answer_has_no_limit() {
     let transport = MockTransport::new();
     transport.lock().init_response = None;
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    tokio::time::timeout(Duration::from_secs(5), client.connect())
+        .await
+        .expect("connect does not wait for the answer")
+        .unwrap();
+    client.query("hi").await.unwrap();
+    assert_eq!(
+        transport.lock().log,
+        ["write:control_request", "write:user"]
+    );
     assert!(
-        tokio::time::timeout(Duration::from_secs(3600), client.connect())
+        tokio::time::timeout(Duration::from_secs(3600), client.initialization_result())
             .await
             .is_err(),
-        "connect gave up on initialize"
+        "initialization_result gave up on initialize"
     );
 }

@@ -284,7 +284,10 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
         "{log:?}"
     );
     assert_eq!(transport.lock().writes_of("user").len(), 1);
-    assert_eq!(client.initialization_result().unwrap().commands.len(), 1);
+    assert_eq!(
+        client.initialization_result().await.unwrap().commands.len(),
+        1
+    );
     assert!(spare.claim("again", claim_at("/work")).await.is_err());
 }
 
@@ -295,6 +298,12 @@ async fn refused_claim_answers_the_prompt_with_not_claimed() {
     let client = spare.claim("hi", claim_at("/work")).await.unwrap();
     // Without an overlay the prompt goes before the claim's answer, as TS.
     assert_eq!(transport.lock().writes_of("user").len(), 1);
+    // TS `claimSession`: the initialize answer now waits for the claim's.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), client.initialization_result())
+            .await
+            .is_err()
+    );
     let claim_id = transport
         .lock()
         .writes_of("control_request")
@@ -316,6 +325,9 @@ async fn refused_claim_answers_the_prompt_with_not_claimed() {
         .unwrap_err();
     assert_eq!(error.message, "not_a_spare: no claim awaited");
     assert!(error.claim.is_none());
+    // A refused claim leaves the parked process's answer.
+    let parked = tokio::time::timeout(WAIT, client.initialization_result()).await;
+    assert!(parked.unwrap().unwrap().commands.is_empty());
     let messages: Vec<_> = client.receive_response().collect().await;
     assert!(
         format!("{messages:?}").contains("not_claimed"),
