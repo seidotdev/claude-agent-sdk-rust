@@ -244,7 +244,7 @@ async fn validates_uuid_and_reports_missing_session() {
     let invalid = import_session_to_store("../../etc/passwd", &handle, Default::default())
         .await
         .unwrap_err();
-    assert!(invalid.to_string().contains("Invalid session_id"));
+    assert!(invalid.to_string().contains("Invalid sessionId"));
 
     let missing = import_session_to_store(
         SESSION_ID,
@@ -304,6 +304,14 @@ async fn import_spreads_the_sidecar_over_the_discriminator_and_skips_bad_lines()
     std::fs::write(subagents.join("agent-b.meta.json"), "{not json").unwrap();
     write_jsonl(&subagents.join("agent-c.jsonl"), &[entry(3)]);
     std::fs::write(subagents.join("agent-c.meta.json"), "[1, 2]").unwrap();
+    for (agent, sidecar) in [
+        ("d", r#""ab""#),
+        ("e", r#"{"z":0,"1":5,"type":"x"}"#),
+        ("f", "7"),
+    ] {
+        write_jsonl(&subagents.join(format!("agent-{agent}.jsonl")), &[entry(4)]);
+        std::fs::write(subagents.join(format!("agent-{agent}.meta.json")), sidecar).unwrap();
+    }
 
     let store = InMemorySessionStore::new();
     let handle = SessionStoreHandle::new(store.clone());
@@ -333,12 +341,22 @@ async fn import_spreads_the_sidecar_over_the_discriminator_and_skips_bad_lines()
         ]
     );
     assert_eq!(store.get_entries(key("b")).await, vec![entry(2)]);
-    let c = store.get_entries(key("c")).await;
-    assert_eq!(c[1], json_entry(r#"{"0":1,"1":2,"type":"agent_metadata"}"#));
-    assert_eq!(
-        c[1].keys().map(String::as_str).collect::<Vec<_>>(),
-        ["0", "1", "type"]
-    );
+    // A JS spread copies an array's items and a string's units by index,
+    // and index keys come first.
+    for (agent, expected) in [
+        ("c", r#"{"0":1,"1":2,"type":"agent_metadata"}"#),
+        ("d", r#"{"0":"a","1":"b","type":"agent_metadata"}"#),
+        ("e", r#"{"1":5,"type":"x","z":0}"#),
+        ("f", r#"{"type":"agent_metadata"}"#),
+    ] {
+        let meta = store.get_entries(key(agent)).await.remove(1);
+        let expected = json_entry(expected);
+        assert_eq!(meta, expected);
+        assert!(
+            meta.keys().eq(expected.keys()),
+            "key order of agent-{agent}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -353,5 +371,5 @@ async fn import_invalid_session_id_is_rejected() {
     )
     .await
     .unwrap_err();
-    assert!(err.to_string().contains("Invalid session_id"));
+    assert!(err.to_string().contains("Invalid sessionId"));
 }

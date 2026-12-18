@@ -448,6 +448,8 @@ async fn main() -> sei_claude_agent_sdk::Result<()> {
         limit: None,
         offset: None,
         include_system_messages: false,
+        include_fired_prompts: false,
+        include_command_rows: None,
     };
     if let Some(info) = get_session_info(id, &query).await? {
         println!("{info:?}");

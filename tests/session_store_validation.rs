@@ -154,7 +154,9 @@ async fn list_sessions_from_store_requires_list_sessions_support() {
     let err = list_sessions_from_store(&handle, None, None, 0)
         .await
         .expect_err("list_sessions_from_store should require list_sessions");
-    assert!(err.to_string().contains("list_sessions"));
+    assert!(err
+        .to_string()
+        .contains("sessionStore.listSessions is not implemented"));
 }
 
 #[tokio::test]

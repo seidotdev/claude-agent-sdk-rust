@@ -71,6 +71,8 @@ fn query_opts(session_id: &str) -> SessionQueryOptions {
         limit: None,
         offset: None,
         include_system_messages: false,
+        include_fired_prompts: false,
+        include_command_rows: None,
     }
 }
 
@@ -281,8 +283,10 @@ async fn list_sessions_sorts_pages_and_skips_non_uuid_files() {
                 json!({"type": "user", "uuid": "u", "message": {"content": format!("prompt {idx}")}}),
             ],
         );
+        // 0.6 ms past the second: TS reads `stat.mtime.getTime()`, which rounds.
         let mtime = std::time::SystemTime::UNIX_EPOCH
-            + std::time::Duration::from_secs(1_700_000_000 + idx * 10);
+            + std::time::Duration::from_secs(1_700_000_000 + idx * 10)
+            + std::time::Duration::from_micros(600);
         std::fs::File::options()
             .write(true)
             .open(&path)
@@ -301,7 +305,7 @@ async fn list_sessions_sorts_pages_and_skips_non_uuid_files() {
         .unwrap();
     let listed: Vec<_> = all.iter().map(|info| info.session_id.clone()).collect();
     assert_eq!(listed, vec![ids[2].clone(), ids[1].clone(), ids[0].clone()]);
-    assert_eq!(all[0].last_modified, 1_700_000_020_000);
+    assert_eq!(all[0].last_modified, 1_700_000_020_001);
 
     let page = list_sessions(&ListSessionsOptions {
         limit: Some(1),
@@ -539,7 +543,7 @@ async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
     let err = rename_session("bad", "x", &mutation_opts("bad"))
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("Invalid session_id: bad"));
+    assert!(err.to_string().contains("Invalid sessionId: bad"));
     assert_eq!(err.error_code(), None);
 
     let missing = new_id();
@@ -693,7 +697,7 @@ async fn subagent_messages_keep_sidechain_lines_and_read_meta_sidecar() {
             json!({"type": "user", "uuid": "s1", "isSidechain": true, "sessionId": session_id,
                    "message": {"content": "sub prompt"}}),
             json!({"type": "progress", "uuid": "p1", "parentUuid": "s1", "isSidechain": true}),
-            json!({"type": "assistant", "uuid": "s2", "parentUuid": "p1", "isSidechain": true,
+            json!({"type": "assistant", "uuid": "s2", "parentUuid": "s1", "isSidechain": true,
                    "message": {"content": [{"type": "text", "text": "sub answer"}]}}),
             json!({"type": "agent-name", "agentName": "x"}),
         ],
@@ -769,6 +773,15 @@ async fn directory_scoping_and_long_path_prefix_fallback() {
         &[json!({"type": "user", "uuid": "b1", "message": {"content": "b one"}})],
     );
 
+    // A transcript in project-a's folder that records project/a, another
+    // directory with the same folder name, is not listed for project-a.
+    let same_name = root.join("project").join("a");
+    std::fs::create_dir_all(&same_name).unwrap();
+    write_jsonl(
+        &project_dir_for(&config, &project_a).join(format!("{}.jsonl", new_id())),
+        &[json!({"type": "user", "uuid": "c1", "cwd": same_name, "message": {"content": "c"}})],
+    );
+
     let sessions = list_sessions(&ListSessionsOptions {
         directory: Some(project_a.to_string_lossy().to_string()),
         ..Default::default()
@@ -785,17 +798,29 @@ async fn directory_scoping_and_long_path_prefix_fallback() {
     );
 
     // A >200-char project path whose on-disk dir carries a different hash
-    // suffix (Bun.hash vs simpleHash) is still found by prefix.
+    // suffix (Bun.hash vs simpleHash) is still found by prefix, when a
+    // transcript there records that path; not one that records another
+    // path with the same first 200 characters.
     let long = root.join("x".repeat(240));
     let key = sei_claude_agent_sdk::project_key_for_directory(Some(&long));
     assert!(key.len() > 200);
-    let on_disk = config
-        .join("projects")
-        .join(format!("{}-otherhash", &key[..200]));
     let long_session = new_id();
     write_jsonl(
-        &on_disk.join(format!("{long_session}.jsonl")),
-        &[json!({"type": "user", "uuid": "l1", "message": {"content": "long"}})],
+        &config
+            .join("projects")
+            .join(format!("{}-otherhash", &key[..200]))
+            .join(format!("{long_session}.jsonl")),
+        &[json!({"type": "user", "uuid": "l1", "cwd": long, "message": {"content": "long"}})],
+    );
+    write_jsonl(
+        &config
+            .join("projects")
+            .join(format!("{}-elsewhere", &key[..200]))
+            .join(format!("{}.jsonl", new_id())),
+        &[
+            json!({"type": "user", "uuid": "l2", "cwd": root.join(format!("{}y", "x".repeat(239))),
+            "message": {"content": "other"}}),
+        ],
     );
     let sessions = list_sessions(&ListSessionsOptions {
         directory: Some(long.to_string_lossy().to_string()),
@@ -1035,10 +1060,13 @@ async fn fork_builds_fork_lines() {
     assert!(err.to_string().contains(&format!(
         "Message {missing} not found in session {session_id}"
     )));
+    // TS does not check that upToMessageId is a UUID; it is just not found.
     let err = fork_session(&session_id, &opts, Some("not-a-uuid"), None)
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("Invalid up_to_message_id"));
+    assert!(err.to_string().contains(&format!(
+        "Message not-a-uuid not found in session {session_id}"
+    )));
     let err = fork_session(&missing, &opts, None, None).await.unwrap_err();
     assert!(err.to_string().contains(&format!(
         "Session {missing} not found in project directory for {}",
@@ -1085,6 +1113,15 @@ async fn archive_programmatic_filter_and_system_messages() {
     write_jsonl(
         &project.join(format!("{sdk}.jsonl")),
         &[user(&sdk, json!({"entrypoint": "sdk-ts"}))],
+    );
+    // Handed over to `human`, whose transcript has entries: not listed.
+    let handed_over = new_id();
+    write_jsonl(
+        &project.join(format!("{handed_over}.jsonl")),
+        &[
+            user(&handed_over, json!({})),
+            json!({"type": "continued-in", "continuedInSessionId": human}),
+        ],
     );
     let before = std::fs::read(&transcript).unwrap();
 

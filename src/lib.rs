@@ -149,8 +149,8 @@ pub use sessions::{
     import_session_to_store, list_sessions, list_sessions_from_store, list_subagents,
     list_subagents_from_store, rename_session, rename_session_via_store, tag_session,
     tag_session_via_store, unarchive_session, ForkSessionResult, ImportSessionOptions,
-    ListSessionsOptions, LocalForkSessionResult, SDKSessionInfo, SDKSessionMessage, SessionInfo,
-    SessionMessage, SessionMutationOptions, SessionQueryOptions,
+    IncludeCommandRows, ListSessionsOptions, LocalForkSessionResult, SDKSessionInfo,
+    SDKSessionMessage, SessionInfo, SessionMessage, SessionMutationOptions, SessionQueryOptions,
 };
 
 // Store adapters call this inside append() (TS `foldSessionSummary`).

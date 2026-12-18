@@ -2911,6 +2911,1492 @@
    ],
    "fingerprint": "bc894102bc624f44",
    "deep": "67cfe0718dcbe6d3"
+  },
+  {
+   "label": "F2",
+   "rust": "src/sessions/chain.rs::read_transcript, src/internal/sessions_fs.rs::non_empty, src/internal/sessions_fs.rs::get_session_messages",
+   "module": "sdk.mjs",
+   "ts": "F2",
+   "anchor": [
+    "CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP?"
+   ],
+   "fingerprint": "6bf135ad42bc75e7",
+   "deep": "14e7ef61c67d3fa6"
+  },
+  {
+   "label": "BY",
+   "rust": "src/internal/sessions_fs.rs::get_subagent_messages",
+   "module": "sdk.mjs",
+   "ts": "BY",
+   "anchor": [
+    "\"utf-8\");"
+   ],
+   "fingerprint": "71ac5e61ada4d6e9",
+   "deep": "5234ce9569bf308f"
+  },
+  {
+   "label": "aD",
+   "rust": "src/sessions/chain.rs::session_messages, src/sessions/chain.rs::parse_subagent_rows, src/sessions/chain.rs::subagent_messages",
+   "module": "sdk.mjs",
+   "ts": "aD",
+   "anchor": [
+    "\"assistant\"))"
+   ],
+   "fingerprint": "b4c8553c0eb5c414",
+   "deep": "f4ed1b4235b7de5a"
+  },
+  {
+   "label": "Rc",
+   "rust": "src/sessions/chain.rs::Found, src/sessions/chain.rs::build_chain",
+   "module": "sdk.mjs",
+   "ts": "Rc",
+   "anchor": [
+    "\"\")??-"
+   ],
+   "fingerprint": "4f4fee945f921f77",
+   "deep": "33869c2e9f9ee47a"
+  },
+  {
+   "label": "Uv",
+   "rust": "src/sessions/chain.rs::recover_orphans",
+   "module": "sdk.mjs",
+   "ts": "Uv",
+   "anchor": [
+    "\"id\"))"
+   ],
+   "fingerprint": "596df72cb1f91d2e",
+   "deep": "b4ccbb10caff1a89"
+  },
+  {
+   "label": "lE",
+   "rust": "src/sessions/chain.rs::DENIAL_KINDS, src/sessions/chain.rs::to_message",
+   "module": "sdk.mjs",
+   "ts": "lE",
+   "anchor": [
+    "\"in_project\""
+   ],
+   "fingerprint": "d7843b6dc7c1fbc9",
+   "deep": "308f9b6306e75d92"
+  },
+  {
+   "label": "$Ve",
+   "rust": "src/sessions/chain.rs::Parsed, src/sessions/chain.rs::read_tail",
+   "module": "sdk.mjs",
+   "ts": "$Ve",
+   "anchor": [
+    ",0)+1;"
+   ],
+   "fingerprint": "b92134f51b22a8d1",
+   "deep": "eadfab4b7a67214d"
+  },
+  {
+   "label": "DK",
+   "rust": "src/sessions/chain.rs::Parsed, src/sessions/chain.rs::read_post_boundary",
+   "module": "sdk.mjs",
+   "ts": "DK",
+   "anchor": [
+    "\"transcript ranged read failed\""
+   ],
+   "fingerprint": "c3315d56a47b281b",
+   "deep": "022a98ec9f108602"
+  },
+  {
+   "label": "iE",
+   "rust": "src/sessions/chain.rs::message_id",
+   "module": "sdk.mjs",
+   "ts": "iE",
+   "anchor": [
+    "\"string\"",
+    "id;return"
+   ],
+   "fingerprint": "664aebaa5940e7eb",
+   "deep": "462343ffc1f74898"
+  },
+  {
+   "label": "Mv",
+   "rust": "src/sessions/chain.rs::is_tool_result_row",
+   "module": "sdk.mjs",
+   "ts": "Mv",
+   "anchor": [
+    "\"tool_result\")}"
+   ],
+   "fingerprint": "1b60528d86a34122",
+   "deep": "af6f28a265fbfdbb"
+  },
+  {
+   "label": "ra (sessions)",
+   "rust": "src/sessions/chain.rs::block_ids",
+   "module": "sdk.mjs",
+   "ts": "ra",
+   "anchor": [
+    "[];for",
+    ".content;"
+   ],
+   "fingerprint": "e2dd2bd2a7d5b2bf",
+   "deep": "b81b9fc2c54bae4a"
+  },
+  {
+   "label": "uc (sessions)",
+   "rust": "src/sessions/chain.rs::preserved_count",
+   "module": "sdk.mjs",
+   "ts": "uc",
+   "anchor": [
+    "\"uuids\"in"
+   ],
+   "fingerprint": "51569ba570fc4d93",
+   "deep": "f43af0103406529e"
+  },
+  {
+   "label": "KK",
+   "rust": "src/sessions/chain.rs::is_plain_boundary",
+   "module": "sdk.mjs",
+   "ts": "KK",
+   "anchor": [
+    ").length===0}"
+   ],
+   "fingerprint": "86f8018bcdf870f4",
+   "deep": "d8014d09b0dc57a1"
+  },
+  {
+   "label": "N2",
+   "rust": "src/sessions/chain.rs::is_queued_command",
+   "module": "sdk.mjs",
+   "ts": "N2",
+   "anchor": [
+    "\"queued_command\"}"
+   ],
+   "fingerprint": "c35a2fdc22f34d86",
+   "deep": "f555621c550a2d8c"
+  },
+  {
+   "label": "M2",
+   "rust": "src/sessions/chain.rs::is_local_command",
+   "module": "sdk.mjs",
+   "ts": "M2",
+   "anchor": [
+    "\"local_command\""
+   ],
+   "fingerprint": "e7cdbe745a54bd68",
+   "deep": "cd9078db05d3ded5"
+  },
+  {
+   "label": "Ec",
+   "rust": "src/sessions/chain.rs::is_host_assistant",
+   "module": "sdk.mjs",
+   "ts": "Ec",
+   "anchor": [
+    "\"assistant\"&&(Array"
+   ],
+   "fingerprint": "49a7300118d7c0ba",
+   "deep": "a01f5a45c1d2a772"
+  },
+  {
+   "label": "cc",
+   "rust": "src/sessions/chain.rs::relink_late_results",
+   "module": "sdk.mjs",
+   "ts": "cc",
+   "anchor": [
+    "uuid})"
+   ],
+   "fingerprint": "d30cf64912259332",
+   "deep": "970b0147ccca6712"
+  },
+  {
+   "label": "oE",
+   "rust": "src/sessions/chain.rs::relink",
+   "module": "sdk.mjs",
+   "ts": "oE",
+   "anchor": [
+    ")?.delete"
+   ],
+   "fingerprint": "aa1372df900f71f1",
+   "deep": "cfc907fcb372536e"
+  },
+  {
+   "label": "jK",
+   "rust": "src/sessions/chain.rs::recover_orphans",
+   "module": "sdk.mjs",
+   "ts": "jK",
+   "anchor": [
+    "uuid)??0"
+   ],
+   "fingerprint": "f7c0f9f4c31e3965",
+   "deep": "f0d5539ef68d9159"
+  },
+  {
+   "label": "LVe",
+   "rust": "src/sessions/chain.rs::trailing_rows",
+   "module": "sdk.mjs",
+   "ts": "LVe",
+   "anchor": [
+    "\"\")?-1"
+   ],
+   "fingerprint": "64df200a624ff2cc",
+   "deep": "8d89978947ae422a"
+  },
+  {
+   "label": "GS",
+   "rust": "src/sessions/chain.rs::trailing_rows, src/sessions/chain.rs::add_host_rows",
+   "module": "sdk.mjs",
+   "ts": "GS",
+   "anchor": [
+    "\"user\")]"
+   ],
+   "fingerprint": "98cf11d3be4bee47",
+   "deep": "c928055d66ab45da"
+  },
+  {
+   "label": "jS",
+   "rust": "src/sessions/chain.rs::trailing_rows, src/sessions/chain.rs::add_hosted_runs",
+   "module": "sdk.mjs",
+   "ts": "jS",
+   "anchor": [
+    "\"attachment\"&&("
+   ],
+   "fingerprint": "1cbfdafbbcdf046c",
+   "deep": "49c48df4d992d9d7"
+  },
+  {
+   "label": "Fv",
+   "rust": "src/sessions/chain.rs::command_tag, src/sessions/chain.rs::mark_rows",
+   "module": "sdk.mjs",
+   "ts": "Fv",
+   "anchor": [
+    ")??!1)"
+   ],
+   "fingerprint": "dbf81d8c78517b56",
+   "deep": "7c8ee5eca2866e59"
+  },
+  {
+   "label": "pv",
+   "rust": "src/sessions/chain.rs::command_tag",
+   "module": "sdk.mjs",
+   "ts": "pv",
+   "anchor": [
+    "\"text\")?."
+   ],
+   "fingerprint": "c5d52d9bd988069b",
+   "deep": "8c8ad4adb21ef292"
+  },
+  {
+   "label": "DVe",
+   "rust": "src/sessions/chain.rs::completed_commands",
+   "module": "sdk.mjs",
+   "ts": "DVe",
+   "anchor": [
+    "\"caveat\")"
+   ],
+   "fingerprint": "ccaee46aa6f50cc4",
+   "deep": "43d96f4e48aad5b8"
+  },
+  {
+   "label": "NK",
+   "rust": "src/sessions/chain.rs::is_interruption",
+   "module": "sdk.mjs",
+   "ts": "NK",
+   "anchor": [
+    "\"user\")return!"
+   ],
+   "fingerprint": "c0be3fb3a236911e",
+   "deep": "54d231e9ef0b115f"
+  },
+  {
+   "label": "vVe",
+   "rust": "src/sessions/chain.rs::replied",
+   "module": "sdk.mjs",
+   "ts": "vVe",
+   "anchor": [
+    "\"reply\""
+   ],
+   "fingerprint": "66c9256f8b1977f4",
+   "deep": "470fd3573aedaa07"
+  },
+  {
+   "label": "v2",
+   "rust": "src/sessions/chain.rs::Delivered, src/sessions/chain.rs::DeliveryLog, src/sessions/chain.rs::record",
+   "module": "sdk.mjs",
+   "ts": "v2",
+   "anchor": [
+    "\"remove\""
+   ],
+   "fingerprint": "0d23ef5b743a30cb",
+   "deep": "09d30cc43e505163"
+  },
+  {
+   "label": "D2",
+   "rust": "src/sessions/chain.rs::Delivered, src/sessions/chain.rs::DeliveryLog, src/sessions/chain.rs::finish",
+   "module": "sdk.mjs",
+   "ts": "D2",
+   "anchor": [
+    "mixed)"
+   ],
+   "fingerprint": "c9fb1fc2a0594224",
+   "deep": "529844cd1a211e00"
+  },
+  {
+   "label": "MK",
+   "rust": "src/sessions/chain.rs::queued_command",
+   "module": "sdk.mjs",
+   "ts": "MK",
+   "anchor": [
+    "\"queued_command\"?"
+   ],
+   "fingerprint": "076dee5e358e2a22",
+   "deep": "afd4cf5aa1bfc71f"
+  },
+  {
+   "label": "UK",
+   "rust": "src/sessions/chain.rs::queued_field",
+   "module": "sdk.mjs",
+   "ts": "UK",
+   "anchor": [
+    "&&Reflect.get"
+   ],
+   "fingerprint": "29032657b263145c",
+   "deep": "6897d514173f383a"
+  },
+  {
+   "label": "k2",
+   "rust": "src/sessions/chain.rs::DeliveryLog",
+   "module": "sdk.mjs",
+   "ts": "k2",
+   "anchor": [
+    ",mixed"
+   ],
+   "fingerprint": "3fcefd5cba32521a",
+   "deep": "10f195a100d8cd4f"
+  },
+  {
+   "label": "IVe",
+   "rust": "src/sessions/chain.rs::delivered_rows",
+   "module": "sdk.mjs",
+   "ts": "IVe",
+   "anchor": [
+    "\"delivery:\""
+   ],
+   "fingerprint": "23adcd0452689b49",
+   "deep": "a5d93f80ecc779d1"
+  },
+  {
+   "label": "RGe",
+   "rust": "src/sessions/chain.rs::shown_origin",
+   "module": "sdk.mjs",
+   "ts": "RGe",
+   "anchor": [
+    "\"peer\")"
+   ],
+   "fingerprint": "410cc1182f6460b2",
+   "deep": "30b01faf5909c36d"
+  },
+  {
+   "label": "lv",
+   "rust": "src/sessions/chain.rs::shown_origin",
+   "module": "sdk.mjs",
+   "ts": "lv",
+   "anchor": [
+    "udsInboxEnabled:!"
+   ],
+   "fingerprint": "87837dd3a317b88d",
+   "deep": "d56df8ca1b1fecc5"
+  },
+  {
+   "label": "LT",
+   "rust": "src/sessions/chain.rs::normalize_origin",
+   "module": "sdk.mjs",
+   "ts": "LT",
+   "anchor": [
+    "\"mcp-task\""
+   ],
+   "fingerprint": "d416841e57912f36",
+   "deep": "29bbd77461f2b2a2"
+  },
+  {
+   "label": "hGe",
+   "rust": "src/sessions/chain.rs::is_forwarded_intent",
+   "module": "sdk.mjs",
+   "ts": "hGe",
+   "anchor": [
+    "\"typed\""
+   ],
+   "fingerprint": "02c1d06de3ef36cf",
+   "deep": "1e0967ed5cd0b497"
+  },
+  {
+   "label": "PVe",
+   "rust": "src/sessions/chain.rs::queued_prompt_row",
+   "module": "sdk.mjs",
+   "ts": "PVe",
+   "anchor": [
+    "\"user\",uuid"
+   ],
+   "fingerprint": "ace1bcb143ec2189",
+   "deep": "a4291fae75f87c7e"
+  },
+  {
+   "label": "y1",
+   "rust": "src/sessions/chain.rs::mark_rows",
+   "module": "sdk.mjs",
+   "ts": "y1",
+   "anchor": [
+    "{uuid:"
+   ],
+   "fingerprint": "5d7e5958f73f5f89",
+   "deep": "4cca25b0c0d7aa19"
+  },
+  {
+   "label": "E1",
+   "rust": "src/sessions/chain.rs::mark_rows",
+   "module": "sdk.mjs",
+   "ts": "E1",
+   "anchor": [
+    "\"plugin\"&&"
+   ],
+   "fingerprint": "83f4b503b8458246",
+   "deep": "f21178b05b8e6d4d"
+  },
+  {
+   "label": "Pz",
+   "rust": "src/sessions/chain.rs::mark_rows",
+   "module": "sdk.mjs",
+   "ts": "Pz",
+   "anchor": [
+    "\"task-notification\"?"
+   ],
+   "fingerprint": "bbbbdadf03056620",
+   "deep": "a432b3d8546e51c2"
+  },
+  {
+   "label": "aE",
+   "rust": "src/sessions/chain.rs::is_visible",
+   "module": "sdk.mjs",
+   "ts": "aE",
+   "anchor": [
+    "\"assistant\");else"
+   ],
+   "fingerprint": "168584bd81629052",
+   "deep": "82256ecd446276ca"
+  },
+  {
+   "label": "NVe",
+   "rust": "src/sessions/chain.rs::is_visible, src/sessions/chain.rs::command_rows",
+   "module": "sdk.mjs",
+   "ts": "NVe",
+   "anchor": [
+    "\"all\"||("
+   ],
+   "fingerprint": "9586aaff4fd16620",
+   "deep": "fcfe938dece1eff0"
+  },
+  {
+   "label": "WS",
+   "rust": "src/sessions/chain.rs::is_visible, src/sessions/chain.rs::show_hosted_calls",
+   "module": "sdk.mjs",
+   "ts": "WS",
+   "anchor": [
+    "\"id\")??"
+   ],
+   "fingerprint": "f0c0576a9e6f565c",
+   "deep": "f4ac4d24477b1dac"
+  },
+  {
+   "label": "k1",
+   "rust": "src/sessions/chain.rs::closes_quiet_turn",
+   "module": "sdk.mjs",
+   "ts": "k1",
+   "anchor": [
+    "content))"
+   ],
+   "fingerprint": "0d30d83093f7944f",
+   "deep": "4f68e893cd70d082"
+  },
+  {
+   "label": "uv",
+   "rust": "src/sessions/chain.rs::is_slash_command",
+   "module": "sdk.mjs",
+   "ts": "uv",
+   "anchor": [
+    "\"/\");if(!Array"
+   ],
+   "fingerprint": "8601c78e38c1855a",
+   "deep": "3e5da9cf5f9ca398"
+  },
+  {
+   "label": "C1",
+   "rust": "src/sessions/chain.rs::host_content",
+   "module": "sdk.mjs",
+   "ts": "C1",
+   "anchor": [
+    "type)));"
+   ],
+   "fingerprint": "744f12c542b065fe",
+   "deep": "7a906bc9d1742a87"
+  },
+  {
+   "label": "y2",
+   "rust": "src/sessions/chain.rs::file_refusal",
+   "module": "sdk.mjs",
+   "ts": "y2",
+   "anchor": [
+    "\"too_large\":"
+   ],
+   "fingerprint": "b2ee05225e55ab2e",
+   "deep": "ff5d014e6ec7a062"
+  },
+  {
+   "label": "YK",
+   "rust": "src/sessions/chain.rs::refused_by",
+   "module": "sdk.mjs",
+   "ts": "YK",
+   "anchor": [
+    "\"rule\""
+   ],
+   "fingerprint": "0ed666b4103313e8",
+   "deep": "8d7dd32c38600f44"
+  },
+  {
+   "label": "kz",
+   "rust": "src/sessions/chain.rs::remedy",
+   "module": "sdk.mjs",
+   "ts": "kz",
+   "anchor": [
+    "\"allow_rule\""
+   ],
+   "fingerprint": "dafdc099d9bdc503",
+   "deep": "e546fc32af7ae830"
+  },
+  {
+   "label": "R2",
+   "rust": "src/sessions/chain.rs::for_claude",
+   "module": "sdk.mjs",
+   "ts": "R2",
+   "anchor": [
+    ".every",
+    "!==\"\"&&"
+   ],
+   "fingerprint": "4f038c4cff3b68ed",
+   "deep": "f9cff5b2feea46b7"
+  },
+  {
+   "label": "O2",
+   "rust": "src/sessions/chain.rs::denial_words",
+   "module": "sdk.mjs",
+   "ts": "O2",
+   "anchor": [
+    "\"\"&&{lead"
+   ],
+   "fingerprint": "4c6f1a6a20103455",
+   "deep": "d177fb3c6791e829"
+  },
+  {
+   "label": "C2",
+   "rust": "src/sessions/chain.rs::result_parts",
+   "module": "sdk.mjs",
+   "ts": "C2",
+   "anchor": [
+    "?.kind)"
+   ],
+   "fingerprint": "8f52d89aa1e8e55d",
+   "deep": "3d5914effaa618c3"
+  },
+  {
+   "label": "GK",
+   "rust": "src/sessions/chain.rs::input_changed",
+   "module": "sdk.mjs",
+   "ts": "GK",
+   "anchor": [
+    "\"sources\""
+   ],
+   "fingerprint": "022c5bc1f1eec251",
+   "deep": "40280958cbc91556"
+  },
+  {
+   "label": "x1",
+   "rust": "src/sessions/chain.rs::artifact_link",
+   "module": "sdk.mjs",
+   "ts": "x1",
+   "anchor": [
+    "\"boolean\"?"
+   ],
+   "fingerprint": "5f07f0c7a18a72e8",
+   "deep": "076ac8935b460856"
+  },
+  {
+   "label": "bGe",
+   "rust": "src/sessions/chain.rs::to_message",
+   "module": "sdk.mjs",
+   "ts": "bGe",
+   "anchor": [
+    ",updated"
+   ],
+   "fingerprint": "19125f34dc0f6e15",
+   "deep": "c11d001252f130df"
+  },
+  {
+   "label": "T1",
+   "rust": "src/sessions/chain.rs::strip_firing_banner",
+   "module": "sdk.mjs",
+   "ts": "T1",
+   "anchor": [
+    "/^ {2}/gm"
+   ],
+   "fingerprint": "4c81c1f28c682ef9",
+   "deep": "dd370a7dee9b612b"
+  },
+  {
+   "label": "w1",
+   "rust": "src/sessions/chain.rs::fired_prompt_fields",
+   "module": "sdk.mjs",
+   "ts": "w1",
+   "anchor": [
+    "`))}:{"
+   ],
+   "fingerprint": "0bbd0c8fa8209f70",
+   "deep": "4bdc5c84525a56e9"
+  },
+  {
+   "label": "YS",
+   "rust": "src/sessions/chain.rs::fired_prompt_fields",
+   "module": "sdk.mjs",
+   "ts": "YS",
+   "anchor": [
+    ".text]"
+   ],
+   "fingerprint": "b895efb835e00795",
+   "deep": "acfa4e7ee55dceec"
+  },
+  {
+   "label": "U2",
+   "rust": "src/sessions/chain.rs::session_messages",
+   "module": "sdk.mjs",
+   "ts": "U2",
+   "anchor": [
+    ".leaf,"
+   ],
+   "fingerprint": "7a43e605dd9c2e2c",
+   "deep": "cd9fbb5ed1b41547"
+  },
+  {
+   "label": "L2",
+   "rust": "src/sessions/chain.rs::store_session_messages",
+   "module": "sdk.mjs",
+   "ts": "L2",
+   "anchor": [
+    "\"user\"",
+    "();for"
+   ],
+   "fingerprint": "51e85d202821f0f2",
+   "deep": "4ba8641dfc2a8a49"
+  },
+  {
+   "label": "Vf",
+   "rust": "src/sessions/chain.rs::is_host_row",
+   "module": "sdk.mjs",
+   "ts": "Vf",
+   "anchor": [
+    "\"host-row\""
+   ],
+   "fingerprint": "9e81778205ccc78e",
+   "deep": "3ab33537c5b28daf"
+  },
+  {
+   "label": "af",
+   "rust": "src/sessions/chain.rs::fold_voice_call",
+   "module": "sdk.mjs",
+   "ts": "af",
+   "anchor": [
+    "\"user\",message:{role"
+   ],
+   "fingerprint": "3768d66e34d1a24b",
+   "deep": "17bbfaf2c46fa4e6"
+  },
+  {
+   "label": "P2",
+   "rust": "src/sessions/chain.rs::Parsed, src/sessions/chain.rs::parse_transcript",
+   "module": "sdk.mjs",
+   "ts": "P2",
+   "anchor": [
+    "\"compact_boundary\"){"
+   ],
+   "fingerprint": "0efbe57796ea26b9",
+   "deep": "d9b8ad79d768b2ff"
+  },
+  {
+   "label": "ow",
+   "rust": "src/sessions/chain.rs::SKIP_PRECOMPACT_ABOVE",
+   "module": "sdk.mjs",
+   "ts": "ow",
+   "anchor": [
+    "5242880"
+   ],
+   "fingerprint": "ff4880e140629b71",
+   "deep": "efa38584eec36b44"
+  },
+  {
+   "label": "sE",
+   "rust": "src/sessions/chain.rs::CHUNK",
+   "module": "sdk.mjs",
+   "ts": "sE",
+   "anchor": [
+    "4194304"
+   ],
+   "fingerprint": "67399793f7311369",
+   "deep": "eb7842731e65ce0e"
+  },
+  {
+   "label": "q_",
+   "rust": "src/sessions/chain.rs::starts_with_at",
+   "module": "sdk.mjs",
+   "ts": "q_",
+   "anchor": [
+    "length)==="
+   ],
+   "fingerprint": "1327ea5d81d80fee",
+   "deep": "605f766baf8a7d55"
+  },
+  {
+   "label": "wK",
+   "rust": "src/sessions/chain.rs::boundary_kind",
+   "module": "sdk.mjs",
+   "ts": "wK",
+   "anchor": [
+    "\"compact_boundary\")return"
+   ],
+   "fingerprint": "c7d2a176779c9a84",
+   "deep": "bf29035be50819d6"
+  },
+  {
+   "label": "xK",
+   "rust": "src/sessions/chain.rs::LoadState",
+   "module": "sdk.mjs",
+   "ts": "xK",
+   "anchor": [
+    "\"keep\",lastSnapSrc"
+   ],
+   "fingerprint": "cf0533bce59ac2e0",
+   "deep": "26f98a93c0f191b1"
+  },
+  {
+   "label": "gK",
+   "rust": "src/sessions/chain.rs::join_carry",
+   "module": "sdk.mjs",
+   "ts": "gK",
+   "anchor": [
+    "carryLen<"
+   ],
+   "fingerprint": "a0cb871521087ffa",
+   "deep": "1eaf950b29877d3e"
+  },
+  {
+   "label": "KT",
+   "rust": "src/sessions/chain.rs::scan",
+   "module": "sdk.mjs",
+   "ts": "KT",
+   "anchor": [
+    ",trailStart"
+   ],
+   "fingerprint": "1078a2c8bacdc1b1",
+   "deep": "d870f717d9e8d5c2"
+  },
+  {
+   "label": "jT",
+   "rust": "src/sessions/chain.rs::keep_snapshot",
+   "module": "sdk.mjs",
+   "ts": "jT",
+   "anchor": [
+    ".lastSnapBuf"
+   ],
+   "fingerprint": "5aa89b1379e41842",
+   "deep": "bdbb1f86cd1857e8"
+  },
+  {
+   "label": "GT",
+   "rust": "src/sessions/chain.rs::keep_tail",
+   "module": "sdk.mjs",
+   "ts": "GT",
+   "anchor": [
+    "carryBuf="
+   ],
+   "fingerprint": "0bb83732db2a60c5",
+   "deep": "67ce0e9f5fa6e3d7"
+  },
+  {
+   "label": "WT",
+   "rust": "src/sessions/chain.rs::finish",
+   "module": "sdk.mjs",
+   "ts": "WT",
+   "anchor": [
+    ".len>0"
+   ],
+   "fingerprint": "6e910e4fd4c363a2",
+   "deep": "c7456f55522f46cc"
+  },
+  {
+   "label": "vK",
+   "rust": "src/sessions/chain.rs::post_boundary",
+   "module": "sdk.mjs",
+   "ts": "vK",
+   "anchor": [
+    "\"keep\"),"
+   ],
+   "fingerprint": "ae64004d6fde2f57",
+   "deep": "74fbdcb4c596fefe"
+  },
+  {
+   "label": "HVe",
+   "rust": "src/sessions/chain.rs::tail_is_complete",
+   "module": "sdk.mjs",
+   "ts": "HVe",
+   "anchor": [
+    "\"assistant\"&&!"
+   ],
+   "fingerprint": "87aa11cd4ded7be1",
+   "deep": "9fddbb9a8a56dcdc"
+  },
+  {
+   "label": "Ce (sessions)",
+   "rust": "src/sessions/chain.rs::env_flag",
+   "module": "sdk.mjs",
+   "ts": "Ce",
+   "anchor": [
+    "\"yes\","
+   ],
+   "fingerprint": "b39a9ad380337b72",
+   "deep": "7ce115f87b5b231e"
+  },
+  {
+   "label": "hYe",
+   "rust": "src/sessions/chain.rs::parse_subagent_rows",
+   "module": "sdk.mjs",
+   "ts": "hYe",
+   "anchor": [
+    "\"compact_boundary\")&&"
+   ],
+   "fingerprint": "4db6533bbf3c1412",
+   "deep": "d3ff1af5b7e0acca"
+  },
+  {
+   "label": "egt",
+   "rust": "src/sessions/chain.rs::subagent_rows_from_entries",
+   "module": "sdk.mjs",
+   "ts": "egt",
+   "anchor": [
+    "\"/\").at(-1)==="
+   ],
+   "fingerprint": "e43335a10d530846",
+   "deep": "f9a3f6c98c0cc7bd"
+  },
+  {
+   "label": "_Ye",
+   "rust": "src/sessions/chain.rs::subagent_chain",
+   "module": "sdk.mjs",
+   "ts": "_Ye",
+   "anchor": [
+    "\"cancelled\"||"
+   ],
+   "fingerprint": "230ac2ddb23c9a07",
+   "deep": "17dee48cd78f4750"
+  },
+  {
+   "label": "Ye",
+   "rust": "src/sessions/js.rs::is_object_like",
+   "module": "sdk.mjs",
+   "ts": "Tl",
+   "anchor": [
+    "\"object\"",
+    "!==null}"
+   ],
+   "fingerprint": "5fe7ce5b20d5cd4a",
+   "deep": "2d58be08588606c2"
+  },
+  {
+   "label": "at",
+   "rust": "src/sessions/paths.rs::is_valid_uuid",
+   "module": "sdk.mjs",
+   "ts": "at",
+   "anchor": [
+    ":null}",
+    "!==\"string\")return"
+   ],
+   "fingerprint": "68a186a31ba8326d",
+   "deep": "268f965f585fd5fb"
+  },
+  {
+   "label": "st",
+   "rust": "src/sessions/paths.rs::canonicalize_path, src/sessions/paths.rs::darwin_nfc, src/sessions/paths.rs::resolve",
+   "module": "sdk.mjs",
+   "ts": "st",
+   "anchor": [
+    "valueOf())"
+   ],
+   "fingerprint": "e597eb3f090b5f53",
+   "deep": "5bd2e9ac5abcb70a"
+  },
+  {
+   "label": "NT",
+   "rust": "src/sessions/paths.rs::SHORT_NAME_LIMIT",
+   "module": "sdk.mjs",
+   "ts": "NT",
+   "anchor": [
+    "143"
+   ],
+   "fingerprint": "1c275b6ac50af934",
+   "deep": "7903f2d0dc1030dd"
+  },
+  {
+   "label": "QT",
+   "rust": "src/sessions/paths.rs::paths_ignore_case",
+   "module": "sdk.mjs",
+   "ts": "QT",
+   "anchor": [
+    "\"darwin\"}"
+   ],
+   "fingerprint": "6c1f163f98209d9f",
+   "deep": "d0da372955b38453"
+  },
+  {
+   "label": "ji",
+   "rust": "src/sessions/paths.rs::dir_name",
+   "module": "sdk.mjs",
+   "ts": "ji",
+   "anchor": [
+    "\"hex\").slice"
+   ],
+   "fingerprint": "7b6270785c4db87d",
+   "deep": "b00afd3f380ff55d"
+  },
+  {
+   "label": "Hr",
+   "rust": "src/sessions/paths.rs::candidate_dirs, src/internal/sessions_fs.rs::session_files, src/internal/sessions_fs.rs::first_in_dirs",
+   "module": "sdk.mjs",
+   "ts": "Hr",
+   "anchor": [
+    ")+\"-\")"
+   ],
+   "fingerprint": "e87e52c2cd956365",
+   "deep": "df3fa3a7a97f102b"
+  },
+  {
+   "label": "ic",
+   "rust": "src/sessions/paths.rs::candidate_dirs",
+   "module": "sdk.mjs",
+   "ts": "ic",
+   "anchor": [
+    {
+     "ref": "ji"
+    },
+    "{return",
+    "){return"
+   ],
+   "fingerprint": "99d174a83a61bd01",
+   "deep": "0fe98f55f6b3d714"
+  },
+  {
+   "label": "ew",
+   "rust": "src/sessions/paths.rs::candidate_dirs",
+   "module": "sdk.mjs",
+   "ts": "ew",
+   "anchor": [
+    {
+     "ref": "Ol"
+    },
+    {
+     "ref": "ji"
+    }
+   ],
+   "fingerprint": "7a9ce28cadd84a89",
+   "deep": "1dcd11391a1748fc"
+  },
+  {
+   "label": "ac",
+   "rust": "src/sessions/paths.rs::candidate_dirs, src/sessions/paths.rs::records_path, src/internal/sessions_fs.rs::project_candidates",
+   "module": "sdk.mjs",
+   "ts": "ac",
+   "anchor": [
+    "\".jsonl\"))continue"
+   ],
+   "fingerprint": "447a98e7374a209d",
+   "deep": "170d740105c05995"
+  },
+  {
+   "label": "AK",
+   "rust": "src/sessions/paths.rs::records_path, src/sessions/lite.rs::recorded_cwd",
+   "module": "sdk.mjs",
+   "ts": "AK",
+   "anchor": [
+    "\"cwd\");"
+   ],
+   "fingerprint": "4cb71ba92d147e53",
+   "deep": "9861d3966b73e945"
+  },
+  {
+   "label": "Zs",
+   "rust": "src/sessions/paths.rs::resolve, src/internal/sessions_fs.rs::first_in_dirs",
+   "module": "sdk.mjs",
+   "ts": "Zs",
+   "anchor": [
+    "value.path:"
+   ],
+   "fingerprint": "6579014f81b751fc",
+   "deep": "53fa826c574d268b"
+  },
+  {
+   "label": "tw",
+   "rust": "src/sessions/paths.rs::aliases, src/internal/sessions_fs.rs::session_files",
+   "module": "sdk.mjs",
+   "ts": "tw",
+   "anchor": [
+    "\"\"?[]:"
+   ],
+   "fingerprint": "117c2d6692f1cdb7",
+   "deep": "522630d01ddfdef8"
+  },
+  {
+   "label": "Dze",
+   "rust": "src/sessions/paths.rs::worktree_dirs, src/internal/sessions_fs.rs::session_files",
+   "module": "sdk.mjs",
+   "ts": "Dze",
+   "anchor": [
+    "());for"
+   ],
+   "fingerprint": "7dc63bb240d4552b",
+   "deep": "ac2ab2e477a3bd8f"
+  },
+  {
+   "label": "GBe",
+   "rust": "src/sessions/paths.rs::rejects_long_names",
+   "module": "sdk.mjs",
+   "ts": "GBe",
+   "anchor": [
+    "\"x\""
+   ],
+   "fingerprint": "043ddc8f4a388343",
+   "deep": "b786bb55e7688a62"
+  },
+  {
+   "label": "rw",
+   "rust": "src/internal/sessions_fs.rs::SessionFile, src/internal/sessions_fs.rs::session_files, src/internal/sessions_fs.rs::first_in_dirs, src/internal/sessions_fs.rs::set_session_archived_in",
+   "module": "sdk.mjs",
+   "ts": "rw",
+   "anchor": [
+    "\"error\")return}"
+   ],
+   "fingerprint": "149576af48ffe60b",
+   "deep": "ffc943c72e606589"
+  },
+  {
+   "label": "Wi",
+   "rust": "src/internal/sessions_fs.rs::session_files, src/internal/sessions_fs.rs::find_session_file, src/internal/sessions_fs.rs::get_session_info_in, src/internal/sessions_fs.rs::subagents_dir",
+   "module": "sdk.mjs",
+   "ts": "Wi",
+   "anchor": [
+    {
+     "ref": "rw"
+    },
+    ")return"
+   ],
+   "fingerprint": "f85014c9bdaadb0d",
+   "deep": "f867aedc15796e26"
+  },
+  {
+   "label": "nae",
+   "rust": "src/internal/sessions_fs.rs::first_in_dirs, src/internal/sessions_fs.rs::append_to_session",
+   "module": "sdk.mjs",
+   "ts": "nae",
+   "anchor": [
+    "`))}for"
+   ],
+   "fingerprint": "401fee209f415b1c",
+   "deep": "48906b51bc6137b3"
+  },
+  {
+   "label": "dE",
+   "rust": "src/internal/sessions_fs.rs::Candidate, src/internal/sessions_fs.rs::dir_candidates",
+   "module": "sdk.mjs",
+   "ts": "dE",
+   "anchor": [
+    "`),mtime"
+   ],
+   "fingerprint": "0725201324e3dfc7",
+   "deep": "e12cfa11b2461961"
+  },
+  {
+   "label": "J2",
+   "rust": "src/internal/sessions_fs.rs::own_candidates",
+   "module": "sdk.mjs",
+   "ts": "J2",
+   "anchor": [
+    "1?{..."
+   ],
+   "fingerprint": "0bc107bba7231210",
+   "deep": "ec89be5829b91b5d"
+  },
+  {
+   "label": "A2e",
+   "rust": "src/internal/sessions_fs.rs::project_candidates",
+   "module": "sdk.mjs",
+   "ts": "A2e",
+   "anchor": [
+    "))}}for"
+   ],
+   "fingerprint": "cc81e62bb0a66c69",
+   "deep": "6b4c952eed1e44c3"
+  },
+  {
+   "label": "b2e",
+   "rust": "src/internal/sessions_fs.rs::listing_row",
+   "module": "sdk.mjs",
+   "ts": "b2e",
+   "anchor": [
+    "\"cwd\"):"
+   ],
+   "fingerprint": "1dbbd81c41452e4e",
+   "deep": "aff3e40600e38531"
+  },
+  {
+   "label": "Y2",
+   "rust": "src/internal/sessions_fs.rs::listing_row, src/sessions/lite.rs::continued_in",
+   "module": "sdk.mjs",
+   "ts": "Y2",
+   "anchor": [
+    "'\"type\":\"user\"')||"
+   ],
+   "fingerprint": "9a051e85b45a3660",
+   "deep": "a55c180e6ef42f1e"
+  },
+  {
+   "label": "q2",
+   "rust": "src/internal/sessions_fs.rs::listing_row, src/internal/sessions_fs.rs::continuation_started",
+   "module": "sdk.mjs",
+   "ts": "q2",
+   "anchor": [
+    ".jsonl",
+    "null&&"
+   ],
+   "fingerprint": "b4acf83443f26b02",
+   "deep": "52fadeee89c2cada"
+  },
+  {
+   "label": "OK",
+   "rust": "src/internal/sessions_fs.rs::listing_row, src/internal/sessions_fs.rs::in_worktrees",
+   "module": "sdk.mjs",
+   "ts": "OK",
+   "anchor": [
+    "\"/\")})}"
+   ],
+   "fingerprint": "a850e2a56b60f147",
+   "deep": "7d9e0fd84df60f0d"
+  },
+  {
+   "label": "RK",
+   "rust": "src/internal/sessions_fs.rs::listing_row, src/internal/sessions_fs.rs::foreign_cwd",
+   "module": "sdk.mjs",
+   "ts": "RK",
+   "anchor": [
+    "path)}else"
+   ],
+   "fingerprint": "ee451d7c1386bd3a",
+   "deep": "290813a715691f22"
+  },
+  {
+   "label": "Z2",
+   "rust": "src/internal/sessions_fs.rs::continuation_started",
+   "module": "sdk.mjs",
+   "ts": "Z2",
+   "anchor": [
+    "\"win32\";if"
+   ],
+   "fingerprint": "22a33992ab8eb6f3",
+   "deep": "f7ba4c016f5cf9b4"
+  },
+  {
+   "label": "Y_",
+   "rust": "src/internal/sessions_fs.rs::slashed",
+   "module": "sdk.mjs",
+   "ts": "Y_",
+   "anchor": [
+    "\"\\\\\",\"/\""
+   ],
+   "fingerprint": "77186386de0e32e0",
+   "deep": "4be4e56259ac12b5"
+  },
+  {
+   "label": "fK",
+   "rust": "src/internal/sessions_fs.rs::same_name_other_path",
+   "module": "sdk.mjs",
+   "ts": "fK",
+   "anchor": [
+    ")))return!1;return"
+   ],
+   "fingerprint": "ec0ec6c7857429b0",
+   "deep": "52f032cd9248e3ba"
+  },
+  {
+   "label": "Q2",
+   "rust": "src/internal/sessions_fs.rs::list_sessions_in",
+   "module": "sdk.mjs",
+   "ts": "Q2",
+   "anchor": [
+    "0,{dir"
+   ],
+   "fingerprint": "c79424d6f67e9ca7",
+   "deep": "682f0c57e8fef131"
+  },
+  {
+   "label": "R2e",
+   "rust": "src/internal/sessions_fs.rs::list_sessions_in",
+   "module": "sdk.mjs",
+   "ts": "R2e",
+   "anchor": [
+    "unnamed)"
+   ],
+   "fingerprint": "5a921c04868d420c",
+   "deep": "5d315b0fd63eabdb"
+  },
+  {
+   "label": "C2e",
+   "rust": "src/internal/sessions_fs.rs::list_sessions_in",
+   "module": "sdk.mjs",
+   "ts": "C2e",
+   "anchor": [
+    "mtime!=="
+   ],
+   "fingerprint": "b8161a5e710a24d5",
+   "deep": "bd0d32dfeea73598"
+  },
+  {
+   "label": "Die",
+   "rust": "src/internal/sessions_fs.rs::get_session_info_in",
+   "module": "sdk.mjs",
+   "ts": "Die",
+   "anchor": [
+    "\"custom-title\")==="
+   ],
+   "fingerprint": "aed7c1b842ab31f9",
+   "deep": "6dade20e1f9a686b"
+  },
+  {
+   "label": "HY",
+   "rust": "src/internal/sessions_fs.rs::collect_agent_files",
+   "module": "sdk.mjs",
+   "ts": "HY",
+   "anchor": [
+    "\"agent-\")&&"
+   ],
+   "fingerprint": "4e56c9e27b8f2b71",
+   "deep": "08499f69c34fdc84"
+  },
+  {
+   "label": "UY",
+   "rust": "src/internal/sessions_fs.rs::subagents_dir",
+   "module": "sdk.mjs",
+   "ts": "UY",
+   "anchor": [
+    "\"subagents\")}"
+   ],
+   "fingerprint": "ab94664bbf30d423",
+   "deep": "815e14dafbb74f37"
+  },
+  {
+   "label": "eYe",
+   "rust": "src/internal/sessions_fs.rs::find_fork_source",
+   "module": "sdk.mjs",
+   "ts": "eYe",
+   "anchor": [
+    ".key);"
+   ],
+   "fingerprint": "6226b038de7292b4",
+   "deep": "25ef3835fea6452d"
+  },
+  {
+   "label": "Jie",
+   "rust": "src/internal/sessions_fs.rs::set_session_archived_in",
+   "module": "sdk.mjs",
+   "ts": "Jie",
+   "anchor": [
+    "\"sdk\"}"
+   ],
+   "fingerprint": "bebfb9bf29e3abed",
+   "deep": "d5004a19578e0ef0"
+  },
+  {
+   "label": "Pft",
+   "rust": "src/internal/sessions_fs.rs::delete_dirs",
+   "module": "sdk.mjs",
+   "ts": "Pft",
+   "anchor": [
+    "\"Session delete: project listing incomplete via storage\""
+   ],
+   "fingerprint": "3012121eda8cbc0e",
+   "deep": "764429ec588e6814"
+  },
+  {
+   "label": "Xie",
+   "rust": "src/internal/sessions_fs.rs::find_transcript_to_delete",
+   "module": "sdk.mjs",
+   "ts": "Xie",
+   "anchor": [
+    "\"ENOTDIR\"?["
+   ],
+   "fingerprint": "f0328ccef4866c02",
+   "deep": "e1496ee8d68edb70"
+  },
+  {
+   "label": "vl",
+   "rust": "src/sessions/lite.rs::read_session_lite",
+   "module": "sdk.mjs",
+   "ts": "vl",
+   "anchor": [
+    ",1,0);"
+   ],
+   "fingerprint": "0606933199086ba8",
+   "deep": "4ded76096e9c477c"
+  },
+  {
+   "label": "Oze",
+   "rust": "src/sessions/lite.rs::last_string_field",
+   "module": "sdk.mjs",
+   "ts": "zit",
+   "anchor": [
+    "8192"
+   ],
+   "fingerprint": "5e44b35bb06fd719",
+   "deep": "177b5afb80251b98"
+  },
+  {
+   "label": "aK",
+   "rust": "src/sessions/lite.rs::last_value_from",
+   "module": "sdk.mjs",
+   "ts": "aK",
+   "anchor": [
+    "'\"'){if"
+   ],
+   "fingerprint": "694e47274f38a78f",
+   "deep": "0df56ff0e9a7a21b"
+  },
+  {
+   "label": "lK",
+   "rust": "src/sessions/lite.rs::line_value",
+   "module": "sdk.mjs",
+   "ts": "lK",
+   "anchor": [
+    "}return}catch{"
+   ],
+   "fingerprint": "f156a23c21fef566",
+   "deep": "41ddd9e7be745016"
+  },
+  {
+   "label": "ZT",
+   "rust": "src/sessions/lite.rs::first_line_value",
+   "module": "sdk.mjs",
+   "ts": "ZT",
+   "anchor": [
+    "}}}return}"
+   ],
+   "fingerprint": "6c5a8149fa128074",
+   "deep": "a6171a2392d58c69"
+  },
+  {
+   "label": "g2e",
+   "rust": "src/sessions/lite.rs::carries_on",
+   "module": "sdk.mjs",
+   "ts": "g2e",
+   "anchor": [
+    "data.message"
+   ],
+   "fingerprint": "2f6281ea9cd9f43f",
+   "deep": "039bfdeefe28733b"
+  },
+  {
+   "label": "f2e",
+   "rust": "src/sessions/lite.rs::carries_on",
+   "module": "sdk.mjs",
+   "ts": "f2e",
+   "anchor": [
+    "\"assistant\"),isApiErrorMessage"
+   ],
+   "fingerprint": "faa7661a618dcf29",
+   "deep": "973b7184647ec1fd"
+  },
+  {
+   "label": "Tc",
+   "rust": "src/sessions/lite.rs::sidecar_title, src/sessions/lite.rs::parse_session_info_from_lite",
+   "module": "sdk.mjs",
+   "ts": "Tc",
+   "anchor": [
+    "customTitle}"
+   ],
+   "fingerprint": "fb05a0d37184188b",
+   "deep": "8f1c302bd72eda6b"
+  },
+  {
+   "label": "PU",
+   "rust": "src/sessions/lite.rs::jsonl_to_lite",
+   "module": "sdk.mjs",
+   "ts": "PU",
+   "anchor": [
+    "\"utf-8\"),"
+   ],
+   "fingerprint": "6849f4677163af1a",
+   "deep": "292eeb235d1ebecb"
+  },
+  {
+   "label": "Yft",
+   "rust": "src/sessions/import.rs::subpath_for_file",
+   "module": "sdk.mjs",
+   "ts": "Yft",
+   "anchor": [
+    "})}catch{return}for"
+   ],
+   "fingerprint": "bc9a89573ca11005",
+   "deep": "c6797d8904d25d3b"
+  },
+  {
+   "label": "ri",
+   "rust": "src/sessions/chain.rs::is_block",
+   "module": "sdk.mjs",
+   "ts": "ri",
+   "anchor": [
+    ".type===t}"
+   ],
+   "fingerprint": "5cf3d99c5876538b",
+   "deep": "53977676e43db5da"
+  },
+  {
+   "label": "sf (sessions)",
+   "rust": "src/sessions/chain.rs::run_id",
+   "module": "sdk.mjs",
+   "ts": "cU",
+   "anchor": [
+    "===\"string\"&&",
+    ".test(e)?e:void 0}"
+   ],
+   "fingerprint": "74f7efb840c5832e",
+   "deep": "e017339d294996f0"
+  },
+  {
+   "label": "B (sessions)",
+   "rust": "src/sessions/js.rs::is_plain_object",
+   "module": "sdk.mjs",
+   "ts": "Ect",
+   "anchor": [
+    "){return typeof",
+    "!==null&&!Array.isArray("
+   ],
+   "fingerprint": "27ee6f21252c75b9",
+   "deep": "8b100a58357ab7ce"
+  },
+  {
+   "label": "fO",
+   "rust": "src/sessions/paths.rs::Projects, src/sessions/paths.rs::valid_dir_name",
+   "module": "sdk.mjs",
+   "ts": "fO",
+   "anchor": [
+    "))return;return",
+    ".test(",
+    "||!"
+   ],
+   "fingerprint": "866e4cf6b12101e2",
+   "deep": "338e2c39e0eae0cf"
   }
  ]
 }

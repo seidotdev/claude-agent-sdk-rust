@@ -22,18 +22,28 @@ pub(crate) struct LiteSessionFile {
     pub tail: String,
 }
 
-/// Stat + first/last 64 KiB. `None` on any error or for
-/// an empty file.
+/// TS `vl`: stat + first/last 64 KiB of a regular file, not followed
+/// when it is a link (and not blocking on a FIFO). `None` on any error or
+/// for an empty file.
 pub(crate) fn read_session_lite(file_path: &Path) -> Option<LiteSessionFile> {
-    let mut file = std::fs::File::open(file_path).ok()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if !std::fs::symlink_metadata(file_path).ok()?.is_file() {
+        return None;
+    }
+    let mut file = options.open(file_path).ok()?;
     let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
     let size = metadata.len();
-    let mtime = metadata
-        .modified()
-        .ok()
-        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|elapsed| elapsed.as_millis() as i64)
-        .unwrap_or(0);
+    let mtime = js_mtime(&metadata);
 
     let mut head_bytes = Vec::with_capacity(LITE_READ_BUF_SIZE.min(size as usize));
     (&mut file)
@@ -63,6 +73,22 @@ pub(crate) fn read_session_lite(file_path: &Path) -> Option<LiteSessionFile> {
         head,
         tail,
     })
+}
+
+/// Node's `stats.mtime.getTime()`: the modification time in milliseconds,
+/// rounded (`Math.round`).
+pub(crate) fn js_mtime(metadata: &std::fs::Metadata) -> i64 {
+    let Ok(modified) = metadata.modified() else {
+        return 0;
+    };
+    let ms = match modified.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => after.as_secs() as f64 * 1e3 + f64::from(after.subsec_nanos()) / 1e6,
+        Err(before) => {
+            let before = before.duration();
+            -(before.as_secs() as f64 * 1e3 + f64::from(before.subsec_nanos()) / 1e6)
+        }
+    };
+    (ms + 0.5).floor() as i64
 }
 
 /// TS `YT`: a raw JSON string body, unescaped when it holds a backslash
@@ -210,6 +236,84 @@ pub(crate) fn last_entry_value(text: &str, entry_type: &str) -> Option<String> {
         _ => "tag",
     };
     last_line_value(text, key, Some(entry_type), true)
+}
+
+/// TS `ZT`: the string `key` of the first line that holds `"key":` and
+/// parses as an object with it.
+fn first_line_value(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\":");
+    text.split('\n')
+        .filter(|line| line.contains(&needle))
+        .find_map(|line| match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(entry)) => entry.get(key)?.as_str().map(String::from),
+            _ => None,
+        })
+}
+
+/// The working directory a transcript records: the last `relocated`
+/// entry's, else the first `cwd` line's (TS `AK`, `Q_ ?? ZT`). An empty one
+/// counts.
+pub(crate) fn recorded_cwd(lite: &LiteSessionFile) -> Option<String> {
+    last_line_value(&lite.tail, "relocatedCwd", Some("relocated"), false)
+        .or_else(|| first_line_value(&lite.head, "cwd"))
+}
+
+/// TS `Y2`: the session a `continued-in` entry in `tail` hands over to,
+/// unless a later entry carries on here (an assistant turn that ended, TS
+/// `g2e`, or a prompt). `None` when the handover names no valid id.
+pub(crate) fn continued_in(tail: &str) -> Option<String> {
+    const MARK: &str = "\"type\":\"continued-in\"";
+    if !tail.contains(MARK) {
+        return None;
+    }
+    for line in tail.rsplit('\n') {
+        let marked = line.contains(MARK);
+        let message = line.contains("\"type\":\"user\"") || line.contains("\"type\":\"assistant\"");
+        if !(marked || message) {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let entry = value.as_object();
+        if marked {
+            if let Some(Value::String(id)) = entry
+                .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("continued-in"))
+                .and_then(|entry| entry.get("continuedInSessionId"))
+            {
+                return crate::sessions::paths::is_valid_uuid(id).then(|| id.clone());
+            }
+        }
+        if message && entry.is_some_and(carries_on) {
+            return None;
+        }
+    }
+    None
+}
+
+/// TS `g2e`: an assistant entry with a `stop_reason` that is no API error
+/// (when it has TS `f2e`'s shape), else an entry with prompt text.
+fn carries_on(entry: &serde_json::Map<String, Value>) -> bool {
+    let error = entry.get("isApiErrorMessage");
+    let message = entry.get("message");
+    let assistant_shape = entry.get("type").and_then(Value::as_str) == Some("assistant")
+        && matches!(error, None | Some(Value::Bool(_)))
+        && match message {
+            None => true,
+            Some(Value::Object(message)) => matches!(
+                message.get("stop_reason"),
+                None | Some(Value::Null | Value::String(_))
+            ),
+            _ => false,
+        };
+    if assistant_shape {
+        return error != Some(&Value::Bool(true))
+            && matches!(
+                message.and_then(|message| message.get("stop_reason")),
+                Some(Value::String(_))
+            );
+    }
+    prompt_text(entry, &mut String::new(), PromptMode::Stored).is_some()
 }
 
 fn user_lines(text: &str) -> impl Iterator<Item = &str> {

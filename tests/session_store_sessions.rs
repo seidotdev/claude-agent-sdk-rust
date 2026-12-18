@@ -613,7 +613,7 @@ async fn subagent_listing_requires_list_subkeys_support() {
         .unwrap_err();
     assert!(err
         .to_string()
-        .contains("session_store does not implement list_subkeys()"));
+        .contains("sessionStore.listSubkeys is not implemented"));
 
     // Without list_subkeys the direct subagents/agent-<id> path is tried.
     let cwd = temp_cwd("direct");

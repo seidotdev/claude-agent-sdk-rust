@@ -8,56 +8,141 @@ use crate::error::{ClaudeSDKError, Result};
 use crate::sessions::archive;
 use crate::sessions::chain;
 use crate::sessions::lite::{
-    last_entry_value, parse_session_info_from_lite, read_session_lite, sidecar_title,
-    LiteSessionFile,
+    continued_in, js_mtime, last_entry_value, parse_session_info_from_lite, read_session_lite,
+    recorded_cwd, sidecar_title, LiteSessionFile,
 };
 use crate::sessions::paths::{
-    self, canonicalize_path, find_project_dir, get_worktree_paths, is_valid_uuid,
-    probe_directory_candidates, project_dir_entries, sanitize_path, MAX_SANITIZED_LENGTH,
+    is_valid_uuid, sanitize_full, sorted_entries, Projects, MAX_SANITIZED_LENGTH,
 };
 use crate::sessions::{sanitize, ListSessionsOptions, SDKSessionInfo, SessionMessage};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+// ---------------------------------------------------------------------------
+// Session file lookup
+// ---------------------------------------------------------------------------
+
+/// A non-empty transcript a lookup found (TS `rw`'s rows).
+#[derive(Debug, Clone)]
+pub(crate) struct SessionFile {
+    pub(crate) file_path: PathBuf,
+    /// The project path whose folder holds it; `None` without a directory.
+    pub(crate) project_path: Option<String>,
+    /// TS `F2` reads a transcript over 5 MiB from its last compact boundary.
+    pub(crate) file_size: u64,
+}
+
+fn non_empty(directory: Option<&str>) -> Option<&str> {
+    directory.filter(|dir| !dir.is_empty())
+}
+
+/// TS `rw`: every non-empty `<id>.jsonl` (`stat` size > 0) in lookup
+/// order; with `first`, only the first (TS `Wi`). With a directory: the
+/// project folders of each spelling of it (TS `tw`, `Hr`, each folder once),
+/// then those of its other git worktrees (TS `Dze`). Without: every entry
+/// of the projects folder.
+pub(crate) async fn session_files(
+    projects: &Projects,
+    session_id: &str,
+    directory: Option<&str>,
+    first: bool,
+) -> Vec<SessionFile> {
+    let file_name = format!("{session_id}.jsonl");
+    let stat = |dir: &Path, project_path: Option<&str>| {
+        let file_path = dir.join(&file_name);
+        let file_size = std::fs::metadata(&file_path).ok()?.len();
+        (file_size > 0).then(|| SessionFile {
+            file_path,
+            project_path: project_path.map(String::from),
+            file_size,
+        })
+    };
+    let mut found = Vec::new();
+    let Some(directory) = non_empty(directory) else {
+        for (entry, _) in sorted_entries(&projects.dir).unwrap_or_default() {
+            found.extend(stat(&projects.dir.join(entry), None));
+            if first && !found.is_empty() {
+                break;
+            }
+        }
+        return found;
+    };
+    let resolved = projects.resolve(directory);
+    let mut seen = HashSet::new();
+    for alias in projects.aliases(directory, &resolved) {
+        for dir in projects.candidate_dirs(&alias) {
+            if seen.insert(projects.fold(&dir.to_string_lossy())) {
+                found.extend(stat(&dir, Some(&alias)));
+                if first && !found.is_empty() {
+                    return found;
+                }
+            }
+        }
+    }
+    for (tree, dir) in projects.worktree_dirs(&resolved).await {
+        found.extend(stat(&dir, Some(&tree)));
+        if first && !found.is_empty() {
+            break;
+        }
+    }
+    found
+}
+
+/// TS `Wi`: the first transcript [`session_files`] finds.
+pub(crate) async fn find_session_file(
+    session_id: &str,
+    directory: Option<&str>,
+) -> Option<SessionFile> {
+    session_files(&Projects::from_env(), session_id, directory, true)
+        .await
+        .into_iter()
+        .next()
+}
+
+/// The project folders a lookup that does not go through TS `rw` tries,
+/// in order: with a directory, those of its real path (TS `Zs`, `Hr`, no
+/// `tw` spellings), then those of each other git worktree; without, every
+/// entry of the projects folder. TS `nae` (rename, tag) and `eYe` (fork)
+/// ask git only when the first folders do not answer, so `worktrees` runs
+/// on demand.
+async fn first_in_dirs<T>(
+    projects: &Projects,
+    directory: Option<&str>,
+    mut probe: impl FnMut(&Path) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let Some(directory) = non_empty(directory) else {
+        for (entry, _) in sorted_entries(&projects.dir).unwrap_or_default() {
+            if let Some(found) = probe(&projects.dir.join(entry))? {
+                return Ok(Some(found));
+            }
+        }
+        return Ok(None);
+    };
+    let resolved = projects.resolve(directory);
+    for dir in projects.candidate_dirs(&resolved) {
+        if let Some(found) = probe(&dir)? {
+            return Ok(Some(found));
+        }
+    }
+    for tree in projects.worktrees(&resolved).await {
+        if tree != resolved {
+            for dir in projects.candidate_dirs(&tree) {
+                if let Some(found) = probe(&dir)? {
+                    return Ok(Some(found));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
 
 // ---------------------------------------------------------------------------
 // list_sessions / get_session_info
 // ---------------------------------------------------------------------------
 
-/// Lite-parse every `<uuid>.jsonl` in a project
-/// dir. Unreadable files are skipped.
-fn read_sessions_from_dir(
-    project_dir: &Path,
-    project_path: Option<&str>,
-    include_programmatic: bool,
-) -> Vec<SDKSessionInfo> {
-    let Ok(entries) = std::fs::read_dir(project_dir) else {
-        return Vec::new();
-    };
-    let mut results = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(session_id) = name
-            .to_str()
-            .and_then(|name| name.strip_suffix(".jsonl"))
-            .filter(|stem| is_valid_uuid(stem))
-        else {
-            continue;
-        };
-        let path = entry.path();
-        let Some(lite) = read_session_lite(&path) else {
-            continue;
-        };
-        if !include_programmatic && archive::is_programmatic(&lite) {
-            continue;
-        }
-        if let Some(info) = session_info(session_id, &path, &lite, project_path) {
-            results.push(info);
-        }
-    }
-    results
-}
-
-/// Lite metadata plus the archived mark beside `path`.
+/// Lite metadata plus the title sidecar and the archived mark beside
+/// `path` (TS `Bl` with `Tc` and `uE`).
 fn session_info(
     session_id: &str,
     path: &Path,
@@ -74,267 +159,425 @@ fn session_info(
     Some(info)
 }
 
-/// Keep the newest `last_modified` per id.
-fn deduplicate_by_session_id(sessions: Vec<SDKSessionInfo>) -> Vec<SDKSessionInfo> {
-    let mut order = Vec::new();
-    let mut by_id: HashMap<String, SDKSessionInfo> = HashMap::new();
-    for session in sessions {
-        match by_id.get(&session.session_id) {
-            None => {
-                order.push(session.session_id.clone());
-                by_id.insert(session.session_id.clone(), session);
-            }
-            Some(existing) if session.last_modified > existing.last_modified => {
-                by_id.insert(session.session_id.clone(), session);
-            }
-            Some(_) => {}
-        }
-    }
-    order
+/// A transcript the listing reads (TS `dE`'s rows).
+struct Candidate {
+    session_id: String,
+    file_path: PathBuf,
+    /// `stat` mtime when the listing pages, else 0.
+    mtime: i64,
+    project_path: Option<String>,
+    /// The listed directory's spellings and git worktrees (TS
+    /// `ownWorktrees`): a recorded cwd under one of them is never dropped.
+    own_worktrees: Option<Arc<Vec<String>>>,
+}
+
+/// TS `dE`: every `<uuid>.jsonl` in `dir`; when paging, each `stat`ed for
+/// its mtime (one that fails is left out).
+fn dir_candidates(
+    dir: &Path,
+    paged: bool,
+    project_path: Option<&str>,
+    own_worktrees: Option<&Arc<Vec<String>>>,
+) -> Vec<Candidate> {
+    sorted_entries(dir)
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|id| by_id.remove(&id))
+        .filter_map(|(entry, _)| {
+            let session_id = entry
+                .strip_suffix(".jsonl")
+                .filter(|id| is_valid_uuid(id))?;
+            let file_path = dir.join(&entry);
+            let mtime = if paged {
+                js_mtime(&std::fs::metadata(&file_path).ok()?)
+            } else {
+                0
+            };
+            Some(Candidate {
+                session_id: session_id.to_string(),
+                file_path,
+                mtime,
+                project_path: project_path.map(String::from),
+                own_worktrees: own_worktrees.cloned(),
+            })
+        })
         .collect()
 }
 
-/// Newest first, ties by descending session id (TS `O2e` / `C2e`).
-fn apply_sort_limit_offset(
-    mut sessions: Vec<SDKSessionInfo>,
-    limit: Option<usize>,
-    offset: usize,
-) -> Vec<SDKSessionInfo> {
-    sessions
-        .sort_by(|a, b| (b.last_modified, &b.session_id).cmp(&(a.last_modified, &a.session_id)));
-    chain::page(sessions, limit, offset)
-}
-
-fn dir_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-async fn list_sessions_for_project(
-    directory: &str,
-    limit: Option<usize>,
-    offset: usize,
-    include_worktrees: bool,
-    include_programmatic: bool,
-) -> Vec<SDKSessionInfo> {
-    let canonical = canonicalize_path(directory);
-    let worktree_paths = if include_worktrees {
-        get_worktree_paths(&canonical).await
-    } else {
-        Vec::new()
-    };
-
-    let single_dir = || match find_project_dir(&canonical) {
-        Some(project_dir) => apply_sort_limit_offset(
-            read_sessions_from_dir(&project_dir, Some(&canonical), include_programmatic),
-            limit,
-            offset,
-        ),
-        None => Vec::new(),
-    };
-    if worktree_paths.len() <= 1 {
-        return single_dir();
-    }
-
-    let case_insensitive = cfg!(windows);
-    let fold = |name: &str| {
-        if case_insensitive {
-            name.to_lowercase()
-        } else {
-            name.to_string()
-        }
-    };
-    let mut indexed: Vec<(String, String)> = worktree_paths
-        .iter()
-        .map(|worktree| (worktree.clone(), fold(&sanitize_path(worktree))))
-        .collect();
-    indexed.sort_by_key(|(_, prefix)| std::cmp::Reverse(prefix.len()));
-
-    let Some(all_dirents) = project_dir_entries(true) else {
-        return single_dir();
-    };
-
-    let mut all_sessions = Vec::new();
-    let mut seen_dirs = HashSet::new();
-    if let Some(project_dir) = find_project_dir(&canonical) {
-        seen_dirs.insert(fold(&dir_name(&project_dir)));
-        all_sessions.extend(read_sessions_from_dir(
-            &project_dir,
-            Some(&canonical),
-            include_programmatic,
-        ));
-    }
-    for entry in all_dirents {
-        let name = fold(&dir_name(&entry));
-        if seen_dirs.contains(&name) {
-            continue;
-        }
-        for (worktree, prefix) in &indexed {
-            let is_match = name == *prefix
-                || (prefix.len() >= MAX_SANITIZED_LENGTH
-                    && name.starts_with(&format!("{prefix}-")));
-            if is_match {
-                seen_dirs.insert(name.clone());
-                all_sessions.extend(read_sessions_from_dir(
-                    &entry,
-                    Some(worktree),
-                    include_programmatic,
-                ));
-                break;
+/// TS `J2`: the candidates in the project folders of each spelling of the
+/// listed directory, each folder once.
+fn own_candidates(projects: &Projects, aliases: &[String], paged: bool) -> Vec<Candidate> {
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    for alias in aliases {
+        for dir in projects.candidate_dirs(alias) {
+            if seen.insert(projects.fold(&dir.to_string_lossy())) {
+                candidates.extend(dir_candidates(&dir, paged, Some(alias), None));
             }
         }
     }
-    apply_sort_limit_offset(deduplicate_by_session_id(all_sessions), limit, offset)
+    candidates
+}
+
+/// TS `A2e`: the candidates for a listed directory. With other git
+/// worktrees, its own project folders come first, then every project
+/// folder named for a worktree (longest name first; a name cut at 200 also
+/// by prefix when a transcript there records that worktree, TS `ac`).
+async fn project_candidates(
+    projects: &Projects,
+    directory: &str,
+    include_worktrees: bool,
+    paged: bool,
+) -> Vec<Candidate> {
+    let resolved = projects.resolve(directory);
+    let aliases = projects.aliases(directory, &resolved);
+    let trees = if include_worktrees {
+        projects.worktrees(&resolved).await
+    } else {
+        Vec::new()
+    };
+    if trees.len() <= 1 {
+        return own_candidates(projects, &aliases, paged);
+    }
+    let mut names: Vec<(&String, String, Option<String>)> = trees
+        .iter()
+        .map(|tree| {
+            let name = projects.fold(&projects.dir_name(tree));
+            let prefix = (name.len() > MAX_SANITIZED_LENGTH)
+                .then(|| format!("{}-", &name[..MAX_SANITIZED_LENGTH]));
+            (tree, name, prefix)
+        })
+        .collect();
+    names.sort_by_key(|(_, name, _)| std::cmp::Reverse(name.len()));
+    let Some(entries) = sorted_entries(&projects.dir) else {
+        return own_candidates(projects, &aliases, paged);
+    };
+    let own = Arc::new(aliases.iter().chain(&trees).cloned().collect::<Vec<_>>());
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    for alias in &aliases {
+        for dir in projects.candidate_dirs(alias) {
+            let name = dir.file_name().unwrap_or_default().to_string_lossy();
+            if seen.insert(projects.fold(&name)) {
+                candidates.extend(dir_candidates(&dir, paged, Some(alias), Some(&own)));
+            }
+        }
+    }
+    for (entry, kind) in entries {
+        let name = projects.fold(&entry);
+        if !kind.is_dir() || seen.contains(&name) {
+            continue;
+        }
+        let dir = projects.dir.join(&entry);
+        let tree = names.iter().find(|(tree, exact, prefix)| {
+            name == *exact
+                || prefix.as_ref().is_some_and(|prefix| {
+                    name.starts_with(prefix) && projects.records_path(&dir, tree)
+                })
+        });
+        if let Some((tree, _, _)) = tree {
+            seen.insert(name);
+            candidates.extend(dir_candidates(&dir, paged, Some(tree), Some(&own)));
+        }
+    }
+    candidates
+}
+
+/// TS `b2e`: a candidate's listing row, or `None` when it does not read,
+/// is programmatic and those are left out (TS `_K`), handed over to a
+/// session that started in the same folder (TS `Y2`, `q2`), has nothing to
+/// show (TS `Bl`), or records another directory with the same folder name
+/// (TS `OK`, `RK`).
+fn listing_row(
+    projects: &Projects,
+    candidate: &Candidate,
+    include_programmatic: bool,
+) -> Option<SDKSessionInfo> {
+    let lite = read_session_lite(&candidate.file_path)?;
+    if !include_programmatic && archive::is_programmatic(&lite) {
+        return None;
+    }
+    if let Some(next) = continued_in(&lite.tail) {
+        if continuation_started(&candidate.file_path.with_file_name(format!("{next}.jsonl"))) {
+            return None;
+        }
+    }
+    let mut info = session_info(
+        &candidate.session_id,
+        &candidate.file_path,
+        &lite,
+        candidate.project_path.as_deref(),
+    )?;
+    if let (Some(cwd), Some(project)) = (recorded_cwd(&lite), &candidate.project_path) {
+        if !in_worktrees(projects, &cwd, candidate.own_worktrees.as_deref())
+            && foreign_cwd(projects, &cwd, project)
+        {
+            return None;
+        }
+    }
+    if candidate.mtime != 0 {
+        info.last_modified = candidate.mtime;
+    }
+    Some(info)
+}
+
+/// TS `q2` / `Z2`: whether the transcript at `path` holds an entry (a
+/// `"parentUuid":`). Past its first and last 64 KiB, up to 16 MiB is
+/// scanned; a longer one counts as started.
+fn continuation_started(path: &Path) -> bool {
+    use std::io::Read;
+    const MARK: &[u8] = b"\"parentUuid\":";
+    const CHUNK: usize = 1 << 20;
+    const LIMIT: u64 = 16 << 20;
+    let Some(lite) = read_session_lite(path) else {
+        return false;
+    };
+    if lite.head.contains("\"parentUuid\":") || lite.tail.contains("\"parentUuid\":") {
+        return true;
+    }
+    if lite.size <= crate::sessions::lite::LITE_READ_BUF_SIZE as i64 {
+        return false;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if !std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    let Ok(file) = options.open(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    let mut reader = file.take(LIMIT);
+    let mut buf = vec![0; CHUNK + MARK.len()];
+    let (mut kept, mut total) = (0, 0u64);
+    loop {
+        let read = match reader.read(&mut buf[kept..kept + CHUNK]) {
+            Ok(0) => return total >= LIMIT,
+            Ok(read) => read,
+            Err(_) => return false,
+        };
+        let end = kept + read;
+        if buf[..end].windows(MARK.len()).any(|window| window == MARK) {
+            return true;
+        }
+        kept = MARK.len().min(end);
+        buf.copy_within(end - kept..end, 0);
+        total += read as u64;
+    }
+}
+
+/// TS `Y_`: `\\` as `/`, lowercased when paths ignore case.
+fn slashed(projects: &Projects, path: &str) -> String {
+    let path = path.replace('\\', "/");
+    if projects.paths_ignore_case() {
+        path.to_lowercase()
+    } else {
+        path
+    }
+}
+
+/// TS `OK`: `cwd` is one of the listed directory's spellings or worktrees,
+/// or below one.
+fn in_worktrees(projects: &Projects, cwd: &str, own: Option<&Vec<String>>) -> bool {
+    let Some(own) = own else {
+        return false;
+    };
+    let cwd = slashed(projects, &projects.darwin_nfc(cwd));
+    own.iter().any(|tree| {
+        let tree = slashed(projects, &projects.darwin_nfc(tree));
+        cwd == tree
+            || cwd.starts_with(&if tree.ends_with('/') {
+                tree
+            } else {
+                format!("{tree}/")
+            })
+    })
+}
+
+/// TS `fK`: `a` and `b` give the same uncut folder name but are different
+/// paths.
+fn same_name_other_path(projects: &Projects, a: &str, b: &str) -> bool {
+    let (a, b) = (projects.darwin_nfc(a), projects.darwin_nfc(b));
+    let fold = |name: String| {
+        if projects.paths_ignore_case() {
+            name.to_lowercase()
+        } else {
+            name
+        }
+    };
+    fold(sanitize_full(&a)) == fold(sanitize_full(&b))
+        && slashed(projects, &a) != slashed(projects, &b)
+}
+
+/// TS `RK`: `cwd` is another directory than `project` whose folder name is
+/// the same, both as recorded and once both are resolved. Paths that may
+/// reach the network (TS `So`, `n$`) are never resolved, nor dropped.
+fn foreign_cwd(projects: &Projects, cwd: &str, project: &str) -> bool {
+    if !same_name_other_path(projects, cwd, project) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use crate::alpha::netpath::{special, unwalkable};
+        if special(cwd) || special(project) || unwalkable(cwd) || unwalkable(project) {
+            return false;
+        }
+    }
+    // shortcut: on Windows TS also leaves network and device paths alone
+    // (TS `So`, `n$`); port its win32 rules if Windows listings need them.
+    let Ok(real) = std::fs::canonicalize(cwd) else {
+        return false;
+    };
+    let real = projects.resolve(&real.to_string_lossy());
+    same_name_other_path(projects, &real, &projects.resolve(project))
 }
 
 /// `list_sessions`.
 pub async fn list_sessions(opts: &ListSessionsOptions) -> Vec<SDKSessionInfo> {
-    let offset = opts.offset.unwrap_or(0);
-    if let Some(directory) = opts.directory.as_deref().filter(|dir| !dir.is_empty()) {
-        return list_sessions_for_project(
-            directory,
-            opts.limit,
-            offset,
-            opts.include_worktrees,
-            opts.include_programmatic,
-        )
-        .await;
-    }
-    let Some(project_dirs) = project_dir_entries(true) else {
-        return Vec::new();
-    };
-    let all_sessions = project_dirs
-        .iter()
-        .flat_map(|project_dir| {
-            read_sessions_from_dir(project_dir, None, opts.include_programmatic)
-        })
-        .collect();
-    apply_sort_limit_offset(deduplicate_by_session_id(all_sessions), opts.limit, offset)
+    list_sessions_in(&Projects::from_env(), opts).await
 }
 
-/// `get_session_info`. The first candidate file that reads is parsed and
-/// returned, even when the parse yields `None`.
+/// TS `Q2`. Without paging (no positive `limit`, no `offset`), every row is
+/// read, the newest per id kept and the rows sorted (TS `O2e`). With
+/// paging, the candidates are sorted by `stat` mtime first and read in that
+/// order until the page is full, the first row per id kept (TS `R2e`).
+/// Newest first, ties by descending session id (TS `C2e`).
+pub(crate) async fn list_sessions_in(
+    projects: &Projects,
+    opts: &ListSessionsOptions,
+) -> Vec<SDKSessionInfo> {
+    let offset = opts.offset.unwrap_or(0);
+    let limit = opts.limit.filter(|&limit| limit > 0);
+    let paged = limit.is_some() || offset > 0;
+    let mut candidates = match non_empty(opts.directory.as_deref()) {
+        Some(directory) => {
+            project_candidates(projects, directory, opts.include_worktrees, paged).await
+        }
+        None => sorted_entries(&projects.dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, kind)| kind.is_dir())
+            .flat_map(|(entry, _)| dir_candidates(&projects.dir.join(entry), paged, None, None))
+            .collect(),
+    };
+    if !paged {
+        let mut by_id: HashMap<String, SDKSessionInfo> = HashMap::new();
+        for row in candidates
+            .iter()
+            .filter_map(|candidate| listing_row(projects, candidate, opts.include_programmatic))
+        {
+            match by_id.get(&row.session_id) {
+                Some(kept) if kept.last_modified >= row.last_modified => {}
+                _ => {
+                    by_id.insert(row.session_id.clone(), row);
+                }
+            }
+        }
+        let mut rows: Vec<_> = by_id.into_values().collect();
+        rows.sort_by(|a, b| {
+            (b.last_modified, &b.session_id).cmp(&(a.last_modified, &a.session_id))
+        });
+        return rows;
+    }
+    candidates.sort_by(|a, b| (b.mtime, &b.session_id).cmp(&(a.mtime, &a.session_id)));
+    let mut seen = HashSet::new();
+    let mut skipped = 0;
+    let mut rows = Vec::new();
+    for candidate in &candidates {
+        if limit.is_some_and(|limit| rows.len() >= limit) {
+            break;
+        }
+        let Some(row) = listing_row(projects, candidate, opts.include_programmatic) else {
+            continue;
+        };
+        if !seen.insert(row.session_id.clone()) {
+            continue;
+        }
+        if skipped < offset {
+            skipped += 1;
+            continue;
+        }
+        rows.push(row);
+    }
+    rows
+}
+
+/// `get_session_info`.
 pub async fn get_session_info(session_id: &str, directory: Option<&str>) -> Option<SDKSessionInfo> {
+    get_session_info_in(&Projects::from_env(), session_id, directory).await
+}
+
+/// TS `Die`: the first transcript found (TS `Wi`), read; no other is tried
+/// when that one does not read.
+pub(crate) async fn get_session_info_in(
+    projects: &Projects,
+    session_id: &str,
+    directory: Option<&str>,
+) -> Option<SDKSessionInfo> {
     if !is_valid_uuid(session_id) {
         return None;
     }
-    let file_name = format!("{session_id}.jsonl");
-    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
-        return probe_directory_candidates(directory, |project_dir, project_path| {
-            let path = project_dir.join(&file_name);
-            Ok(read_session_lite(&path)
-                .map(|lite| session_info(session_id, &path, &lite, Some(project_path))))
-        })
+    let found = session_files(projects, session_id, directory, true)
         .await
-        .ok()
-        .flatten()
-        .flatten();
-    }
-    for project_dir in project_dir_entries(true)? {
-        let path = project_dir.join(&file_name);
-        if let Some(lite) = read_session_lite(&path) {
-            return session_info(session_id, &path, &lite, None);
-        }
-    }
-    None
+        .into_iter()
+        .next()?;
+    let lite = read_session_lite(&found.file_path)?;
+    session_info(
+        session_id,
+        &found.file_path,
+        &lite,
+        found.project_path.as_deref(),
+    )
 }
 
 // ---------------------------------------------------------------------------
 // get_session_messages / subagents
 // ---------------------------------------------------------------------------
 
-fn read_non_empty(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// Content of the first non-empty candidate.
-async fn read_session_file(session_id: &str, directory: Option<&str>) -> Option<String> {
-    let file_name = format!("{session_id}.jsonl");
-    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
-        return probe_directory_candidates(directory, |project_dir, _| {
-            Ok(read_non_empty(&project_dir.join(&file_name)))
-        })
-        .await
-        .ok()
-        .flatten();
-    }
-    project_dir_entries(false)?
-        .iter()
-        .find_map(|project_dir| read_non_empty(&project_dir.join(&file_name)))
-}
-
-fn stat_non_empty(path: PathBuf) -> Option<PathBuf> {
-    std::fs::metadata(&path)
-        .ok()
-        .filter(|meta| meta.len() > 0)
-        .map(|_| path)
-}
-
-/// Path of the first non-empty candidate
-/// (project dir, then other git worktrees; or every project without a
-/// directory).
-pub(crate) async fn resolve_session_file_path(
+/// `get_session_messages` (TS `F2`).
+pub(crate) async fn get_session_messages(
     session_id: &str,
     directory: Option<&str>,
-) -> Option<PathBuf> {
-    let file_name = format!("{session_id}.jsonl");
-    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
-        return probe_directory_candidates(directory, |project_dir, _| {
-            Ok(stat_non_empty(project_dir.join(&file_name)))
-        })
-        .await
-        .ok()
-        .flatten();
-    }
-    project_dir_entries(true)?
-        .into_iter()
-        .find_map(|project_dir| stat_non_empty(project_dir.join(&file_name)))
-}
-
-/// `get_session_messages`.
-pub async fn get_session_messages(
-    session_id: &str,
-    directory: Option<&str>,
-    limit: Option<usize>,
-    offset: usize,
-    include_system_messages: bool,
-) -> Vec<SessionMessage> {
+    options: &chain::MessageOptions,
+) -> std::result::Result<Vec<SessionMessage>, chain::Thrown> {
     if !is_valid_uuid(session_id) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let Some(content) = read_session_file(session_id, directory).await else {
-        return Vec::new();
+    let Some(found) = find_session_file(session_id, directory).await else {
+        return Ok(Vec::new());
     };
-    let entries = chain::parse_transcript_entries(&content);
-    chain::entries_to_session_messages(&entries, limit, offset, include_system_messages)
+    let Some(parsed) = chain::read_transcript(&found.file_path, found.file_size) else {
+        return Ok(Vec::new());
+    };
+    chain::session_messages(
+        parsed.entries,
+        &parsed.delivered,
+        &parsed.host_rows,
+        options,
+    )
 }
 
-/// Recursively collect `agent-*.jsonl` files.
+/// TS `HY`: the `agent-<id>.jsonl` files under `base_dir`, depth first in
+/// `readdir` order; links are neither followed nor listed.
 fn collect_agent_files(base_dir: &Path) -> Vec<(String, PathBuf)> {
     fn walk(dir: &Path, output: &mut Vec<(String, PathBuf)>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        let mut entries = entries.flatten().collect::<Vec<_>>();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if path.is_file() {
+        for (name, kind) in sorted_entries(dir).unwrap_or_default() {
+            let path = dir.join(&name);
+            if kind.is_file() {
                 if let Some(agent_id) = name
                     .strip_prefix("agent-")
                     .and_then(|rest| rest.strip_suffix(".jsonl"))
                 {
                     output.push((agent_id.to_string(), path));
                 }
-            } else if path.is_dir() {
+            } else if kind.is_dir() {
                 walk(&path, output);
             }
         }
@@ -344,20 +587,32 @@ fn collect_agent_files(base_dir: &Path) -> Vec<(String, PathBuf)> {
     output
 }
 
-async fn resolve_subagents_dir(session_id: &str, directory: Option<&str>) -> Option<PathBuf> {
-    let resolved = resolve_session_file_path(session_id, directory).await?;
-    Some(resolved.with_extension("").join("subagents"))
+/// TS `UY`: the `subagents` folder beside a transcript TS `Wi` found.
+fn subagents_dir(found: &SessionFile) -> PathBuf {
+    found.file_path.with_extension("").join("subagents")
 }
 
 /// `list_subagents`.
 pub async fn list_subagents(session_id: &str, directory: Option<&str>) -> Vec<String> {
+    list_subagents_in(&Projects::from_env(), session_id, directory).await
+}
+
+pub(crate) async fn list_subagents_in(
+    projects: &Projects,
+    session_id: &str,
+    directory: Option<&str>,
+) -> Vec<String> {
     if !is_valid_uuid(session_id) {
         return Vec::new();
     }
-    let Some(subagents_dir) = resolve_subagents_dir(session_id, directory).await else {
+    let Some(found) = session_files(projects, session_id, directory, true)
+        .await
+        .into_iter()
+        .next()
+    else {
         return Vec::new();
     };
-    collect_agent_files(&subagents_dir)
+    collect_agent_files(&subagents_dir(&found))
         .into_iter()
         .map(|(agent_id, _)| agent_id)
         .collect()
@@ -374,30 +629,27 @@ pub async fn get_subagent_messages(
     if !is_valid_uuid(session_id) || agent_id.is_empty() {
         return Vec::new();
     }
-    let Some(subagents_dir) = resolve_subagents_dir(session_id, directory).await else {
+    let Some(found) = find_session_file(session_id, directory).await else {
         return Vec::new();
     };
-    let Some((_, agent_file)) = collect_agent_files(&subagents_dir)
+    let Some((_, agent_file)) = collect_agent_files(&subagents_dir(&found))
         .into_iter()
         .find(|(found_id, _)| found_id == agent_id)
     else {
         return Vec::new();
     };
-    let Some(content) = read_non_empty(&agent_file) else {
+    let Ok(content) = std::fs::read(&agent_file) else {
         return Vec::new();
     };
-    let meta = chain::read_agent_metadata_sidecar(&agent_file)
-        .ok()
-        .flatten();
-    let (parent_tool_use_id, parent_agent_id) =
-        chain::parent_ids_from_agent_metadata(meta.as_ref());
-    let entries = chain::parse_transcript_entries(&content);
-    chain::entries_to_subagent_messages(
-        &entries,
+    let (tool_use_id, parent_agent_id) = chain::read_agent_metadata_ids(&agent_file);
+    let (rows, host_rows) = chain::parse_subagent_rows(&content);
+    chain::subagent_messages(
+        rows,
+        &host_rows,
         limit,
         offset,
-        parent_tool_use_id.as_deref(),
-        parent_agent_id.as_deref(),
+        tool_use_id.as_ref(),
+        parent_agent_id.as_ref(),
     )
 }
 
@@ -413,7 +665,7 @@ fn not_found(message: String) -> ClaudeSDKError {
 }
 
 fn invalid_session_id(session_id: &str) -> ClaudeSDKError {
-    ClaudeSDKError::Session(format!("Invalid session_id: {session_id}"))
+    ClaudeSDKError::Session(format!("Invalid sessionId: {session_id}"))
 }
 
 /// `Ok(false)` when the file is missing (ENOENT/ENOTDIR) or
@@ -438,36 +690,45 @@ fn is_missing(error: &std::io::Error) -> bool {
         || error.kind() == std::io::ErrorKind::NotADirectory
 }
 
-async fn append_to_session(session_id: &str, data: &str, directory: Option<&str>) -> Result<()> {
-    let file_name = format!("{session_id}.jsonl");
-    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
-        let appended = probe_directory_candidates(directory, |project_dir, _| {
-            Ok(try_append(&project_dir.join(&file_name), data.as_bytes())?.then_some(()))
-        })
-        .await?;
-        return appended.ok_or_else(|| {
-            not_found(format!(
-                "Session {session_id} not found in project directory for {directory}"
-            ))
-        });
-    }
-    let Ok(entries) = std::fs::read_dir(paths::projects_dir(None)) else {
+fn not_found_for(session_id: &str, directory: Option<&str>) -> ClaudeSDKError {
+    not_found(match non_empty(directory) {
+        Some(dir) => format!("Session {session_id} not found in project directory for {dir}"),
+        None => format!("Session {session_id} not found in any project directory"),
+    })
+}
+
+/// TS `nae`: append `data` to the first non-empty transcript in the
+/// folders [`first_in_dirs`] tries.
+async fn append_to_session(
+    projects: &Projects,
+    session_id: &str,
+    data: &str,
+    directory: Option<&str>,
+) -> Result<()> {
+    if non_empty(directory).is_none() && std::fs::read_dir(&projects.dir).is_err() {
         return Err(not_found(format!(
             "Session {session_id} not found (no projects directory)"
         )));
-    };
-    for entry in entries.flatten() {
-        if try_append(&entry.path().join(&file_name), data.as_bytes())? {
-            return Ok(());
-        }
     }
-    Err(not_found(format!(
-        "Session {session_id} not found in any project directory"
-    )))
+    let file_name = format!("{session_id}.jsonl");
+    first_in_dirs(projects, directory, |dir| {
+        Ok(try_append(&dir.join(&file_name), data.as_bytes())?.then_some(()))
+    })
+    .await?
+    .ok_or_else(|| not_found_for(session_id, directory))
 }
 
 /// `rename_session`: appends `{"type":"custom-title","customTitle":...,"sessionId":...}`.
 pub async fn rename_session(session_id: &str, title: &str, directory: Option<&str>) -> Result<()> {
+    rename_session_in(&Projects::from_env(), session_id, title, directory).await
+}
+
+pub(crate) async fn rename_session_in(
+    projects: &Projects,
+    session_id: &str,
+    title: &str,
+    directory: Option<&str>,
+) -> Result<()> {
     if !is_valid_uuid(session_id) {
         return Err(invalid_session_id(session_id));
     }
@@ -478,7 +739,7 @@ pub async fn rename_session(session_id: &str, title: &str, directory: Option<&st
         ));
     }
     let line = custom_title_line(session_id, title);
-    append_to_session(session_id, &line, directory).await
+    append_to_session(projects, session_id, &line, directory).await
 }
 
 /// `tag_session`: appends `{"type":"tag","tag":...,"sessionId":...}`; `None`
@@ -493,7 +754,7 @@ pub async fn tag_session(
     }
     let tag = tag.map(sanitize::sanitize_tag).transpose()?;
     let line = tag_line(session_id, tag.as_deref().unwrap_or_default());
-    append_to_session(session_id, &line, directory).await
+    append_to_session(&Projects::from_env(), session_id, &line, directory).await
 }
 
 /// The exact line `rename_session` appends (with trailing newline).
@@ -522,24 +783,23 @@ pub(crate) fn tag_line(session_id: &str, tag: &str) -> String {
     )
 }
 
-/// (non-empty file, its project dir).
-pub(crate) async fn find_session_file_with_dir(
+/// TS `eYe`: the bytes of the first non-empty transcript in the folders
+/// [`first_in_dirs`] tries, and its folder.
+pub(crate) async fn find_fork_source(
+    projects: &Projects,
     session_id: &str,
     directory: Option<&str>,
-) -> Option<(PathBuf, PathBuf)> {
+) -> Option<(Vec<u8>, PathBuf)> {
     let file_name = format!("{session_id}.jsonl");
-    let try_dir = |project_dir: &Path| {
-        stat_non_empty(project_dir.join(&file_name)).map(|path| (path, project_dir.to_path_buf()))
-    };
-    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
-        return probe_directory_candidates(directory, |project_dir, _| Ok(try_dir(project_dir)))
-            .await
+    first_in_dirs(projects, directory, |dir| {
+        Ok(std::fs::read(dir.join(&file_name))
             .ok()
-            .flatten();
-    }
-    project_dir_entries(false)?
-        .iter()
-        .find_map(|project_dir| try_dir(project_dir))
+            .filter(|bytes| !bytes.is_empty())
+            .map(|bytes| (bytes, dir.to_path_buf())))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// `archive_session` / `unarchive_session`: write the mark beside every copy
@@ -549,30 +809,27 @@ pub async fn set_session_archived(
     archived: bool,
     directory: Option<&str>,
 ) -> Result<()> {
+    set_session_archived_in(&Projects::from_env(), session_id, archived, directory).await
+}
+
+/// TS `Jie`: every transcript TS `rw` finds, each path once.
+pub(crate) async fn set_session_archived_in(
+    projects: &Projects,
+    session_id: &str,
+    archived: bool,
+    directory: Option<&str>,
+) -> Result<()> {
     if !is_valid_uuid(session_id) {
         return Err(invalid_session_id(session_id));
     }
-    let file_name = format!("{session_id}.jsonl");
-    let mut transcripts = Vec::new();
-    if let Some(directory) = directory.filter(|dir| !dir.is_empty()) {
-        probe_directory_candidates(directory, |project_dir, _| {
-            transcripts.extend(stat_non_empty(project_dir.join(&file_name)));
-            Ok(None::<()>)
-        })
-        .await?;
-    } else {
-        transcripts.extend(
-            project_dir_entries(false)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|project_dir| stat_non_empty(project_dir.join(&file_name))),
-        );
+    let mut transcripts: Vec<PathBuf> = Vec::new();
+    for found in session_files(projects, session_id, directory, false).await {
+        if !transcripts.contains(&found.file_path) {
+            transcripts.push(found.file_path);
+        }
     }
     if transcripts.is_empty() {
-        return Err(not_found(match directory.filter(|dir| !dir.is_empty()) {
-            Some(dir) => format!("Session {session_id} not found in project directory for {dir}"),
-            None => format!("Session {session_id} not found in any project directory"),
-        }));
+        return Err(not_found_for(session_id, directory));
     }
     // As TS: try every copy, then report the first failure.
     let results: Vec<_> = transcripts
@@ -586,21 +843,65 @@ pub async fn set_session_archived(
 /// `delete_session`: removes the transcript (error when missing) and,
 /// best-effort, the sibling `<session_id>/` subagent directory.
 pub async fn delete_session(session_id: &str, directory: Option<&str>) -> Result<()> {
+    delete_session_in(&Projects::from_env(), session_id, directory).await
+}
+
+/// TS `Pft`: the folders a delete tries, in order: with a directory, those
+/// of its real path and then of each other git worktree; without, every
+/// folder (or link) in the projects folder.
+async fn delete_dirs(projects: &Projects, directory: Option<&str>) -> Vec<PathBuf> {
+    let Some(directory) = non_empty(directory) else {
+        return sorted_entries(&projects.dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, kind)| kind.is_dir() || kind.is_symlink())
+            .map(|(entry, _)| projects.dir.join(entry))
+            .collect();
+    };
+    let resolved = projects.resolve(directory);
+    let mut dirs = projects.candidate_dirs(&resolved);
+    for tree in projects.worktrees(&resolved).await {
+        if tree != resolved {
+            dirs.extend(projects.candidate_dirs(&tree));
+        }
+    }
+    dirs
+}
+
+/// TS `Xie`'s lookup: the first non-empty transcript in [`delete_dirs`];
+/// a `stat` error other than a missing file stops the search.
+pub(crate) async fn find_transcript_to_delete(
+    projects: &Projects,
+    session_id: &str,
+    directory: Option<&str>,
+) -> Result<Option<PathBuf>> {
+    let file_name = format!("{session_id}.jsonl");
+    for dir in delete_dirs(projects, directory).await {
+        let path = dir.join(&file_name);
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.len() > 0 => return Ok(Some(path)),
+            Ok(_) => {}
+            Err(error) if is_missing(&error) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) async fn delete_session_in(
+    projects: &Projects,
+    session_id: &str,
+    directory: Option<&str>,
+) -> Result<()> {
     if !is_valid_uuid(session_id) {
         return Err(invalid_session_id(session_id));
     }
-    let Some((path, _)) = find_session_file_with_dir(session_id, directory).await else {
-        let suffix = directory
-            .filter(|dir| !dir.is_empty())
-            .map(|dir| format!(" in project directory for {dir}"))
-            .unwrap_or_default();
-        return Err(not_found(format!("Session {session_id} not found{suffix}")));
+    let Some(path) = find_transcript_to_delete(projects, session_id, directory).await? else {
+        return Err(not_found_for(session_id, directory));
     };
     match tokio::fs::remove_file(&path).await {
         Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(not_found(format!("Session {session_id} not found")));
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
     if let Some(parent) = path.parent() {

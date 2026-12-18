@@ -20,15 +20,8 @@ pub async fn fork_session_via_store(
 ) -> Result<ForkSessionResult> {
     if !is_valid_uuid(session_id) {
         return Err(ClaudeSDKError::Session(format!(
-            "Invalid session_id: {session_id}"
+            "Invalid sessionId: {session_id}"
         )));
-    }
-    if let Some(up_to) = up_to_message_id.filter(|id| !id.is_empty()) {
-        if !is_valid_uuid(up_to) {
-            return Err(ClaudeSDKError::Session(format!(
-                "Invalid up_to_message_id: {up_to}"
-            )));
-        }
     }
 
     let project_key = project_key_for_directory(directory.map(Path::new));

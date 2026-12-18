@@ -79,6 +79,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory), as TS. It skips unparseable lines and unreadable sidecars instead of
   failing. A sidecar's own `type` now wins over `agent_metadata`.
 - Fork timestamps use JS `toISOString` form (milliseconds).
+- **Breaking:** `get_session_messages` and `get_subagent_messages` (and their store
+  forms) now build the chain as TS `U2` / `aD`: compact boundaries' preserved
+  messages and segments, orphaned parallel tool calls, host rows, delivered queued
+  commands, trailing queued-command rows, and the message shape TS returns. Past
+  5 MiB a transcript is read from its last compact boundary, as TS. A subagent
+  chain stops at rows the TS reader drops (`progress`). Where TS rejects (a
+  malformed `preservedMessages`), `get_session_messages` returns an error.
+  `SessionMessage.extra` holds the fields TS sets beyond `sdk.d.ts`
+  (`timestamp`, `is_meta`, `origin`, `tool_result_meta`, ...).
+  `SessionQueryOptions` gains `include_fired_prompts` and `include_command_rows`
+  (`IncludeCommandRows`), TS `includeFiredPrompts` / `includeCommandRows`.
+- Every local session function finds project folders as TS: a folder name cut at
+  200 characters counts only when a transcript in it records the path,
+  `CLAUDE_CODE_PROJECT_DIR_NAME`, the Linux short name with a SHA-256 suffix.
+  Listing drops rows whose recorded `cwd` is another directory with the same
+  folder name, and hides a session handed over to one that started. Transcripts
+  that are symlinks are not read. Fork skips empty transcripts.
+- `Date.parse` for `createdAt` follows V8's legacy parser for strings that are
+  not in the ES date-time format, and the ES format reads as V8 does.
+- `import_session_to_store` spreads a string or array sidecar as JS does (by
+  index), and parses lines and sidecars as `JSON.parse` does.
+- Session errors use TS's text: `Invalid sessionId: <id>`, `tag must be non-empty
+  (use null to clear)`, and the store messages that name `sessionStore.listSessions`
+  and `sessionStore.listSubkeys`. `fork_session` no longer checks that
+  `up_to_message_id` is a UUID; an unknown id is "Message <id> not found in
+  session <id>", as TS.
 
 ### Added
 

@@ -4,7 +4,7 @@
 mod managed;
 mod models;
 #[cfg(unix)]
-mod netpath;
+pub(crate) mod netpath;
 mod policy;
 mod schema;
 mod settings;

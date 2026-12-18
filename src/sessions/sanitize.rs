@@ -38,7 +38,7 @@ pub(crate) fn sanitize_tag(tag: &str) -> Result<String> {
     let sanitized = sanitize_unicode(tag).trim().to_string();
     if sanitized.is_empty() {
         Err(ClaudeSDKError::Session(
-            "tag must be non-empty (use None to clear)".to_string(),
+            "tag must be non-empty (use null to clear)".to_string(),
         ))
     } else {
         Ok(sanitized)

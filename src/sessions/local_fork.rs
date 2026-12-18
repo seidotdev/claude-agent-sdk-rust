@@ -1,13 +1,13 @@
 //! Local-disk `fork_session`.
 
 use crate::error::{ClaudeSDKError, Result};
-use crate::internal::sessions_fs::find_session_file_with_dir;
+use crate::internal::sessions_fs::find_fork_source;
 use crate::sessions::fork_core::{
     build_fork_entries, derive_title_from_bytes, parse_jsonl_objects, partition_fork_entries,
     ForkSessionResult,
 };
 use crate::sessions::lite::sidecar_title;
-use crate::sessions::paths::is_valid_uuid;
+use crate::sessions::paths::{is_valid_uuid, Projects};
 
 /// Fork a session into a new branch with fresh UUIDs. The fork is written next
 /// to the source transcript as `<new id>.jsonl` (mode 0600, never
@@ -20,18 +20,12 @@ pub async fn fork_session(
 ) -> Result<ForkSessionResult> {
     if !is_valid_uuid(session_id) {
         return Err(ClaudeSDKError::Session(format!(
-            "Invalid session_id: {session_id}"
+            "Invalid sessionId: {session_id}"
         )));
     }
-    if let Some(up_to) = up_to_message_id.filter(|id| !id.is_empty()) {
-        if !is_valid_uuid(up_to) {
-            return Err(ClaudeSDKError::Session(format!(
-                "Invalid up_to_message_id: {up_to}"
-            )));
-        }
-    }
 
-    let Some((file_path, project_dir)) = find_session_file_with_dir(session_id, directory).await
+    let Some((content, project_dir)) =
+        find_fork_source(&Projects::from_env(), session_id, directory).await
     else {
         let suffix = directory
             .filter(|dir| !dir.is_empty())
@@ -42,13 +36,7 @@ pub async fn fork_session(
             format!("Session {session_id} not found{suffix}"),
         )));
     };
-
-    let content = tokio::fs::read(&file_path).await?;
-    if content.is_empty() {
-        return Err(ClaudeSDKError::Session(format!(
-            "Session {session_id} has no messages to fork"
-        )));
-    }
+    let file_path = project_dir.join(format!("{session_id}.jsonl"));
     let (transcript, replacements) =
         partition_fork_entries(&parse_jsonl_objects(&content), session_id);
     let (forked_session_id, entries) = build_fork_entries(

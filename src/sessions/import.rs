@@ -1,9 +1,10 @@
 use crate::error::{ClaudeSDKError, Result};
-use crate::internal::sessions_fs::resolve_session_file_path;
+use crate::internal::sessions_fs::find_session_file;
 use crate::session_store::{
     project_key_for_directory, SessionKey, SessionStoreEntry, SessionStoreHandle,
 };
 use crate::sessions::chain::agent_metadata_sidecar_path;
+use crate::sessions::js;
 use crate::sessions::paths::is_valid_uuid;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -36,11 +37,12 @@ pub async fn import_session_to_store(
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
         return Err(ClaudeSDKError::Session(format!(
-            "Invalid session_id: {session_id}"
+            "Invalid sessionId: {session_id}"
         )));
     }
-    let resolved = resolve_session_file_path(session_id, options.directory.as_deref())
+    let resolved = find_session_file(session_id, options.directory.as_deref())
         .await
+        .map(|found| found.file_path)
         .ok_or_else(|| {
             ClaudeSDKError::IO(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
@@ -119,7 +121,9 @@ async fn append_jsonl_file_in_batches(
         if line.is_empty() {
             continue;
         }
-        let Ok(entry) = serde_json::from_str::<SessionStoreEntry>(line) else {
+        // A line that parses to a non-object is skipped, where TS appends
+        // it: a `SessionStoreEntry` is an object.
+        let Some(Value::Object(entry)) = js::json_parse(line) else {
             continue;
         };
         nbytes += line.encode_utf16().count();
@@ -138,29 +142,32 @@ async fn append_jsonl_file_in_batches(
 }
 
 /// The `.meta.json` sidecar as `{type: "agent_metadata", ...meta}`, as TS:
-/// an unreadable or unparseable sidecar is skipped, and the sidecar's own
-/// `type` key wins.
-// shortcut: a string sidecar spreads no keys here (TS spreads its UTF-16
-// units by index); port that if such a sidecar ever shows up.
+/// an unreadable or unparseable sidecar is skipped. The spread copies an
+/// object's keys (its own `type` wins), an array's items and a string's
+/// UTF-16 units (a lone surrogate as U+FFFD) by index, and nothing of other
+/// values; index keys come first, as in any JS object.
 fn read_meta_sidecar(file_path: &Path) -> Option<SessionStoreEntry> {
     let bytes = std::fs::read(agent_metadata_sidecar_path(file_path)).ok()?;
-    let meta = serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok()?;
+    let meta = js::json_parse(&String::from_utf8_lossy(&bytes))?;
     let mut entry = SessionStoreEntry::new();
-    // JS puts an array's index keys before `type`.
-    if let Value::Array(items) = &meta {
-        entry.extend(
-            items
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i.to_string(), v)),
-        );
-    }
     entry.insert("type".to_string(), Value::from("agent_metadata"));
-    if let Value::Object(map) = meta {
-        entry.extend(map);
+    let indexed = |items: Vec<Value>| {
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (i.to_string(), v))
+    };
+    match meta {
+        Value::Object(map) => entry.extend(map),
+        Value::Array(items) => entry.extend(indexed(items)),
+        Value::String(text) => entry.extend(indexed(
+            text.encode_utf16()
+                .map(|unit| Value::from(String::from_utf16_lossy(&[unit])))
+                .collect(),
+        )),
+        _ => {}
     }
-    Some(entry)
+    Some(js::js_key_order(entry))
 }
 
 fn collect_jsonl_files(base_dir: &Path) -> Vec<PathBuf> {

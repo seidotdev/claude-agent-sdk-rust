@@ -81,7 +81,7 @@ impl SDKSessionInfo {
 pub type SDKSessionMessage = SessionMessage;
 
 fn invalid_session_id(session_id: &str) -> ClaudeSDKError {
-    ClaudeSDKError::Session(format!("Invalid session_id: {session_id}"))
+    ClaudeSDKError::Session(format!("Invalid sessionId: {session_id}"))
 }
 
 /// `project_path` (canonical directory, default `.`) and its `project_key`.
@@ -337,8 +337,8 @@ pub async fn list_sessions_from_store(
 
     if !has_list_sessions {
         return Err(ClaudeSDKError::Session(
-            "session_store implements neither list_session_summaries() nor list_sessions() \
-             -- cannot list sessions. Provide a store with at least one of those methods."
+            "sessionStore.listSessions is not implemented -- cannot list sessions. \
+             Provide a store with a listSessions() method."
                 .to_string(),
         ));
     }
@@ -397,13 +397,16 @@ pub async fn get_session_messages_from_store(
     else {
         return Ok(Vec::new());
     };
-    let entries = chain::filter_transcript_entries(entries);
-    Ok(chain::entries_to_session_messages(
-        &entries,
-        limit,
-        offset,
-        include_system_messages,
-    ))
+    chain::store_session_messages(
+        entries,
+        &chain::MessageOptions {
+            limit,
+            offset,
+            include_system_messages,
+            ..Default::default()
+        },
+    )
+    .map_err(ClaudeSDKError::Session)
 }
 
 /// List subagent IDs for a session from a `SessionStore`. Requires
@@ -418,8 +421,8 @@ pub async fn list_subagents_from_store(
     }
     if !session_store.supports_list_subkeys() {
         return Err(ClaudeSDKError::Session(
-            "session_store does not implement list_subkeys() -- cannot list subagents. \
-             Provide a store with a list_subkeys() method."
+            "sessionStore.listSubkeys is not implemented -- cannot list subagents. \
+             Provide a store with a listSubkeys() method."
                 .to_string(),
         ));
     }
@@ -496,14 +499,21 @@ pub async fn get_subagent_messages_from_store(
     if transcript.is_empty() {
         return Ok(Vec::new());
     }
-    let (parent_tool_use_id, parent_agent_id) =
-        chain::parent_ids_from_agent_metadata(metadata.as_ref());
-    let transcript = chain::filter_transcript_entries(transcript);
-    Ok(chain::entries_to_subagent_messages(
-        &transcript,
+    let id = |key: &str| {
+        metadata
+            .as_ref()
+            .and_then(|meta| meta.get(key))
+            .filter(|value| value.is_string())
+            .cloned()
+    };
+    let (tool_use_id, parent_agent_id) = (id("toolUseId"), id("parentAgentId"));
+    let (rows, host_rows) = chain::subagent_rows_from_entries(transcript);
+    Ok(chain::subagent_messages(
+        rows,
+        &host_rows,
         limit,
         offset,
-        parent_tool_use_id.as_deref(),
-        parent_agent_id.as_deref(),
+        tool_use_id.as_ref(),
+        parent_agent_id.as_ref(),
     ))
 }

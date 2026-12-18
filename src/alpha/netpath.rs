@@ -30,7 +30,7 @@ pub(super) fn place(path: &str) -> Place {
     if is_network(path) && !wsl_share(path) {
         return Place::Network(path.to_string());
     }
-    match junction(path) {
+    match junction(path, true) {
         Some(Junction::Network(at)) => return Place::Network(at),
         Some(Junction::Unverified) => return Place::Unverified,
         None => {}
@@ -43,6 +43,37 @@ pub(super) fn place(path: &str) -> Place {
     }
 }
 
+/// TS `So` (`wle` or `Xo`): spelled as a UNC path that is no WSL share, an
+/// NT object or device path, a share, `/net`, a macOS alias, or under
+/// `/Network`.
+pub(crate) fn special(path: &str) -> bool {
+    let device = path.starts_with(is_sep)
+        && ["GLOBAL??", "GLOBALROOT", "DosDevices", "Device"]
+            .iter()
+            .any(|name| {
+                path.get(1..=name.len())
+                    .is_some_and(|got| got.eq_ignore_ascii_case(name))
+                    && path[name.len() + 1..].starts_with(is_sep)
+            });
+    (unc(path) && !wsl_share(path))
+        || share_root(path).is_some()
+        || net_folder(path)
+        || device
+        || macos_alias(path)
+        || under_network(path)
+}
+
+/// TS `n$`: a path the listing does not resolve: one with a `..` name, a
+/// UNC path that is no WSL share, a share or `/net`, or one whose walk ends
+/// on a network path, a macOS alias, U+FFFD link text or 64 links.
+pub(crate) fn unwalkable(path: &str) -> bool {
+    path.split(is_sep).any(|name| name == "..")
+        || (unc(path) && !wsl_share(path))
+        || share_root(path).is_some()
+        || net_folder(path)
+        || junction(path, false).is_some()
+}
+
 /// What the walk (TS `Hu`) found: a network path, or a stop TS reads as
 /// unverified (`Ce`, unverified ancestry, and `_t`, opaque link text).
 #[derive(Debug, PartialEq)]
@@ -51,11 +82,24 @@ enum Junction {
     Unverified,
 }
 
-/// TS `fn(fs, path, ih)`: walk `path` from `/`, one name at a time, and
-/// follow each link by its text.
-fn junction(path: &str) -> Option<Junction> {
+/// TS `fn(fs, path, ih)` (`raw`) or the session listing's `Np(NA, path,
+/// LA())`: walk `path` from `/`, one name at a time, and follow each link by
+/// its text. Without `raw` (TS `surfaceNetworkRaw`, unverified ancestry and
+/// opaque link text) `/Network` counts on macOS only (TS `gp`), an
+/// unreadable name ends the walk with no answer, and only link text with
+/// U+FFFD stops it.
+fn junction(path: &str, raw: bool) -> Option<Junction> {
     use Junction::{Network, Unverified};
-    if under_network(path) {
+    let network =
+        |r: &str| under_network(r) && (raw || cfg!(target_os = "macos") || share_root(r).is_some());
+    let unread = |errno: Option<i32>, hopped: bool, names: &[String]| {
+        if raw {
+            unreadable(errno, hopped, names)
+        } else {
+            None
+        }
+    };
+    if network(path) {
         return Some(Network(path.to_string()));
     }
     if (unc(path) && !wsl_share(path)) || share_root(path).is_some() {
@@ -72,7 +116,7 @@ fn junction(path: &str) -> Option<Junction> {
     while hops < 64 {
         let Some(name) = names.first() else { break };
         let step = join(&[&at, name]);
-        if share_root(&step).is_some() || under_network(&step) {
+        if share_root(&step).is_some() || network(&step) {
             return Some(Network(collapse(&step, &names[1..])));
         }
         if macos_alias(&step) {
@@ -106,7 +150,7 @@ fn junction(path: &str) -> Option<Junction> {
                     at = step;
                     continue;
                 }
-                return unreadable(errno, hops > 0, &names);
+                return unread(errno, hops > 0, &names);
             }
         };
         if !meta.file_type().is_symlink() {
@@ -120,9 +164,14 @@ fn junction(path: &str) -> Option<Junction> {
         }
         let text = match std::fs::read_link(&step) {
             Ok(text) => text.to_string_lossy().into_owned(),
-            Err(err) => return unreadable(err.raw_os_error(), hops > 0, &names),
+            Err(err) => return unread(err.raw_os_error(), hops > 0, &names),
         };
-        if opaque(&text) {
+        let stops = if raw {
+            opaque(&text)
+        } else {
+            text.contains('\u{fffd}')
+        };
+        if stops {
             return Some(Unverified);
         }
         // TS's `ce` (the share a link landed on) only answers for text with
@@ -143,14 +192,16 @@ fn junction(path: &str) -> Option<Junction> {
                 .chain(&names[1..])
                 .map(String::as_str)
                 .collect();
-            if let Some(share) = share_landing(&format!("{base}{}", rest.join("/"))) {
-                return Some(Network(share));
+            if raw {
+                if let Some(share) = share_landing(&format!("{base}{}", rest.join("/"))) {
+                    return Some(Network(share));
+                }
             }
             names.remove(0);
             names.splice(0..0, parts);
             continue;
         }
-        if names.len() > 1 && net_folder(&text) {
+        if raw && names.len() > 1 && net_folder(&text) {
             let mut whole = vec![text.as_str()];
             whole.extend(names[1..].iter().map(String::as_str));
             if let Some(share) = share_landing(&whole.join("/")) {
@@ -159,11 +210,12 @@ fn junction(path: &str) -> Option<Junction> {
         }
         if (unc(&text) && !wsl_share(&text))
             || share_root(&text).is_some()
-            || (!dotted(&text) && under_network(&text))
+            || (!dotted(&text) && network(&text))
         {
             return Some(Network(collapse(&text, &names[1..])));
         }
-        if dotted(&text)
+        if raw
+            && dotted(&text)
             && (unc(&text)
                 || share_root(&text).is_some()
                 || under_network(&text)
@@ -189,7 +241,7 @@ fn junction(path: &str) -> Option<Junction> {
     if !names.is_empty() {
         return Some(Unverified);
     }
-    if (hops > 0 && net_folder(&at)) || under_network(&at) {
+    if (hops > 0 && net_folder(&at)) || network(&at) {
         return Some(Network(at));
     }
     None
@@ -767,7 +819,11 @@ mod tests {
             } else {
                 format!("{r}/{name}")
             };
-            assert_eq!((junction(&path), place(&path)), (walk, verdict), "{name}");
+            assert_eq!(
+                (junction(&path, true), place(&path)),
+                (walk, verdict),
+                "{name}"
+            );
         }
         // SAFETY: neither call takes arguments or can fail.
         if unsafe { libc::geteuid() } != 0 {
@@ -777,7 +833,7 @@ mod tests {
                 .unwrap();
             let inside = format!("{r}/closed/f");
             assert_eq!(
-                (junction(&inside), place(&inside)),
+                (junction(&inside, true), place(&inside)),
                 (Some(Junction::Unverified), Place::Unverified)
             );
             std::fs::set_permissions(root.join("closed"), std::fs::Permissions::from_mode(0o700))

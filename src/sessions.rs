@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod archive;
 pub(crate) mod chain;
 pub(crate) mod fork_core;
+pub(crate) mod js;
 pub(crate) mod js_date;
 pub(crate) mod lite;
 pub(crate) mod paths;
@@ -26,10 +27,8 @@ pub use store_fork::*;
 pub mod import;
 pub use import::*;
 pub mod local_fork;
+pub use chain::IncludeCommandRows;
 pub use fork_core::ForkSessionResult;
-
-#[cfg(test)]
-mod chain_tests;
 
 /// Former name of the local session metadata type; local listings now return
 /// the same [`SDKSessionInfo`] shape as `list_sessions()`.
@@ -59,6 +58,11 @@ pub struct SessionMessage {
     /// subagents). Always `None` for main-session messages.
     #[serde(default)]
     pub parent_agent_id: Option<String>,
+    /// The other fields TS sets at runtime though `sdk.d.ts` does not
+    /// declare them (`timestamp`, `is_meta`, `origin`, `tool_result_meta`,
+    /// `isSynthetic`, `wakeup_prompt`, `local_command_source`, ...).
+    #[serde(flatten, default)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Options for listing sessions.
@@ -104,6 +108,15 @@ pub struct SessionQueryOptions {
     /// boundaries, informational notices) of the chain (TS
     /// `includeSystemMessages`, default `false`).
     pub include_system_messages: bool,
+    /// `get_session_messages`: also return scheduled firings recorded as
+    /// meta prompts, with `isSynthetic`, `wakeup_source` and
+    /// `wakeup_prompt` (TS `includeFiredPrompts`, read at runtime though
+    /// not declared in `sdk.d.ts`).
+    pub include_fired_prompts: bool,
+    /// `get_session_messages`: which local slash-command rows come back
+    /// (TS `includeCommandRows`, read at runtime though not declared in
+    /// `sdk.d.ts`). `None` is TS `undefined`.
+    pub include_command_rows: Option<IncludeCommandRows>,
 }
 
 /// Options for mutating sessions.
@@ -129,21 +142,28 @@ pub async fn get_session_info(
     Ok(sessions_fs::get_session_info(session_id, opts.directory.as_deref()).await)
 }
 
-/// Read a session's conversation messages (the `parentUuid` chain, with
-/// parallel tool calls/results restored). Empty for an invalid or missing
-/// session.
+/// Read a session's conversation messages (TS `getSessionMessages`): the
+/// chain to the latest leaf with compact boundaries' preserved messages,
+/// parallel tool calls, host rows and delivered queued commands. Empty for
+/// an invalid or missing session; an error where TS rejects (a malformed
+/// `preservedMessages`).
 pub async fn get_session_messages(
     session_id: &str,
     opts: &SessionQueryOptions,
 ) -> Result<Vec<SessionMessage>> {
-    Ok(sessions_fs::get_session_messages(
+    sessions_fs::get_session_messages(
         session_id,
         opts.directory.as_deref(),
-        opts.limit,
-        opts.offset.unwrap_or(0),
-        opts.include_system_messages,
+        &chain::MessageOptions {
+            limit: opts.limit,
+            offset: opts.offset.unwrap_or(0),
+            include_system_messages: opts.include_system_messages,
+            include_fired_prompts: opts.include_fired_prompts,
+            include_command_rows: opts.include_command_rows,
+        },
     )
-    .await)
+    .await
+    .map_err(crate::error::ClaudeSDKError::Session)
 }
 
 /// List subagent IDs for a specific session. Empty for an invalid or missing
