@@ -176,6 +176,10 @@ fn argv_matches_ts_for_every_flag() {
 #[test]
 fn defaults_and_empty_values_follow_ts_truthiness() {
     assert!(flags_for(ClaudeAgentOptions::default()).is_empty());
+    assert_eq!(
+        flags_for(ClaudeAgentOptions::builder().debug(true).build()),
+        ["--debug"]
+    );
     let flags = flags_for(
         ClaudeAgentOptions::builder()
             .max_turns(0)
