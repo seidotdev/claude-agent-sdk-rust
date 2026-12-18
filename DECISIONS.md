@@ -363,3 +363,34 @@
 **Justification:** Node runs of the copied TS functions agree with Rust: 51,529 chain calls, 60 files of 5 to 11 MiB, 3,822 folder queries, and over 500,000 date strings, all 0 mismatches.
 **Outcome:** applied
 **Ref:** 5aacf40, ee76b66
+
+## Q37 — sdk/10-internal — parity
+
+**Question:** `src/internal` modules that cited no TS function (session resume, transcript mirror, argv, transport, permission conversions) still followed the Python port. Port to TS?
+**Options considered:** keep / port TS 0.3.352
+**Chosen:** Port TS (`kie`, `Zpt`, `lft`, `vie`, `bie`, `Ypt`, `Cu`, `cR`, `zn`; `dT`, `AU`, `fP`, `pse`; `nU.initialize`, `vU`, `tR`, `ydt`, the sandbox merge; `nU`, `JM`, `Cdt`, `sse`, `i_`, `Ce`, `qu`; `kpt`, `_ie`, `ph`, `aU`, MCP `pP`/`CX`/`pI`). Resume now reads the macOS Keychain as TS does (`qpt` and helpers), adding `aes-gcm` to decrypt its overflow item. System prompts go in initialize. The Python-era `user` and `max_buffer_size` options and the dead `protocol.rs`/`message_parser.rs` are removed. `--await-initialize` is never sent: TS adds it only for its bundled CLI. CLI discovery on PATH stays as a documented Rust extension (TS runs its bundled binary).
+**Decided-by:** advisor
+**Justification:** Node runs of the copied TS functions agree with Rust on about 700,000 values (argv 190,035 option sets alone), 0 mismatches. Eight checklist rows had been wrongly `done`.
+**Outcome:** applied
+**Ref:** 8bad981
+
+## Q38 — sdk/10-sessions — parity
+
+**Question:** How are `forkSession`, `deleteSession`, the git worktree listing, `localeCompare` and the `Date.parse` time-zone source closed?
+**Options considered:** keep as partial / port TS
+**Chosen:** Port TS `DY` (fork along the chain), `Xie` (delete with tombstones and sweep), `qs`/`jz`/`rK`/`tK`/`az` and the Windows `So`/`n$`/`r$` path rules. `localeCompare` uses ICU 78.3 root collation through `icu_collator`, with data built by `parity/collation_data` to match node v26 (ICU4X's compiled data differs). `Date.parse` keeps the OS tz database: TS's own answer follows the runtime's tz data (node v26.15.0 and bun 1.4.5 disagree on Sao Paulo 1965 times), so there is no single reference.
+**Decided-by:** advisor
+**Justification:** 0 mismatches against node: fork 17,300 cases, delete 2,200 config trees, `az` 36,000 cases, 220,000 `n$`/`qs` values, 144,000 win32 strings, 600,000 `localeCompare` pairs.
+**Outcome:** applied
+**Ref:** 6582e24
+
+## Q39 — sdk/10-identity — parity
+
+**Question:** Which `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_AGENT_SDK_VERSION` does the crate send the CLI?
+**Options considered:** `sdk-ts` + `0.3.352` / `sdk-rust` + `0.3.352` / keep `sdk-rust` + the crate version
+**Chosen:** `sdk-ts` and `TS_SDK_PARITY_VERSION`, exactly as TS. A value already set in the environment still wins.
+**Decided-by:** user
+**Justification:** The CLI treats only `sdk-cli`, `sdk-ts` and `sdk-py` as SDK entrypoints (classification `claude_code_sdk`, SDK memory flags), so `sdk-rust` changed CLI behavior. Cost: the CLI's analytics count these sessions as TS SDK sessions.
+**Outcome:** applied
+**Ref:** (pending)
+

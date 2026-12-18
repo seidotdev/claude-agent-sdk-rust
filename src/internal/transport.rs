@@ -16,7 +16,9 @@ use crate::internal::stdout_decoder::{StdoutDecoder, MAX_LINE_BYTES};
 use crate::sessions::prompt::js_trim;
 use crate::types::ClaudeAgentOptions;
 
-const DEFAULT_ENTRY_POINT: &str = "sdk-rust";
+/// TS sends `sdk-ts`; the CLI only treats `sdk-cli`, `sdk-ts` and `sdk-py` as
+/// SDK entrypoints, so the port sends the TS value (DECISIONS Q39).
+const DEFAULT_ENTRY_POINT: &str = "sdk-ts";
 /// Asks the CLI for `session_state_changed` frames marked `sdk_host_only`,
 /// which the read loop uses to tell when the run is over and keeps out of the
 /// caller's stream.
@@ -757,7 +759,7 @@ where
     if unset(&env, "CLAUDE_AGENT_SDK_VERSION") {
         env.insert(
             "CLAUDE_AGENT_SDK_VERSION".into(),
-            env!("CARGO_PKG_VERSION").into(),
+            crate::TS_SDK_PARITY_VERSION.into(),
         );
     }
     if options.enable_file_checkpointing {
@@ -1118,9 +1120,9 @@ mod tests {
             ("BUN_ENABLE_CRASH_REPORTING", "0"),
             ("CLAUDECODE", "1"),
             ("CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP", "outer/1"),
-            ("CLAUDE_AGENT_SDK_VERSION", env!("CARGO_PKG_VERSION")),
+            ("CLAUDE_AGENT_SDK_VERSION", crate::TS_SDK_PARITY_VERSION),
             ("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "true"),
-            ("CLAUDE_CODE_ENTRYPOINT", "sdk-rust"),
+            ("CLAUDE_CODE_ENTRYPOINT", "sdk-ts"),
             ("CLAUDE_CODE_SDK_READS_SESSION_STATE", "1"),
             ("PATH", "/bin"),
         ]
@@ -1449,7 +1451,7 @@ mod tests {
         assert!(!has_key(&lines, "CLAUDE_CODE_QUESTION_EXTENDED"));
         assert!(has(
             &lines,
-            &format!("CLAUDE_AGENT_SDK_VERSION={}", env!("CARGO_PKG_VERSION"))
+            &format!("CLAUDE_AGENT_SDK_VERSION={}", crate::TS_SDK_PARITY_VERSION)
         ));
 
         // Explicit: replaces everything; the SDK still adds its own.
@@ -1463,11 +1465,11 @@ mod tests {
         assert!(has(&lines, "ONLY=1"), "{lines:?}");
         assert!(!has_key(&lines, "SEI_SDK_ENV_TEST_PARENT"));
         assert!(!has_key(&lines, "HOME"));
-        assert!(has(&lines, "CLAUDE_CODE_ENTRYPOINT=sdk-rust"));
+        assert!(has(&lines, "CLAUDE_CODE_ENTRYPOINT=sdk-ts"));
         assert!(has(&lines, "BUN_ENABLE_CRASH_REPORTING=0"));
         assert!(has(
             &lines,
-            &format!("CLAUDE_AGENT_SDK_VERSION={}", env!("CARGO_PKG_VERSION"))
+            &format!("CLAUDE_AGENT_SDK_VERSION={}", crate::TS_SDK_PARITY_VERSION)
         ));
 
         // Explicit and empty: still starts.
