@@ -392,5 +392,5 @@
 **Decided-by:** user
 **Justification:** The CLI treats only `sdk-cli`, `sdk-ts` and `sdk-py` as SDK entrypoints (classification `claude_code_sdk`, SDK memory flags), so `sdk-rust` changed CLI behavior. Cost: the CLI's analytics count these sessions as TS SDK sessions.
 **Outcome:** applied
-**Ref:** (pending)
+**Ref:** 8695ebd
 
