@@ -7,7 +7,10 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 use crate::error::{ClaudeSDKError, Result};
-use crate::sessions::js::{json_parse, json_stringify, prop, strict_eq, truthy, utf16_cmp};
+use crate::sessions::js::{
+    from_utf16_units, json_parse_keeping, json_stringify_keeping, prop, strict_eq, truthy,
+    utf16_cmp, utf16_units,
+};
 
 /// TS `wpt`: the `security` exit status for "item not found".
 const ITEM_NOT_FOUND: i32 = 44;
@@ -23,7 +26,7 @@ pub(crate) async fn read_credentials() -> Result<Option<String>> {
     let Some(stdout) = security(&service).await.stdout else {
         return Ok(None);
     };
-    let item = json_parse(&stdout);
+    let item = json_parse_keeping(&stdout);
     let Some(slot) = item
         .as_ref()
         .and_then(overflow_pointer)
@@ -33,7 +36,7 @@ pub(crate) async fn read_credentials() -> Result<Option<String>> {
     };
     let item = item.expect("a pointer comes from a parsed item");
     let overflow = security(&format!("{service}-overflow-{slot}")).await;
-    Ok(merge_item(&item, &overflow).map(|data| json_stringify(&Value::Object(data))))
+    Ok(merge_item(&item, &overflow)?.map(|data| json_stringify_keeping(&Value::Object(data))))
 }
 
 /// What TS `Cie` resolves to: the exit status (`None` when `security` did
@@ -204,18 +207,23 @@ fn without_pointer(item: &Map<String, Value>) -> Map<String, Value> {
 /// TS `hie` for a fresh cache: the item with its overflow merged in; the
 /// item alone when the overflow item is missing or unreadable but
 /// `security` exited 0 or 44; otherwise nothing.
-pub(crate) fn merge_item(item: &Value, overflow: &SecurityOutput) -> Option<Map<String, Value>> {
-    let object = item.as_object()?;
-    let (_, key) = overflow_pointer(item)?;
+pub(crate) fn merge_item(
+    item: &Value,
+    overflow: &SecurityOutput,
+) -> Result<Option<Map<String, Value>>> {
+    let (Some(object), Some((_, key))) = (item.as_object(), overflow_pointer(item)) else {
+        return Ok(None);
+    };
     let sections = overflow
         .stdout
         .as_deref()
         .and_then(|data| decrypt(key, data))
         .filter(|sections| !sections.is_null());
     match sections {
-        Some(sections) => Some(merge_sections(object, &sections)),
+        Some(sections) => merge_sections(object, &sections).map(Some),
         None => {
-            matches!(overflow.exit_code, Some(0 | ITEM_NOT_FOUND)).then(|| without_pointer(object))
+            Ok(matches!(overflow.exit_code, Some(0 | ITEM_NOT_FOUND))
+                .then(|| without_pointer(object)))
         }
     }
 }
@@ -241,7 +249,7 @@ pub(crate) fn decrypt(key: &str, data: &str) -> Option<Value> {
             },
         )
         .ok()?;
-    json_parse(&String::from_utf8_lossy(&plaintext))
+    json_parse_keeping(&String::from_utf8_lossy(&plaintext))
 }
 
 /// `Buffer.from(text, "base64")`: both alphabets, other characters
@@ -316,7 +324,7 @@ fn section_kind(name: &str, value: &Value) -> Section {
 
 /// TS `iR`: the first 16 hex digits of the sha256 of the JSON.
 fn digest(value: &Value) -> String {
-    sha256_hex(&json_stringify(value))[..16].to_string()
+    sha256_hex(&json_stringify_keeping(value))[..16].to_string()
 }
 
 /// TS `iie`: the digest of the item's organization-scoped sections.
@@ -325,7 +333,7 @@ fn member_digest(data: &Map<String, Value>) -> String {
         .iter()
         .filter(|(name, value)| section_kind(name, value) == Section::OrganizationStays)
         .map(|(name, value)| {
-            json_stringify(&Value::Array(vec![
+            json_stringify_keeping(&Value::Array(vec![
                 Value::String(name.clone()),
                 value["organizationUuid"].clone(),
                 value["accountUuid"].clone(),
@@ -339,7 +347,7 @@ fn member_digest(data: &Map<String, Value>) -> String {
 }
 
 /// `Object.entries(v)` for a JSON value: an object's properties, an array's
-/// or a string's indices (code units; a lone surrogate becomes U+FFFD).
+/// or a string's indices (each UTF-16 unit, a lone surrogate kept).
 fn entries(value: Option<&Value>) -> Vec<(String, Value)> {
     match value {
         Some(Value::Object(map)) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -348,12 +356,14 @@ fn entries(value: Option<&Value>) -> Vec<(String, Value)> {
             .enumerate()
             .map(|(i, v)| (i.to_string(), v.clone()))
             .collect(),
-        Some(Value::String(text)) => text
-            .encode_utf16()
+        Some(Value::String(text)) => utf16_units(text, true)
+            .into_iter()
             .enumerate()
             .map(|(i, unit)| {
-                let c = char::from_u32(u32::from(unit)).unwrap_or('\u{fffd}');
-                (i.to_string(), Value::String(c.to_string()))
+                (
+                    i.to_string(),
+                    Value::String(from_utf16_units(&[unit], true)),
+                )
             })
             .collect(),
         _ => Vec::new(),
@@ -361,7 +371,9 @@ fn entries(value: Option<&Value>) -> Vec<(String, Value)> {
 }
 
 /// TS `pie`: the item's sections plus the overflow's, by section kind.
-fn merge_sections(item: &Map<String, Value>, sections: &Value) -> Map<String, Value> {
+/// Errors where TS throws: a growing section that is `null` in the
+/// overflow (`Object.entries(null)`).
+fn merge_sections(item: &Map<String, Value>, sections: &Value) -> Result<Map<String, Value>> {
     let data = without_pointer(item);
     let pointer_field = |name| prop(item.get("keychainOverflow"), name);
     let organization = data.get("organizationUuid");
@@ -389,6 +401,11 @@ fn merge_sections(item: &Map<String, Value>, sections: &Value) -> Map<String, Va
     for (name, value) in entries(Some(sections)) {
         let kind = section_kind(&name, &value);
         if kind == Section::Grows {
+            if value.is_null() {
+                return Err(ClaudeSDKError::Other(
+                    "Cannot convert undefined or null to object".to_string(),
+                ));
+            }
             let mut grown: Map<String, Value> = entries(Some(&value)).into_iter().collect();
             let own = merged.get(&name).filter(|v| !v.is_null());
             for (entry, own_value) in entries(own) {
@@ -420,7 +437,7 @@ fn merge_sections(item: &Map<String, Value>, sections: &Value) -> Map<String, Va
             merged.insert(name, value);
         }
     }
-    merged
+    Ok(merged)
 }
 
 #[cfg(test)]
@@ -432,7 +449,7 @@ mod tests {
     /// same item and ciphertext.
     #[test]
     fn overflow_sections_merge_into_the_item() {
-        let item = json_parse(
+        let item = json_parse_keeping(
             r#"{"claudeAiOauth":{"accessToken":"a"},"mcpOAuth":{"s1":{"accessToken":"new"}},"keychainOverflow":{"slot":"a","key":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=","login":"20affdc390881db2"}}"#,
         )
         .unwrap();
@@ -445,7 +462,8 @@ mod tests {
                     stdout: stdout.map(str::to_string),
                 },
             )
-            .map(|data| json_stringify(&Value::Object(data)))
+            .unwrap()
+            .map(|data| json_stringify_keeping(&Value::Object(data)))
         };
         assert_eq!(
             read(Some(0), Some(sealed)).as_deref(),
@@ -462,5 +480,38 @@ mod tests {
             )
         );
         assert_eq!(read(Some(1), None), None);
+    }
+
+    /// TS `pie`, from node v26: a string section spreads into its UTF-16
+    /// units (an emoji's halves stay lone surrogates), parsed lone
+    /// surrogates stay, and the login digest hashes their escapes. A
+    /// growing section that is `null` throws.
+    #[test]
+    fn sections_keep_lone_surrogates_as_ts() {
+        let merge = |item: &str, sections: &str| {
+            let item = json_parse_keeping(item).unwrap();
+            merge_sections(
+                item.as_object().unwrap(),
+                &json_parse_keeping(sections).unwrap(),
+            )
+            .map(|data| json_stringify_keeping(&Value::Object(data)))
+        };
+        assert_eq!(
+            merge(
+                r#"{"mcpOAuth":"😀","pluginSecrets":"😀x","claudeAiOauth":{"accessToken":"a\ud800"},"keychainOverflow":{"slot":"a","key":"k","login":"c1e5b9fce2416406"}}"#,
+                r#"{"mcpOAuth":"a😀","pluginSecrets":{"0":{"a":1},"9":2},"designOauth":{"t":"\udfff"}}"#,
+            )
+            .unwrap(),
+            r#"{"mcpOAuth":{"0":"a","1":"\ud83d","2":"\ude00"},"pluginSecrets":{"0":{"0":"\ud83d","a":1},"1":"\ude00","2":"x","9":2},"claudeAiOauth":{"accessToken":"a\ud800"},"designOauth":{"t":"\udfff"}}"#
+        );
+        let error = merge(
+            r#"{"mcpOAuth":{},"keychainOverflow":{"slot":"a","key":"k"}}"#,
+            r#"{"mcpOAuth":null}"#,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Cannot convert undefined or null to object"
+        );
     }
 }

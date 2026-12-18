@@ -1151,15 +1151,17 @@ async fn router_loop(
                 if shared.is_closed() {
                     break Ok(());
                 }
-                let value = match serde_json::from_slice::<Value>(&bytes) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        break Err(CLIJSONDecodeError::new(
-                            String::from_utf8_lossy(&bytes).to_string(),
-                            error,
-                        )
-                        .into())
-                    }
+                // TS `JSON.parse`; serde_json, whose grammar is the same, only
+                // words the error.
+                let text = String::from_utf8_lossy(&bytes);
+                let value = match crate::sessions::js::json_parse(&text) {
+                    Some(value) => value,
+                    None => match serde_json::from_str::<Value>(&text) {
+                        Ok(value) => value,
+                        Err(error) => {
+                            break Err(CLIJSONDecodeError::new(text.into_owned(), error).into())
+                        }
+                    },
                 };
                 let routed = AssertUnwindSafe(route_frame(&shared, &mut state, &messages, value))
                     .catch_unwind()

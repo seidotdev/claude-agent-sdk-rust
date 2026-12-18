@@ -281,93 +281,248 @@ pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
     ROOT.as_borrowed().compare(a, b)
 }
 
-/// `JSON.parse`: serde_json first, then (for text it rejects) a parser that
-/// also takes what JS takes: a lone surrogate escape (U+FFFD here, which a
-/// Rust string must use) and a number out of `f64` range (JS `Infinity`,
-/// written as `null` by `JSON.stringify`).
+/// `JSON.parse` (ECMA-262 §25.5.1), for a text whose values reach a caller:
+/// the same texts are accepted (any nesting depth, any number), and the
+/// values are JS values in [`Value`] form. A number is the double JS reads,
+/// written as an integer when it is one and fits (`1.0`, `1e3` and
+/// `9007199254740993` are `1`, `1000` and `9007199254740992`); `-0` stays
+/// a float; `±Infinity` has no [`Value`] form and is `null`, which is what
+/// `JSON.stringify` writes for it. A lone surrogate escape has no Rust
+/// string form and is U+FFFD, which is what TS consumers see once the
+/// string is UTF-8 (stdout, a file, `Buffer`). Object keys are in JS
+/// property order: array indices first.
 pub(crate) fn json_parse(text: &str) -> Option<Value> {
-    if let Ok(value) = serde_json::from_str(text) {
-        return Some(value);
-    }
-    let mut parser = Parser {
-        bytes: text.as_bytes(),
-        text,
-        at: 0,
-    };
-    parser.ws();
-    let value = parser.value()?;
-    parser.ws();
-    (parser.at == parser.bytes.len()).then_some(value)
+    JsonParser::new(text, LoneSurrogates::Replace).parse()
 }
 
-struct Parser<'a> {
+/// `JSON.parse` for a text the SDK writes back with
+/// [`json_stringify_keeping`], as TS does with `JSON.stringify`: a lone
+/// surrogate is kept (see [`LONE_MARK`]), so it is written back as the
+/// same `\udxxx` escape. Only strings from this parse (or with no
+/// [`LONE_MARK`]) may go into such a value.
+pub(crate) fn json_parse_keeping(text: &str) -> Option<Value> {
+    JsonParser::new(text, LoneSurrogates::Keep).parse()
+}
+
+/// In a value from [`json_parse_keeping`], a string's [`LONE_MARK`] is
+/// followed by either itself (a literal U+FFFF) or the character U+E000
+/// plus the offset of a lone surrogate from U+D800, which a Rust string
+/// cannot hold. Equality, emptiness, case and path rules see such strings
+/// as JS sees the originals.
+pub(crate) const LONE_MARK: char = '\u{ffff}';
+
+#[derive(Clone, Copy, PartialEq)]
+enum LoneSurrogates {
+    Replace,
+    Keep,
+}
+
+/// A string's UTF-16 code units; with `keeping`, [`LONE_MARK`] pairs are
+/// read back as the units they stand for.
+pub(crate) fn utf16_units(text: &str, keeping: bool) -> Vec<u16> {
+    let mut units = Vec::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if keeping && c == LONE_MARK {
+            match chars.next() {
+                Some(LONE_MARK) | None => units.push(0xffff),
+                Some(code) => units.push((code as u32 - 0xe000 + 0xd800) as u16),
+            }
+        } else {
+            let mut buf = [0u16; 2];
+            units.extend_from_slice(c.encode_utf16(&mut buf));
+        }
+    }
+    units
+}
+
+/// The string for UTF-16 `units`, a lone surrogate kept as [`LONE_MARK`]
+/// pairs (`keeping`) or replaced with U+FFFD.
+pub(crate) fn from_utf16_units(units: &[u16], keeping: bool) -> String {
+    let mut out = String::with_capacity(units.len());
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        match decoded {
+            Ok(LONE_MARK) if keeping => {
+                out.push(LONE_MARK);
+                out.push(LONE_MARK);
+            }
+            Ok(c) => out.push(c),
+            Err(lone) if keeping => {
+                out.push(LONE_MARK);
+                out.push(
+                    char::from_u32(0xe000 + u32::from(lone.unpaired_surrogate()) - 0xd800)
+                        .expect("a private-use character"),
+                );
+            }
+            Err(_) => out.push('\u{fffd}'),
+        }
+    }
+    out
+}
+
+/// `value` with every [`LONE_MARK`] in its strings doubled, so it can join
+/// a value from [`json_parse_keeping`].
+pub(crate) fn keeping_from(value: &Value) -> Value {
+    let mark = |text: &str| text.replace(LONE_MARK, "\u{ffff}\u{ffff}");
+    match value {
+        Value::String(text) if text.contains(LONE_MARK) => Value::String(mark(text)),
+        Value::Array(items) => Value::Array(items.iter().map(keeping_from).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (mark(key), keeping_from(item)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// The JS number `JSON.parse` reads as `value`, in [`Value`] form.
+fn js_number(value: f64) -> Value {
+    const TWO_64: f64 = 18_446_744_073_709_551_616.0;
+    if !value.is_finite() {
+        return Value::Null;
+    }
+    if value.fract() == 0.0 && !(value == 0.0 && value.is_sign_negative()) {
+        if (0.0..TWO_64).contains(&value) {
+            return Value::from(value as u64);
+        }
+        if (-TWO_64 / 2.0..0.0).contains(&value) {
+            return Value::from(value as i64);
+        }
+    }
+    Number::from_f64(value).map_or(Value::Null, Value::Number)
+}
+
+/// An open array or object while [`JsonParser`] reads its members.
+enum Open {
+    Array(Vec<Value>),
+    /// The members so far and the key of the one being read.
+    Object(Map<String, Value>, String),
+}
+
+/// A `JSON.parse` that keeps its own stack, so nesting depth is bounded by
+/// memory only, as in V8.
+struct JsonParser<'a> {
     bytes: &'a [u8],
     text: &'a str,
     at: usize,
+    lone: LoneSurrogates,
 }
 
-impl Parser<'_> {
+impl<'a> JsonParser<'a> {
+    fn new(text: &'a str, lone: LoneSurrogates) -> Self {
+        Self {
+            bytes: text.as_bytes(),
+            text,
+            at: 0,
+            lone,
+        }
+    }
+
+    fn parse(mut self) -> Option<Value> {
+        let value = self.value()?;
+        self.ws();
+        (self.at == self.bytes.len()).then_some(value)
+    }
+
     fn ws(&mut self) {
         while matches!(self.bytes.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.at += 1;
         }
     }
 
-    fn eat(&mut self, literal: &str) -> Option<()> {
-        self.text[self.at..]
-            .starts_with(literal)
-            .then(|| self.at += literal.len())
+    fn eat(&mut self, byte: u8) -> bool {
+        self.ws();
+        let found = self.bytes.get(self.at) == Some(&byte);
+        if found {
+            self.at += 1;
+        }
+        found
+    }
+
+    fn literal(&mut self, word: &str, value: Value) -> Option<Value> {
+        self.text[self.at..].starts_with(word).then(|| {
+            self.at += word.len();
+            value
+        })
+    }
+
+    /// An object key and its `:`.
+    fn key(&mut self) -> Option<String> {
+        self.ws();
+        if self.bytes.get(self.at) != Some(&b'"') {
+            return None;
+        }
+        let key = self.string()?;
+        self.eat(b':').then_some(key)
     }
 
     fn value(&mut self) -> Option<Value> {
-        match self.bytes.get(self.at)? {
-            b'{' => {
-                self.at += 1;
-                let mut map = Map::new();
-                self.ws();
-                if self.eat("}").is_some() {
-                    return Some(Value::Object(map));
-                }
-                loop {
-                    self.ws();
-                    if self.bytes.get(self.at) != Some(&b'"') {
-                        return None;
-                    }
-                    let key = self.string()?;
-                    self.ws();
-                    self.eat(":")?;
-                    self.ws();
-                    let value = self.value()?;
-                    map.insert(key, value);
-                    self.ws();
-                    if self.eat(",").is_none() {
-                        self.eat("}")?;
-                        return Some(Value::Object(map));
+        let mut open: Vec<Open> = Vec::new();
+        loop {
+            self.ws();
+            let mut value = match *self.bytes.get(self.at)? {
+                b'[' => {
+                    self.at += 1;
+                    if self.eat(b']') {
+                        Value::Array(Vec::new())
+                    } else {
+                        open.push(Open::Array(Vec::new()));
+                        continue;
                     }
                 }
+                b'{' => {
+                    self.at += 1;
+                    if self.eat(b'}') {
+                        Value::Object(Map::new())
+                    } else {
+                        let key = self.key()?;
+                        open.push(Open::Object(Map::new(), key));
+                        continue;
+                    }
+                }
+                b'"' => Value::String(self.string()?),
+                b't' => self.literal("true", Value::Bool(true))?,
+                b'f' => self.literal("false", Value::Bool(false))?,
+                b'n' => self.literal("null", Value::Null)?,
+                _ => self.number()?,
+            };
+            // Hand the value to the innermost open value, closing those
+            // that end here.
+            loop {
+                match open.last_mut() {
+                    None => return Some(value),
+                    Some(Open::Array(items)) => {
+                        items.push(value);
+                        if self.eat(b',') {
+                            break;
+                        }
+                        if !self.eat(b']') {
+                            return None;
+                        }
+                        value = Value::Array(std::mem::take(items));
+                    }
+                    Some(Open::Object(map, key)) => {
+                        // A repeated key keeps its first place, with the
+                        // last value (`CreateDataProperty`).
+                        map.insert(std::mem::take(key), value);
+                        if self.eat(b',') {
+                            *key = self.key()?;
+                            break;
+                        }
+                        if !self.eat(b'}') {
+                            return None;
+                        }
+                        let map = std::mem::take(map);
+                        value = Value::Object(if map.keys().any(|key| is_array_index(key)) {
+                            js_key_order(map)
+                        } else {
+                            map
+                        });
+                    }
+                }
+                open.pop();
             }
-            b'[' => {
-                self.at += 1;
-                let mut items = Vec::new();
-                self.ws();
-                if self.eat("]").is_some() {
-                    return Some(Value::Array(items));
-                }
-                loop {
-                    self.ws();
-                    items.push(self.value()?);
-                    self.ws();
-                    if self.eat(",").is_none() {
-                        self.eat("]")?;
-                        return Some(Value::Array(items));
-                    }
-                }
-            }
-            b'"' => self.string().map(Value::String),
-            b't' => self.eat("true").map(|_| Value::Bool(true)),
-            b'f' => self.eat("false").map(|_| Value::Bool(false)),
-            b'n' => self.eat("null").map(|_| Value::Null),
-            _ => self.number(),
         }
     }
 
@@ -390,6 +545,7 @@ impl Parser<'_> {
             }
             _ => return None,
         }
+        let integer = self.at;
         if self.bytes.get(self.at) == Some(&b'.') {
             self.at += 1;
             if digits(self) == 0 {
@@ -406,55 +562,83 @@ impl Parser<'_> {
             }
         }
         let text = &self.text[start..self.at];
-        if let Ok(value) = serde_json::from_str::<Value>(text) {
-            return Some(value);
+        // Up to 15 digits an integer is exact in a double.
+        if integer == self.at && integer - start <= 15 {
+            if let Ok(n) = text.parse::<i64>() {
+                return Some(if text == "-0" {
+                    js_number(-0.0)
+                } else {
+                    Value::from(n)
+                });
+            }
         }
-        let n: f64 = text.parse().ok()?;
-        Some(Number::from_f64(n).map_or(Value::Null, Value::Number))
+        // Rust rounds a decimal to the nearest double as JS does, and to
+        // ±Infinity or ±0 past the double range.
+        Some(js_number(text.parse().ok()?))
     }
 
     fn string(&mut self) -> Option<String> {
         self.at += 1;
-        let mut units: Vec<u16> = Vec::new();
+        let start = self.at;
+        // Unescaped text is valid UTF-8 already: copy it in runs.
         loop {
-            let byte = *self.bytes.get(self.at)?;
-            match byte {
+            match *self.bytes.get(self.at)? {
                 b'"' => {
+                    let text = self.text[start..self.at].to_string();
                     self.at += 1;
-                    return Some(String::from_utf16_lossy(&units));
+                    return Some(self.mark_literal(text));
                 }
-                b'\\' => {
-                    let escape = *self.bytes.get(self.at + 1)?;
-                    self.at += 2;
-                    let unit = match escape {
-                        b'"' => 0x22,
-                        b'\\' => 0x5c,
-                        b'/' => 0x2f,
-                        b'b' => 0x08,
-                        b'f' => 0x0c,
-                        b'n' => 0x0a,
-                        b'r' => 0x0d,
-                        b't' => 0x09,
-                        b'u' => {
-                            let hex = self.text.get(self.at..self.at + 4)?;
-                            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                                return None;
-                            }
-                            self.at += 4;
-                            u16::from_str_radix(hex, 16).ok()?
-                        }
-                        _ => return None,
-                    };
-                    units.push(unit);
-                }
+                b'\\' => break,
                 0..=0x1f => return None,
-                _ => {
-                    let ch = self.text[self.at..].chars().next()?;
-                    let mut buf = [0u16; 2];
-                    units.extend_from_slice(ch.encode_utf16(&mut buf));
-                    self.at += ch.len_utf8();
+                _ => self.at += 1,
+            }
+        }
+        let mut units: Vec<u16> = self.text[start..self.at].encode_utf16().collect();
+        loop {
+            let run = self.at;
+            loop {
+                match *self.bytes.get(self.at)? {
+                    b'"' | b'\\' => break,
+                    0..=0x1f => return None,
+                    _ => self.at += 1,
                 }
             }
+            units.extend(self.text[run..self.at].encode_utf16());
+            if self.bytes[self.at] == b'"' {
+                self.at += 1;
+                return Some(from_utf16_units(&units, self.lone == LoneSurrogates::Keep));
+            }
+            let escape = *self.bytes.get(self.at + 1)?;
+            self.at += 2;
+            units.push(match escape {
+                b'"' => 0x22,
+                b'\\' => 0x5c,
+                b'/' => 0x2f,
+                b'b' => 0x08,
+                b'f' => 0x0c,
+                b'n' => 0x0a,
+                b'r' => 0x0d,
+                b't' => 0x09,
+                b'u' => {
+                    let hex = self.text.get(self.at..self.at + 4)?;
+                    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
+                    self.at += 4;
+                    u16::from_str_radix(hex, 16).ok()?
+                }
+                _ => return None,
+            });
+        }
+    }
+
+    /// An unescaped string, with a literal [`LONE_MARK`] doubled when
+    /// keeping.
+    fn mark_literal(&self, text: String) -> String {
+        if self.lone == LoneSurrogates::Keep && text.contains(LONE_MARK) {
+            text.replace(LONE_MARK, "\u{ffff}\u{ffff}")
+        } else {
+            text
         }
     }
 }
@@ -479,19 +663,34 @@ pub(crate) fn js_key_order(map: Map<String, Value>) -> Map<String, Value> {
 /// `JSON.stringify(v)` for a JSON value.
 pub(crate) fn json_stringify(value: &Value) -> String {
     let mut out = String::new();
-    stringify_into(value, &mut out);
+    stringify_into(value, &mut out, false);
     out
 }
 
-fn stringify_into(value: &Value, out: &mut String) {
+/// `JSON.stringify(v)` for a value from [`json_parse_keeping`]: a kept
+/// lone surrogate is written as its `\udxxx` escape.
+pub(crate) fn json_stringify_keeping(value: &Value) -> String {
+    let mut out = String::new();
+    stringify_into(value, &mut out, true);
+    out
+}
+
+fn stringify_into(value: &Value, out: &mut String, keeping: bool) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
         Value::Number(number) => out.push_str(&number_to_string(number.as_f64().unwrap_or(0.0))),
         Value::String(text) => {
             out.push('"');
-            for ch in text.chars() {
+            let mut chars = text.chars();
+            while let Some(ch) = chars.next() {
                 match ch {
+                    LONE_MARK if keeping => match chars.next() {
+                        Some(LONE_MARK) | None => out.push(LONE_MARK),
+                        Some(code) => {
+                            out.push_str(&format!("\\u{:04x}", code as u32 - 0xe000 + 0xd800))
+                        }
+                    },
                     '"' => out.push_str("\\\""),
                     '\\' => out.push_str("\\\\"),
                     '\u{8}' => out.push_str("\\b"),
@@ -511,7 +710,7 @@ fn stringify_into(value: &Value, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                stringify_into(item, out);
+                stringify_into(item, out, keeping);
             }
             out.push(']');
         }
@@ -522,9 +721,9 @@ fn stringify_into(value: &Value, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                stringify_into(&Value::String(key.clone()), out);
+                stringify_into(&Value::String(key.clone()), out, keeping);
                 out.push(':');
-                stringify_into(item, out);
+                stringify_into(item, out, keeping);
             }
             out.push('}');
         }
@@ -1081,7 +1280,7 @@ fn merge_high<T: Clone>(
 
 #[cfg(test)]
 mod tests {
-    use super::locale_compare;
+    use super::{json_parse, json_parse_keeping, json_stringify_keeping, locale_compare};
     use std::cmp::Ordering::{self, Equal, Greater, Less};
 
     /// Expected values from node v26.15.0 (ICU 78.3, `LANG=en_US.UTF-8`)
@@ -1106,5 +1305,50 @@ mod tests {
         for (a, b, expected) in cases {
             assert_eq!(locale_compare(a, b), expected, "{a:?} vs {b:?}");
         }
+    }
+
+    /// `JSON.parse` values in `Value` form, expected from node v26: numbers
+    /// as the double JS reads (integers in integer form, `±Infinity` as
+    /// `null`, `-0` kept), keys in JS property order with a repeated key in
+    /// its first place, lone surrogates as U+FFFD, nesting past serde_json's
+    /// 128 levels.
+    #[test]
+    fn json_parse_reads_values_as_node() {
+        let value = json_parse(
+            r#"{"n":1.0,"m":1e3,"b":9007199254740993,"i":-1e400,"z":-0,"f":0.5,"1":["\ud800x","😀"],"b":5,"0":0}"#,
+        )
+        .unwrap();
+        let keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ["0", "1", "n", "m", "b", "i", "z", "f"]);
+        assert_eq!(
+            value,
+            serde_json::json!({"0": 0, "1": ["\u{fffd}x", "😀"], "n": 1, "m": 1000, "b": 5, "i": null, "z": -0.0, "f": 0.5})
+        );
+        assert!(value["z"].as_f64().unwrap().is_sign_negative());
+        assert_eq!(
+            json_parse("9007199254740993"),
+            Some(9007199254740992u64.into())
+        );
+        let deep = format!("{}{}", "[".repeat(1000), "]".repeat(1000));
+        assert!(json_parse(&deep).is_some());
+        for rejected in ["", "1 2", "[1,]", "01", "\u{feff}1", "\"\\x\"", "\"\t\""] {
+            assert_eq!(json_parse(rejected), None, "{rejected:?}");
+        }
+    }
+
+    /// TS `JSON.stringify(JSON.parse(text))`, from node v26: lone
+    /// surrogates come back as their escapes, a literal U+FFFF stays.
+    #[test]
+    fn keeping_parse_round_trips_lone_surrogates() {
+        let text = r#"{"k\udc00":"\ud800￿","x":[1.50,-0,1e400,12345678901234567891],"2":{"1":true,"b":null,"0":"é"}}"#;
+        assert_eq!(
+            json_stringify_keeping(&json_parse_keeping(text).unwrap()),
+            r#"{"2":{"0":"é","1":true,"b":null},"k\udc00":"\ud800￿","x":[1.5,0,null,12345678901234567000]}"#
+        );
     }
 }

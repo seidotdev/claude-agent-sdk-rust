@@ -77,10 +77,8 @@ impl StdoutDecoder {
             if crate::sessions::prompt::js_trim(line).is_empty() {
                 continue;
             }
-            // shortcut: serde_json rejects a few lines JSON.parse accepts (a
-            // lone surrogate escape, a number past f64, nesting past 128); such
-            // a line is skipped. The router parses frames with serde_json too.
-            if serde_json::from_str::<serde_json::Value>(line).is_ok() {
+            // The router parses the frame again, the same way.
+            if crate::sessions::js::json_parse(line).is_some() {
                 self.pending.push_back(line.as_bytes().to_vec());
             } else {
                 tracing::debug!("Non-JSON stdout: {line}");
@@ -175,5 +173,14 @@ mod tests {
         for (limit, chunks, expected) in cases {
             assert_eq!(frames(limit, &chunks), expected, "{chunks:?}");
         }
+        // Lines JSON.parse takes and serde_json does not are frames too: a
+        // lone surrogate escape, a number past the double range, nesting
+        // past 128 levels.
+        let deep = format!("{}{}", "[".repeat(130), "]".repeat(130));
+        let lines = format!("{{\"a\":\"\\ud800\"}}\n1e400\n{deep}\n");
+        assert_eq!(
+            frames(1024, &[lines.as_bytes()]),
+            ["{\"a\":\"\\ud800\"}", "1e400", deep.as_str()]
+        );
     }
 }

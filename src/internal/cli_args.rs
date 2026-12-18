@@ -4,7 +4,10 @@
 use serde_json::{Map, Value};
 
 use crate::error::{ClaudeSDKError, Result};
-use crate::sessions::js::{json_parse, json_stringify, number_to_string, prop, truthy, Key};
+use crate::sessions::js::{
+    json_parse_keeping, json_stringify, json_stringify_keeping, keeping_from, number_to_string,
+    prop, truthy, Key,
+};
 use crate::sessions::prompt::{js_trim, js_trim_start};
 use crate::types::{SettingSource, SkillsConfig, ThinkingConfigType};
 
@@ -307,7 +310,7 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
                 "Cannot use both a settings file path and the sandbox option. Include the sandbox configuration in your settings file instead.".to_string(),
             ));
         }
-        match json_parse(trimmed) {
+        match json_parse_keeping(trimmed) {
             Some(Value::Object(map)) => parsed = map,
             _ => {
                 return Err(ClaudeSDKError::Other(
@@ -316,9 +319,14 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
             }
         }
     }
-    let t_value = Value::Object(sandbox.clone());
+    // The option's strings join the parsed settings' (see `LONE_MARK`).
+    let t_value = keeping_from(&Value::Object(sandbox.clone()));
     let t = Some(&t_value);
-    let mut merged = overlay_sandbox(parsed.get("sandbox"), sandbox, "");
+    let mut merged = overlay_sandbox(
+        parsed.get("sandbox"),
+        t_value.as_object().expect("an object"),
+        "",
+    );
 
     let t_filesystem = prop(t, "filesystem");
     let is = |value: Option<&Value>, text: &str| value.and_then(Value::as_str) == Some(text);
@@ -380,7 +388,7 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
         merged.insert("failIfUnavailable".to_string(), Value::Bool(true));
     }
     parsed.insert("sandbox".to_string(), Value::Object(merged));
-    Ok(json_stringify(&Value::Object(parsed)))
+    Ok(json_stringify_keeping(&Value::Object(parsed)))
 }
 
 fn sandbox_map(options: &TransportOptions) -> Result<Option<Map<String, Value>>> {

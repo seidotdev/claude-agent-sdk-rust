@@ -11,7 +11,9 @@ use crate::error::{ClaudeSDKError, Result};
 use crate::session_store::{
     store_project_key, SessionKey, SessionListSubkeysKey, SessionStoreEntry, SessionStoreHandle,
 };
-use crate::sessions::js::{json_parse, json_stringify, prop, truthy};
+use crate::sessions::js::{
+    json_parse_keeping, json_stringify, json_stringify_keeping, prop, truthy,
+};
 use crate::sessions::paths::is_valid_uuid;
 use crate::types::ClaudeAgentOptions;
 
@@ -470,7 +472,7 @@ pub(crate) async fn copy_auth_files(
 pub(crate) fn strip_settings_for_resume(content: &[u8]) -> Vec<u8> {
     let text = String::from_utf8_lossy(content);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let Some(Value::Object(mut settings)) = json_parse(text) else {
+    let Some(Value::Object(mut settings)) = json_parse_keeping(text) else {
         return content.to_vec();
     };
     let mut stripped = false;
@@ -483,14 +485,14 @@ pub(crate) fn strip_settings_for_resume(content: &[u8]) -> Vec<u8> {
     if !stripped {
         return content.to_vec();
     }
-    json_stringify(&Value::Object(settings)).into_bytes()
+    json_stringify_keeping(&Value::Object(settings)).into_bytes()
 }
 
 /// TS `Ypt`: drop the refresh tokens of `claudeAiOauth`, `hybridOauth` and
 /// a cloud-bound `hybridGatewayIdp`, and the whole `chatHistoryOauth`.
 /// Unchanged (or unparsable) content is written as read.
 pub(crate) fn redact_credentials(content: &str) -> String {
-    let Some(Value::Object(mut credentials)) = json_parse(content) else {
+    let Some(Value::Object(mut credentials)) = json_parse_keeping(content) else {
         return content.to_string();
     };
     let gateway = credentials.get("hybridGatewayIdp");
@@ -510,7 +512,7 @@ pub(crate) fn redact_credentials(content: &str) -> String {
     }
     changed |= credentials.shift_remove("chatHistoryOauth").is_some();
     if changed {
-        json_stringify(&Value::Object(credentials))
+        json_stringify_keeping(&Value::Object(credentials))
     } else {
         content.to_string()
     }

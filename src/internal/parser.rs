@@ -15,8 +15,14 @@ use serde_json::Value;
 use crate::error::{ClaudeSDKError, MessageParseError, Result};
 use crate::types::{Message, SdkUserMessage};
 
+/// Parse one line as TS `JSON.parse` does (see the crate's `json_parse`
+/// notes on numbers and lone surrogates), then as [`parse_message_value`].
 pub fn parse_message_line(line: &str) -> Result<Message> {
-    let value = serde_json::from_str::<Value>(line)?;
+    let value = match crate::sessions::js::json_parse(line) {
+        Some(value) => value,
+        // serde_json's grammar is the same; it only words the error.
+        None => serde_json::from_str::<Value>(line)?,
+    };
     parse_message_value(value)
 }
 
