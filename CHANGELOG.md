@@ -10,6 +10,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** error texts and shapes follow TS. `Display` of every `ClaudeSDKError` is the bare
+  message (no `IO error: `, `Serialization error: `, `Session error: `, `MCP error: ` or
+  `Control request error: {subtype} - ` prefix), and `ResultError` no longer appends
+  `(exit code: N)`. `ResultError` gains `api_error`, `api_error_code`, `startup_failure_reason`,
+  `startup_failure_label_length` and `resume_failed`; `ProcessError` gains `signal` and
+  `resume_failed`; `ControlRequest` gains `refusal_cause`. TS `TypeError`s are the new
+  `ClaudeSDKError::TypeError { message, resume_failed }` (was `Other`), and
+  `ClaudeSDKError::resume_failed()` reads TS `resumeFailed`.
+- **Breaking:** `can_use_tool` results are sent as given: an allow without `updated_input` leaves
+  `updatedInput` out on every CLI (TS `processControlRequest`); the CLI version gate is gone.
+- **Breaking:** `query()` waits for the initialize answer only when TS `promptHold` applies (a hook
+  set to block, settings or MCP servers in initialize); otherwise the prompt follows initialize at
+  once and an error answer does not end the query. A failed check or the hold timeout ends the CLI
+  at once (TS `closeNow`).
+- **Breaking:** prompt streams follow TS `sendStream`: an `update_environment_variables` item is
+  skipped with TS's warning (unless `env` names a Claude Desktop entrypoint), a control item is
+  TS's `TypeError` (it ends a prompt's session, and fails `stream_input` / `query_stream`), and a
+  history item warns once. A prompt stream that panics or fails to write aborts the session with
+  TS's "Claude Code process aborted by user"; `stream_input` returns that failure and leaves stdin
+  open.
+- **Breaking:** transport `close` ends the CLI in the background as TS `shutDown` does (2 s EOF
+  grace, SIGTERM, SIGKILL 5 s later) and returns once it exits or after 2 s (TS
+  `performCleanup`). `run_client_stream` still returns only after the CLI exits.
+- **Breaking:** `ContextUsageCategory::color` is `Option<String>`; `ContextUsageCategory` gains
+  `kind` (`ContextUsageCategoryKind`) and `extra`, and `ContextUsageResponse` gains `extra`, so
+  the CLI answer is kept as TS returns it.
+- **Breaking:** removed the unused `mcp::MCPServerConfig`, `mcp::MCPServerStatus` and
+  `mcp::MCPConnectionStatus`; use the `types::` types.
+- `rewind_files` sends `dryRun: false` when given; `read_file` returns an answer it cannot decode
+  as TS does (unchecked). `set_model(None)` leaves out `model`; `mcp_server_status()` returns the
+  bare list (TS `mcpServerStatus`).
+- In-process MCP servers follow TS's `Protocol` (`pI`): a message that is not a strict JSON-RPC
+  request, notification or response is neither run nor answered (was a Rust-only "Invalid
+  JSON-RPC message" error); a reused request id runs again, `notifications/cancelled` stops the
+  latest one, and answers are routed by `<server>:<id>` as TS `Query` does.
+
 - Forked to `seidotdev/claude-agent-sdk-rust`. The crate is now `sei-claude-agent-sdk` (import `sei_claude_agent_sdk`), version 0.6.0, `publish = false`.
 - Parity target moves from the Python SDK to the TypeScript `@anthropic-ai/claude-agent-sdk`.
 - MSRV is 1.89. Removed the unused `tokio-util` dependency.
@@ -130,6 +166,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `icu_provider_blob`; the data is built by `parity/collation_data`.
 
 ### Added
+
+- `SimpleMCPServer::with_tool_policies` (TS `McpSdkServerConfig.tools`, normalized as TS
+  `Kdt`/`Dse`), sent in initialize `sdkMcpServerConfigs` and `mcp_set_servers`;
+  `set_mcp_servers` replaces the policy of a registered server and keeps its timeout.
+- `MCPServerStatus::source`, `MCPToolInfo` `_meta`, the claude.ai proxy config `timeout`, and
+  `MCPServerConfig` `timeout`, `alwaysLoad` and `tools`.
+- `ClaudeAgentClient::stream_input` (TS `streamInput`: closes stdin when the stream ends).
 
 - `claude-codes` 2.1.352: `ToolResultMeta::parts` (`ToolResultPart`, `ToolResultPartKind`), the
   segments of an AskUserQuestion, Grep, Glob or agent result's text (CLI 2.1.352+).
@@ -255,18 +298,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SYSTEM_PROMPT_DYNAMIC_BOUNDARY`), which goes in initialize `systemPrompt`
   with no `--system-prompt` flag.
 - `mcp_servers_delivery`, `settings_delivery` and `plugin_delivery`
-  (`Delivery::{Auto, Argv, Initialize}`, DECISIONS Q7, Q13). Defaults follow
-  TS: `Auto` for MCP servers, `Argv` for settings and plugins. `Auto`
-  runs `claude --version` before spawn and sends the option in initialize
-  (with `--await-initialize`; settings also with
-  `--initialize-fields=settings`) when the CLI is new enough: MCP servers
-  2.1.326, settings 2.1.327, plugins 2.1.261 (from `sdk.d.ts` 0.3.350).
-  Older or unknown versions, `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` and custom
-  transports use argv. An explicit `Initialize` on a CLI known to be older
-  fails before spawn and names the version it needs. In initialize mode a raw
-  `mcp_servers_config` stays on argv. As TS, unconfirmed `settings_applied` (or a CLI that does not
-  report `mcp_servers_applied`) ends the session; unloaded servers or plugins
-  only warn.
+  (`Delivery::{Argv, Initialize}`). Defaults follow TS `vU`: `Initialize`
+  for MCP servers, `Argv` for settings and plugins. No CLI version is
+  probed, as TS. In initialize mode a raw `mcp_servers_config` stays on
+  argv. As TS, unconfirmed `settings_applied` (or a CLI that does not
+  report `mcp_servers_applied`) ends the session; unloaded servers or
+  plugins only warn.
 - Builder `settings_json(serde_json::Value)`.
 - TS validation guards: `fallback_model` equal to `model`, `persist_session =
   false` with `session_store`, and a non-object `managed_settings` fail before
@@ -285,10 +322,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `SystemPromptCustom::prompt` is now `SystemPromptText`
   (`Text(String)` or `Blocks(Vec<String>)`); `SystemPromptCustom::new` still
   takes a `&str` or `String`. `SystemPrompt` gains a `Blocks` variant.
-- With a CLI new enough for it, stdio/SSE/HTTP MCP servers, in-process server
-  names, inline settings and plugins now reach the CLI in the initialize
-  request instead of on argv (`Delivery::Auto`); set `Delivery::Argv` for the
-  old behavior.
+- **Breaking:** stdio/SSE/HTTP MCP servers now reach the CLI in the
+  initialize request by default, as TS (`Delivery::Auto` and its
+  `claude --version` probe are removed). A CLI older than 2.1.326 then fails
+  at launch with TS's hint; set `mcp_servers_delivery(Delivery::Argv)` for
+  it.
 
 - `Query` control methods on `ClaudeAgentClient`, each sending the TS
   subtype and payload and returning a typed result (`types::control`):
@@ -367,6 +405,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `control_cancel_request` for the request or the session closes.
 
 ### Fixed
+
+- Sandbox path forms on Windows use node's `path.win32` rules (TS `Xoe`/`Joe`), and the home
+  directory follows libuv (`HOME`, else `USERPROFILE`).
+- CLI output lines are read as `JSON.parse` reads them: any nesting depth, numbers as the double
+  JS reads (out-of-range numbers become ±Infinity, written back as `null` as `JSON.stringify`
+  does), JS key order. A lone surrogate escape no longer drops the frame: it becomes U+FFFD where
+  the value reaches a caller (a Rust `String` cannot hold it), and is kept where TS writes the text
+  back (keychain merge, resume settings and credentials, `--settings` sandbox merge).
+- The error result follows TS `ph.readMessages` (its text, the frames that keep or clear it, and
+  the replacement of any reader error). A result with a malformed `errors` ends the reader with
+  V8's `TypeError`. A request the closed session never answers fails with TS's "Query closed
+  before response received"; `reinitialize` on an ended session fails as TS `initialize`.
 
 - An inherited `CLAUDE_AGENT_SDK_VERSION` (set by an outer SDK session) no longer reaches the
   CLI: the CLI gets this crate's version, as TS does. An explicit `env`/`env_var` value still wins.
