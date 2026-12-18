@@ -610,3 +610,51 @@ fn validates_subpaths() {
         assert!(is_safe_subpath(posix_safe, &session_dir), "{posix_safe:?}");
     }
 }
+
+#[tokio::test]
+async fn a_store_call_past_load_timeout_fails_with_the_ts_text() {
+    let cwd = std::env::temp_dir().join(format!("claude-rust-timeout-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&cwd).await.unwrap();
+    let project_key = project_key_for_directory(Some(&cwd));
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let inner = InMemorySessionStore::new();
+    inner
+        .append(
+            SessionKey {
+                project_key: project_key.clone(),
+                session_id: session_id.clone(),
+                subpath: None,
+            },
+            vec![entry("hi")],
+        )
+        .await
+        .unwrap();
+    let store = HangingSubkeyStore {
+        inner,
+        transcript: std::path::PathBuf::from("unused"),
+        found: Default::default(),
+    };
+    let options = ClaudeAgentOptions::builder()
+        .cwd(cwd.to_string_lossy().to_string())
+        .env_var(
+            "CLAUDE_CONFIG_DIR",
+            cwd.join("no-such-config").to_string_lossy().to_string(),
+        )
+        .session_store(store)
+        .resume(session_id.clone())
+        .load_timeout_ms(50)
+        .build();
+
+    // TS `Zpt`'s `_o` label.
+    let err = materialize_resume_session(&options)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains(&format!(
+            "SessionStore.listSubkeys() timed out after 50ms for session {session_id}"
+        )),
+        "{err}"
+    );
+    let _ = tokio::fs::remove_dir_all(cwd).await;
+}
