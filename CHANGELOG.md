@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `prompt_suggestions`, `agent_progress_summaries`, `forward_subagent_text`,
+  `per_task_stop_affordance`, `ask_when_auto_mode_cannot_check`, `rapid_followup_preempt`,
+  `forward_nested_subagent_tool_calls`, `offers_bypass_switch_back` and `keeps_bypass_held` are
+  `Option<bool>`: an explicit `false` is sent as `false` and unset leaves the key out, as TS. The
+  builder methods still take `bool`.
+- **Breaking:** `settings_delivery` is `Option<Delivery>` (`None` behaves as `Argv`). As TS `Eie`,
+  leaving it unset with inline settings or `sandbox`, together with an explicit `cli_path` or a
+  custom transport, logs TS's `DeprecationWarning` (`CLAUDE_SDK_SETTINGS_ARGV_DEPRECATED`) once per
+  process.
+- An empty `cli_path` is treated as unset, as TS treats a falsy `pathToClaudeCodeExecutable`.
 - **Breaking:** `CLIConnectionError`, `CLINotFoundError`, `ProcessError`, `ResultError`,
   `alpha::ClaimError` and `ClaudeSDKError::ControlRequest` have a new
   `metadata: Option<Box<ErrorMetadata>>`. Errors TS throws as `TelemetrySafeError` are now
