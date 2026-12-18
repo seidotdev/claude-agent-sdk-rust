@@ -304,6 +304,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it lints; and a cloud session decides which managed files the account
   could change by mode bits, links and a walk from `/` (not by `access(2)`
   alone).
+- Alpha `resolve_settings`: in a cloud session, a managed file reached through
+  a link now has its place judged as TS `wu` does. A path or link text that
+  names a network share (`/net/<host>`, `/Network/Servers/<host>`, macOS
+  `/Network`, UNC `//server/share`, `\??\`, `/.vol`, but not
+  `//wsl$/<distro>`) is a network path; a link whose text climbs with `..`, a
+  name that cannot be read, or a managed folder on a share leaves the file
+  unverified, so it is held. Before, the link was resolved with `realpath`
+  alone.
 
 ## [0.5.1] - 2026-11-26
 

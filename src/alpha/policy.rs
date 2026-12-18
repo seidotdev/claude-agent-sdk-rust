@@ -1850,11 +1850,11 @@ enum Link {
 }
 
 /// TS `ah`: whether the folder or a name on the way from it to the document
-/// is a link, and whether the document's real path can be told.
-/// TS's network-path classification (`wu`'s `po` and `fn`) is not ported:
-/// a link through a network share reads as resolved.
+/// is a link, and, when a name is, where the document and the folder really
+/// live (TS `wu`, in `netpath`).
 #[cfg(unix)]
 fn link_of(dir: &Path, names: &[&std::ffi::OsStr]) -> Option<Link> {
+    use super::netpath::{join, place, Place};
     let is_link = |path: &Path| std::fs::symlink_metadata(path).map(|m| m.file_type().is_symlink());
     if is_link(dir).ok()? {
         return Some(Link::Resolved);
@@ -1871,25 +1871,21 @@ fn link_of(dir: &Path, names: &[&std::ffi::OsStr]) -> Option<Link> {
     if !found {
         return None;
     }
-    // TS `wu`: "gone" (ENOENT, ENOTDIR) is no link; another failure cannot
-    // be verified.
-    let real = |path: &Path| match std::fs::canonicalize(path) {
-        Ok(_) => Some(true),
-        Err(err) if matches!(err.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => None,
-        Err(_) => Some(false),
-    };
-    let (file, folder) = (
-        real(&dir.join(names.iter().collect::<PathBuf>())),
-        real(dir),
-    );
-    if file.is_none() || folder.is_none() {
+    let folder = dir.to_string_lossy();
+    let mut file = vec![folder.as_ref()];
+    let names: Vec<_> = names.iter().map(|n| n.to_string_lossy()).collect();
+    file.extend(names.iter().map(AsRef::as_ref));
+    let (file, folder) = (place(&join(&file)), place(&folder));
+    if file == Place::Gone || folder == Place::Gone {
         return None;
     }
-    Some(if file == Some(true) && folder == Some(true) {
-        Link::Resolved
-    } else {
-        Link::Unverified
-    })
+    Some(
+        if matches!(folder, Place::Unverified | Place::Network(_)) || file == Place::Unverified {
+            Link::Unverified
+        } else {
+            Link::Resolved
+        },
+    )
 }
 
 /// TS `uh`: walk from `/` to the document, links followed (at most 40
@@ -2970,6 +2966,24 @@ mod tests {
         if unsafe { libc::geteuid() } != 0 {
             assert!(!could_change(Path::new("/etc"), Path::new("/etc/hosts")));
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_into_a_share_or_with_climbing_text_is_judged_as_ts_ah() {
+        // Expected values: TS `ah` (with `wu`) run in node on the same links.
+        let dir = managed_dir(&[("d/f", json!({}))]);
+        let name = std::ffi::OsStr::new("managed-settings.json");
+        let judge = |text: &str| {
+            let _ = std::fs::remove_file(dir.join(name));
+            std::os::unix::fs::symlink(text, dir.join(name)).unwrap();
+            link_of(&dir, &[name])
+        };
+        assert!(judge("d/f") == Some(Link::Resolved));
+        assert!(judge("d/../d/f") == Some(Link::Unverified));
+        assert!(judge("/net/host/share/managed-settings.json") == Some(Link::Resolved));
+        assert!(judge("d/missing").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

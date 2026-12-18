@@ -3,6 +3,8 @@
 
 mod managed;
 mod models;
+#[cfg(unix)]
+mod netpath;
 mod policy;
 mod schema;
 mod settings;
