@@ -189,20 +189,20 @@ async fn init_accessors_decode_the_initialize_response_and_track_commands_change
             .unwrap();
     client.connect().await.unwrap();
 
-    let init = client.initialization_result().unwrap();
+    let init = client.initialization_result().await.unwrap();
     assert_eq!(init.extra["hooks_applied"], true);
     assert_eq!(init.available_output_styles, vec!["default"]);
-    let models = client.supported_models().unwrap();
+    let models = client.supported_models().await.unwrap();
     assert_eq!(models[0].display_name, "Sonnet");
     assert_eq!(models[0].supported_effort_levels.as_ref().unwrap().len(), 2);
     assert_eq!(
-        client.supported_agents().unwrap()[0].model.as_deref(),
+        client.supported_agents().await.unwrap()[0].model.as_deref(),
         Some("haiku")
     );
-    let account = client.account_info().unwrap();
+    let account = client.account_info().await.unwrap();
     assert_eq!(account.email.as_deref(), Some("a@example.com"));
     assert_eq!(account.api_provider.as_deref(), Some("firstParty"));
-    let commands = client.supported_commands().unwrap();
+    let commands = client.supported_commands().await.unwrap();
     assert_eq!(commands[0].argument_hint, "<pr>");
     assert_eq!(commands[0].builtin, Some(true));
 
@@ -211,7 +211,7 @@ async fn init_accessors_decode_the_initialize_response_and_track_commands_change
         "commands": [{"name": "deploy", "description": "Deploy", "argumentHint": ""}]
     }));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client.supported_commands().unwrap()[0].name != "deploy" {
+    while client.supported_commands().await.unwrap()[0].name != "deploy" {
         assert!(
             tokio::time::Instant::now() < deadline,
             "commands_changed not applied"
@@ -220,9 +220,34 @@ async fn init_accessors_decode_the_initialize_response_and_track_commands_change
     }
     // The first initialize response is kept.
     assert_eq!(
-        client.initialization_result().unwrap().commands[0].name,
+        client.initialization_result().await.unwrap().commands[0].name,
         "review"
     );
+    // TS keeps answering both after `close`.
+    client.disconnect().await.unwrap();
+    assert_eq!(
+        client.initialization_result().await.unwrap().commands[0].name,
+        "review"
+    );
+    assert_eq!(client.supported_commands().await.unwrap()[0].name, "deploy");
+}
+
+/// TS `cleanup` rejects an initialize still waiting for its answer with
+/// `uU`, and `initializationResult()` keeps that rejection.
+#[tokio::test]
+async fn disconnect_before_the_initialize_answer_fails_the_getters_with_ts_text() {
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    let mut client =
+        ClaudeAgentClient::with_transport(ClaudeAgentOptions::default(), transport.boxed())
+            .unwrap();
+    client.connect().await.unwrap();
+    client.disconnect().await.unwrap();
+    let error = tokio::time::timeout(Duration::from_secs(5), client.initialization_result())
+        .await
+        .expect("settled at close")
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Query closed before response received");
 }
 
 #[tokio::test]

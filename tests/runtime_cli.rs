@@ -136,6 +136,8 @@ drain_stdin
     );
     let mut client = ClaudeAgentClient::new(options_for(&script).build()).unwrap();
     client.connect().await.unwrap();
+    // The script writes its pid before it answers initialize.
+    client.initialization_result().await.unwrap();
     let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
     drop(client);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);

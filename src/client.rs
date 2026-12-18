@@ -18,7 +18,7 @@ use crate::client_stream::json_map;
 use crate::client_stream::stream_events_from_message;
 use crate::client_types::{MessageResponse, StreamEvent};
 use crate::error::{CLIConnectionError, Result};
-use crate::internal::control::initialize_deadline;
+use crate::internal::control::{initialize_deadline, initialize_holds_prompt};
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
@@ -51,8 +51,9 @@ pub struct ClaudeAgentClient {
     /// the subprocess transport is rebuilt on every connect).
     transport: Option<Box<dyn Transport>>,
     runtime: Option<Runtime>,
-    /// Shared so a `prewarm` claim can replace it from a background task.
-    initialization_result: Arc<Mutex<Option<JsonMap>>>,
+    /// The last session's state after a disconnect: TS keeps answering
+    /// `initializationResult()` and the getters built on it after `close`.
+    closed: Option<Arc<Shared>>,
     history: Arc<Mutex<Vec<Message>>>,
     /// Fallback session id for [`StreamEvent`]s whose message carries none.
     session_id: String,
@@ -227,7 +228,7 @@ impl ClaudeAgentClient {
             transport,
             options,
             runtime: None,
-            initialization_result: Arc::new(Mutex::new(None)),
+            closed: None,
             history: Arc::new(Mutex::new(Vec::new())),
             session_id,
             materialized_resume: None,
@@ -236,10 +237,17 @@ impl ClaudeAgentClient {
         })
     }
 
-    /// Connect to the CLI and run the initialize handshake.
+    /// Connect to the CLI and send `initialize` (TS `query()` with a
+    /// streaming prompt).
     ///
-    /// On failure after the CLI was started (for example an initialize
-    /// timeout or an `on_failure="block"` hook the CLI cannot honor) the
+    /// Returns once `initialize` is written; prompts and control requests
+    /// follow it at once, and [`Self::initialization_result`] waits for its
+    /// answer. An error answer does not end the session: only
+    /// `initialization_result` and the getters built on it fail with it.
+    /// When initialize holds the prompt (TS `promptHold`: a hook set to
+    /// `on_failure="block"`, or settings or MCP servers sent in initialize),
+    /// `connect` instead waits for the answer and its confirmation, and on
+    /// failure (an error answer, the time limit, an unconfirmed field) the
     /// session is torn down before the error is returned. Calling `connect`
     /// on a connected client is a no-op.
     ///
@@ -293,21 +301,20 @@ impl ClaudeAgentClient {
             .is_none()
             .then(|| initialize_deadline(&options))
             .flatten();
+        let (runtime, init) = Runtime::start(transport, config);
+        // TS `promptHold`: only then does `connect` wait for the answer.
+        if !initialize_holds_prompt(&options) {
+            runtime.spawn_initialize(init);
+            self.runtime = Some(runtime);
+            return Ok(());
+        }
         // The runtime is kept local until initialize succeeds: if this future
         // is dropped while waiting, dropping the runtime closes the session,
         // instead of leaving a half-initialized runtime that makes the next
-        // `connect()` a no-op and every call fail with "Not connected".
-        let (runtime, init) = Runtime::start(transport, config);
-        let response = match runtime.finish_initialize(init, deadline).await {
-            Ok(response) => response,
-            Err(error) => {
-                self.runtime = Some(runtime);
-                return Err(error);
-            }
-        };
+        // `connect()` a no-op.
+        let initialized = runtime.finish_initialize(init, deadline).await;
         self.runtime = Some(runtime);
-        *self.init_lock() = Some(response);
-        Ok(())
+        initialized.map(drop)
     }
 
     /// Connect and send `content` as the first prompt.
@@ -337,16 +344,9 @@ impl ClaudeAgentClient {
     }
 
     fn runtime(&self) -> Result<&Runtime> {
-        match &self.runtime {
-            Some(runtime) if self.init_lock().is_some() => Ok(runtime),
-            _ => Err(CLIConnectionError::new("Not connected. Call connect() first.").into()),
-        }
-    }
-
-    fn init_lock(&self) -> std::sync::MutexGuard<'_, Option<JsonMap>> {
-        self.initialization_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.runtime
+            .as_ref()
+            .ok_or_else(|| CLIConnectionError::new("Not connected. Call connect() first.").into())
     }
 
     /// The runtime state, for work that outlives a borrow of the client.
@@ -580,6 +580,7 @@ impl ClaudeAgentClient {
     async fn disconnect_with(&mut self, graceful: bool) -> Result<()> {
         let mut result = Ok(());
         if let Some(runtime) = self.runtime.take() {
+            let shared = Arc::clone(runtime.shared());
             let (closed, transport) = if graceful {
                 runtime.close().await
             } else {
@@ -589,8 +590,9 @@ impl ClaudeAgentClient {
             if self.custom_transport {
                 self.transport = transport;
             }
+            shared.settle_initialization_on_close();
+            self.closed = Some(shared);
         }
-        *self.init_lock() = None;
         let exit = self.cli_exit.take();
         if let Some(materialized) = self.materialized_resume.take() {
             materialized.spawn_cleanup_after_exit(exit);
@@ -769,27 +771,35 @@ impl ClaudeAgentClient {
     }
 
     /// The available slash commands and skills (TS `supportedCommands`):
-    /// the latest `commands_changed` list, else the initialize response's.
-    pub fn supported_commands(&self) -> Result<Vec<SlashCommand>> {
-        if let Some(commands) = self.runtime()?.shared().latest_commands() {
+    /// once the initialize answer is in, the latest `commands_changed` list,
+    /// else the answer's. Fails as [`Self::initialization_result`] does.
+    pub async fn supported_commands(&self) -> Result<Vec<SlashCommand>> {
+        let response = self.initialization().await?;
+        if let Some(commands) = self.session_state()?.latest_commands() {
             return Ok(serde_json::from_value(commands)?);
         }
-        Ok(self.initialization_result()?.commands)
+        Ok(
+            serde_json::from_value::<InitializationResult>(serde_json::Value::Object(response))?
+                .commands,
+        )
     }
 
-    /// The available models (TS `supportedModels`).
-    pub fn supported_models(&self) -> Result<Vec<ModelInfo>> {
-        Ok(self.initialization_result()?.models)
+    /// The available models (TS `supportedModels`), from the initialize
+    /// answer; fails as [`Self::initialization_result`] does.
+    pub async fn supported_models(&self) -> Result<Vec<ModelInfo>> {
+        Ok(self.initialization_result().await?.models)
     }
 
-    /// The available subagents (TS `supportedAgents`).
-    pub fn supported_agents(&self) -> Result<Vec<AgentInfo>> {
-        Ok(self.initialization_result()?.agents)
+    /// The available subagents (TS `supportedAgents`), from the initialize
+    /// answer; fails as [`Self::initialization_result`] does.
+    pub async fn supported_agents(&self) -> Result<Vec<AgentInfo>> {
+        Ok(self.initialization_result().await?.agents)
     }
 
-    /// The authenticated account (TS `accountInfo`).
-    pub fn account_info(&self) -> Result<AccountInfo> {
-        Ok(self.initialization_result()?.account)
+    /// The authenticated account (TS `accountInfo`), from the initialize
+    /// answer; fails as [`Self::initialization_result`] does.
+    pub async fn account_info(&self) -> Result<AccountInfo> {
+        Ok(self.initialization_result().await?.account)
     }
 
     /// Rewind tracked files to their state at `user_message_id` (TS
@@ -1055,21 +1065,32 @@ impl ClaudeAgentClient {
         rx
     }
 
-    /// The stored initialize answer, replaced after a `prewarm` claim.
-    pub(crate) fn initialization_map(&self) -> Arc<Mutex<Option<JsonMap>>> {
-        Arc::clone(&self.initialization_result)
+    /// Wait for the initialize answer (TS `await this.initialization`).
+    pub(crate) async fn initialization(&self) -> Result<JsonMap> {
+        self.session_state()?.initialization().await
+    }
+
+    /// The connected session's state, else the last one's after a
+    /// disconnect.
+    fn session_state(&self) -> Result<&Arc<Shared>> {
+        match (&self.runtime, &self.closed) {
+            (Some(runtime), _) => Ok(runtime.shared()),
+            (None, Some(closed)) => Ok(closed),
+            (None, None) => {
+                Err(CLIConnectionError::new("Not connected. Call connect() first.").into())
+            }
+        }
     }
 
     /// The first initialize response: commands, models, agents, account and
     /// output styles (TS `initializationResult()`).
     ///
-    /// Fails with `CLIConnectionError` when not connected.
-    pub fn initialization_result(&self) -> Result<InitializationResult> {
-        let response = self
-            .runtime
-            .as_ref()
-            .and(self.init_lock().clone())
-            .ok_or_else(|| CLIConnectionError::new("Not connected. Call connect() first."))?;
+    /// Waits for the answer, without a limit, as TS. Fails with the error
+    /// initialize ended with (the CLI's error answer, or the error the
+    /// session ended with before the answer), and with `CLIConnectionError`
+    /// when not connected.
+    pub async fn initialization_result(&self) -> Result<InitializationResult> {
+        let response = self.initialization().await?;
         Ok(serde_json::from_value(serde_json::Value::Object(response))?)
     }
 }

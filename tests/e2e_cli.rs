@@ -189,7 +189,7 @@ async fn real_claude_cli_reads_initialize_deliveries() {
         .build();
     let mut client = ClaudeAgentClient::new(options).expect("client");
     client.connect().await.expect("connect");
-    let init = client.initialization_result().unwrap();
+    let init = client.initialization_result().await.unwrap();
     assert_eq!(
         init.extra.get("settings_applied"),
         Some(&serde_json::json!(true)),
@@ -237,9 +237,9 @@ async fn real_claude_cli_answers_query_control_methods() {
     let mut client = ClaudeAgentClient::new(options).expect("client");
     client.connect().await.expect("connect");
 
-    assert!(!client.supported_models().unwrap().is_empty());
-    assert!(!client.supported_commands().unwrap().is_empty());
-    client.account_info().unwrap();
+    assert!(!client.supported_models().await.unwrap().is_empty());
+    assert!(!client.supported_commands().await.unwrap().is_empty());
+    client.account_info().await.unwrap();
     assert_eq!(
         client
             .set_permission_mode(PermissionMode::Plan)

@@ -153,7 +153,12 @@ Control methods mirror the TS `Query` methods in snake case (`interrupt`,
 `set_permission_mode`, `set_model`, `rewind_files`, `reload_plugins`,
 `get_context_usage`, `supported_models`, `initialization_result`, ...; see
 `parity/CHECKLIST.md`). They take `&self`, except `reinitialize`, and wait
-without a timeout, as TS; drop the future to give up. Prompts accept
+without a timeout, as TS; drop the future to give up. As TS `query()`,
+`connect()` does not wait for the CLI's answer to `initialize` (unless a hook
+set to block or settings or MCP servers sent in `initialize` hold the prompt
+for it); `initialization_result()` and the getters built on it
+(`supported_commands`, `supported_models`, `supported_agents`,
+`account_info`) wait for it and fail with its error. Prompts accept
 `impl Into<UserMessageInput>`, so text and images can be combined:
 
 ```rust,no_run
