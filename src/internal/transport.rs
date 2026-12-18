@@ -350,7 +350,7 @@ impl SubprocessCLITransport {
                 .is_some()
                 && tail.contains("unknown option '--await-initialize'")
             {
-                ". This SDK sends MCP servers over stdin (--await-initialize), which needs Claude Code 2.1.326 or newer: update the Claude Code you start, or set mcp_servers_delivery = Delivery::Argv, which puts the servers' env and headers on its command line"
+                ". This SDK sends MCP servers over stdin by default (--await-initialize), which needs Claude Code 2.1.326 or newer: update the Claude Code you start, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on its command line"
             } else {
                 ""
             };
@@ -361,11 +361,16 @@ impl SubprocessCLITransport {
             ));
         }
         let signal = signal?;
-        Some(ProcessError::new(
-            format!("Claude Code process terminated by signal {signal}{stderr_part}"),
-            None,
-            shown,
-        ))
+        Some(ProcessError {
+            // Every `signal_name` matches TS's `^SIG[A-Z0-9]{1,8}$`, so TS's
+            // `"unknown"` cannot occur.
+            signal: Some(signal.to_string()),
+            ..ProcessError::new(
+                format!("Claude Code process terminated by signal {signal}{stderr_part}"),
+                None,
+                shown,
+            )
+        })
     }
 }
 

@@ -4363,7 +4363,7 @@
   },
   {
    "label": "sf (sessions)",
-   "rust": "src/sessions/chain.rs::run_id",
+   "rust": "src/sessions/chain.rs::run_id, src/error.rs::cli_code",
    "module": "sdk.mjs",
    "ts": "cU",
    "anchor": [
@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::Shared::{refuse, check_open_for_initialize, stream_input}, src/client.rs::ClaudeAgentClient::{query_stream_with_session_id, reinitialize}",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -6428,6 +6428,39 @@
    ],
    "fingerprint": "40f1d78ccc1e0c82",
    "deep": "09cbd9071692d7c5"
+  },
+  {
+   "label": "uU",
+   "rust": "src/internal/runtime.rs::query_closed_error",
+   "module": "sdk.mjs",
+   "ts": "uU",
+   "anchor": [
+    "Query closed before response received"
+   ],
+   "fingerprint": "a9f80041c4c79df8",
+   "deep": "0583db5be6217ba6"
+  },
+  {
+   "label": "gse",
+   "rust": "src/internal/runtime.rs::Shared::check_prompt_item",
+   "module": "sdk.mjs",
+   "ts": "gse",
+   "anchor": [
+    "A prompt stream may not carry control messages. Send SDKUserMessage items."
+   ],
+   "fingerprint": "03c404ef5d747031",
+   "deep": "fb9b2df6c453f8ea"
+  },
+  {
+   "label": "Sse",
+   "rust": "src/internal/runtime.rs::Shared::check_prompt_item",
+   "module": "sdk.mjs",
+   "ts": "Sse",
+   "anchor": [
+    "Sending conversation history this way is deprecated"
+   ],
+   "fingerprint": "5125e071862b54ca",
+   "deep": "9ce87c270254618c"
   }
  ]
 }

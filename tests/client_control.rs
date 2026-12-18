@@ -153,6 +153,54 @@ async fn client_query_stream_sends_prompt_frames_and_defaults_session_id() {
 }
 
 #[tokio::test]
+async fn client_query_stream_fails_on_a_control_item_and_the_session_goes_on() {
+    // TS `streamInput` -> `gse`: the call rejects with the TypeError.
+    let transport = MockTransport::new();
+    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    client.connect().await.expect("connect");
+    let error = client
+        .query_stream(futures::stream::iter([
+            serde_json::json!({"type": "user", "message": {"role": "user", "content": "first"}}),
+            serde_json::json!({"type": "bash_command", "command": "ls"}),
+            serde_json::json!({"type": "user", "message": {"role": "user", "content": "never"}}),
+        ]))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "A prompt stream may not carry control messages. Send SDKUserMessage items."
+    );
+    client.query("next").await.expect("the session goes on");
+    let state = transport.lock();
+    assert!(state.writes_of("bash_command").is_empty());
+    assert_eq!(state.writes_of("user").len(), 2);
+}
+
+#[tokio::test]
+async fn reinitialize_after_the_session_ended_fails_as_ts_initialize() {
+    let transport = MockTransport::new();
+    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    client.connect().await.expect("connect");
+    transport.push_item(ReadItem::ProcessExit(2));
+    let _: Vec<_> = client.receive_messages().collect().await;
+    // TS throws its `cleanupCause`: the exit error.
+    assert_eq!(
+        client.reinitialize().await.unwrap_err().to_string(),
+        "Claude Code process exited with code 2"
+    );
+
+    let transport = MockTransport::new();
+    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    client.connect().await.expect("connect");
+    transport.push_item(ReadItem::Eof);
+    let _: Vec<_> = client.receive_messages().collect().await;
+    assert_eq!(
+        client.reinitialize().await.unwrap_err().to_string(),
+        "Query closed before initialize was sent"
+    );
+}
+
+#[tokio::test]
 async fn verbatim_prompts_stamps_every_outgoing_user_message() {
     let transport = MockTransport::new();
     let options = ClaudeAgentOptions::builder().verbatim_prompts(true).build();
@@ -387,20 +435,28 @@ async fn control_error_response_fails_the_request_with_its_text() {
                 "subtype": "error",
                 "request_id": id,
                 "error": "no such task",
-                "error_code": "no_task"
+                "error_code": "no_task",
+                // TS `cU` drops a code outside `^[a-z][a-z0-9_]{0,63}$`.
+                "refusal_cause": "Not-A-Code"
             }
         }));
     };
     let (result, ()) = tokio::join!(request, answer);
     match result.unwrap_err() {
-        ClaudeSDKError::ControlRequest {
-            subtype,
-            message,
-            error_code,
-        } => {
+        error @ ClaudeSDKError::ControlRequest { .. } => {
+            assert_eq!(error.to_string(), "no such task");
+            let ClaudeSDKError::ControlRequest {
+                subtype,
+                error_code,
+                refusal_cause,
+                ..
+            } = error
+            else {
+                unreachable!()
+            };
             assert_eq!(subtype, "stop_task");
-            assert_eq!(message, "no such task");
             assert_eq!(error_code.as_deref(), Some("no_task"));
+            assert_eq!(refusal_cause, None);
         }
         other => panic!("unexpected {other:?}"),
     }

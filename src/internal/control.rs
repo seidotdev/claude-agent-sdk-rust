@@ -7,7 +7,7 @@
 //! [`Transport`]. The client and the query entry points route control frames
 //! through the background runtime in [`crate::internal::runtime`] instead.
 
-use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
+use crate::error::{ClaudeSDKError, Result};
 use crate::internal::sdk_mcp::{answer_mcp_control_request_in, McpRouting, SdkMcpTable};
 use crate::internal::transport::Transport;
 use crate::types::config::permission_suggestions_from_values;
@@ -396,7 +396,7 @@ async fn send_control_request_with_id(
         }
     }
 
-    Err(CLIConnectionError::new(format!("control request ended before response: {subtype}")).into())
+    Err(crate::internal::runtime::query_closed_error())
 }
 
 fn matching_control_response<'a>(
@@ -409,24 +409,24 @@ fn matching_control_response<'a>(
 }
 
 /// Turn a `control_response.response` object into the request's result:
-/// `subtype: "error"` fails with its `error` text (and `error_code`), anything else succeeds
-/// with the inner `response` object (`{}` when absent or not an object).
+/// a `subtype` other than `"success"` fails as TS `Query.request` does
+/// (message `Error(h.error)`, `errorCode` and `refusalCause` through `cU`);
+/// `"success"` succeeds with the inner `response` object (`{}` when absent
+/// or not an object).
 pub(crate) fn parse_control_response(
     response: &serde_json::Map<String, serde_json::Value>,
     subtype: &str,
 ) -> Result<serde_json::Map<String, serde_json::Value>> {
-    if response.get("subtype").and_then(|v| v.as_str()) == Some("error") {
+    if response.get("subtype").and_then(|v| v.as_str()) != Some("success") {
         return Err(ClaudeSDKError::ControlRequest {
             subtype: subtype.to_string(),
+            // JS `Error(x)`: no message for `undefined`, else `String(x)`.
             message: response
                 .get("error")
-                .and_then(|v| v.as_str())
-                .unwrap_or("Unknown error")
-                .to_string(),
-            error_code: response
-                .get("error_code")
-                .and_then(|v| v.as_str())
-                .map(String::from),
+                .map(|error| crate::sessions::js::to_string(Some(error)))
+                .unwrap_or_default(),
+            error_code: crate::error::cli_code(response.get("error_code")),
+            refusal_cause: crate::error::cli_code(response.get("refusal_cause")),
         });
     }
     Ok(response
@@ -474,11 +474,11 @@ pub async fn control_request_response(
     let result: std::result::Result<Option<serde_json::Value>, String> = match subtype {
         "can_use_tool" => answer_can_use_tool(request_id, &request, callbacks, signal)
             .await
-            .map_err(|error| control_error_text(&error)),
+            .map_err(|error| error.to_string()),
         "hook_callback" => answer_hook_callback(&request, callbacks, signal)
             .await
             .map(Some)
-            .map_err(|error| control_error_text(&error)),
+            .map_err(|error| error.to_string()),
         "mcp_message" => {
             answer_mcp_control_request_in(
                 &callbacks.sdk_mcp_servers,
@@ -494,7 +494,7 @@ pub async fn control_request_response(
             };
             answer_elicitation(&request, callbacks.on_elicitation.as_ref(), options)
                 .await
-                .map_err(|error| control_error_text(&error))
+                .map_err(|error| error.to_string())
         }
         "request_user_dialog" => match &callbacks.on_user_dialog {
             Some(callback) => {
@@ -504,7 +504,7 @@ pub async fn control_request_response(
                 };
                 answer_user_dialog(&request, callback, options)
                     .await
-                    .map_err(|error| control_error_text(&error))
+                    .map_err(|error| error.to_string())
             }
             // TS stays silent: another attached client may render the
             // dialog, and the CLI's deadline settles it otherwise.
@@ -521,10 +521,13 @@ pub async fn control_request_response(
         "remote_control_work_secret" => {
             Err("refreshWorkSecret callback is not provided.".to_string())
         }
-        other => {
+        _ => {
             let mut response = control_error_response_payload(
                 request_id,
-                &format!("Unsupported control request subtype: {other}"),
+                &format!(
+                    "Unsupported control request subtype: {}",
+                    crate::sessions::js::to_string(request.get("subtype"))
+                ),
             );
             response["response"]["error_code"] = "unsupported_request".into();
             return Some(response);
@@ -566,20 +569,6 @@ async fn answer_user_dialog(
     let dialog = UserDialogRequest::deserialize(&serde_json::Value::Object(request.clone()))?;
     let result = callback.call(dialog, options).await?;
     Ok(result.map(serde_json::to_value).transpose()?)
-}
-
-/// The text sent in a control error response: the error's own message,
-/// without the SDK's category prefix.
-pub(crate) fn control_error_text(error: &ClaudeSDKError) -> String {
-    match error {
-        ClaudeSDKError::ControlRequest { message, .. } => message.clone(),
-        ClaudeSDKError::MCP(message)
-        | ClaudeSDKError::Session(message)
-        | ClaudeSDKError::Other(message) => message.clone(),
-        ClaudeSDKError::IO(error) => error.to_string(),
-        ClaudeSDKError::Serialization(error) => error.to_string(),
-        other => other.to_string(),
-    }
 }
 
 /// Build the initialize `hooks` config (TS `buildInitializeRequest`): one
@@ -624,19 +613,15 @@ async fn answer_hook_callback(
     callbacks: &ControlCallbacks,
     signal: AbortSignal,
 ) -> Result<serde_json::Value> {
-    let callback_id =
-        string_field(request, "callback_id").ok_or_else(|| ClaudeSDKError::ControlRequest {
-            subtype: "hook_callback".to_string(),
-            message: "missing callback_id".to_string(),
-            error_code: None,
+    // TS `handleHookCallbacks`: `${yse}: ${callback_id}`, `undefined` included.
+    let callback = string_field(request, "callback_id")
+        .and_then(|callback_id| callbacks.hook_callbacks.get(&callback_id))
+        .ok_or_else(|| {
+            ClaudeSDKError::Other(format!(
+                "No hook callback found for ID: {}",
+                crate::sessions::js::to_string(request.get("callback_id"))
+            ))
         })?;
-    let callback = callbacks.hook_callbacks.get(&callback_id).ok_or_else(|| {
-        ClaudeSDKError::ControlRequest {
-            subtype: "hook_callback".to_string(),
-            message: format!("No hook callback found for ID: {callback_id}"),
-            error_code: None,
-        }
-    })?;
     let input = request
         .get("input")
         .cloned()
@@ -654,15 +639,10 @@ async fn answer_can_use_tool(
     callbacks: &ControlCallbacks,
     signal: AbortSignal,
 ) -> Result<Option<serde_json::Value>> {
-    let callback =
-        callbacks
-            .can_use_tool
-            .as_ref()
-            .ok_or_else(|| ClaudeSDKError::ControlRequest {
-                subtype: "can_use_tool".to_string(),
-                message: "canUseTool callback is not provided.".to_string(),
-                error_code: None,
-            })?;
+    let callback = callbacks
+        .can_use_tool
+        .as_ref()
+        .ok_or_else(|| ClaudeSDKError::Other("canUseTool callback is not provided.".to_string()))?;
     let suggestions = permission_suggestions_from_values(
         request
             .get("permission_suggestions")
@@ -673,11 +653,7 @@ async fn answer_can_use_tool(
     let tool_name = request
         .get("tool_name")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| ClaudeSDKError::ControlRequest {
-            subtype: "can_use_tool".to_string(),
-            message: "missing tool_name".to_string(),
-            error_code: None,
-        })?
+        .ok_or_else(|| ClaudeSDKError::Other("missing tool_name".to_string()))?
         .to_string();
     let input = request
         .get("input")
@@ -782,29 +758,4 @@ fn permission_result_response(
         );
     }
     Some(response)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn control_error_text_drops_sdk_prefixes() {
-        assert_eq!(
-            control_error_text(&ClaudeSDKError::ControlRequest {
-                subtype: "hook_callback".into(),
-                message: "No hook callback found for ID: hook_3".into(),
-                error_code: None,
-            }),
-            "No hook callback found for ID: hook_3"
-        );
-        assert_eq!(
-            control_error_text(&ClaudeSDKError::MCP("boom".into())),
-            "boom"
-        );
-        assert_eq!(
-            control_error_text(&CLIConnectionError::new("gone").into()),
-            "gone"
-        );
-    }
 }
