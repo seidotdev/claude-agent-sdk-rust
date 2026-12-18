@@ -8,11 +8,18 @@
 //! POSIX side of TS; the UNC and `\??\` rules still apply to link text.
 //!
 //! Paths are strings, as node sees them: bytes that are not UTF-8 read as
-//! U+FFFD.
+//! U+FFFD. The spelling rules build everywhere; the walks need a POSIX
+//! file system, and Windows' walk is `crate::sessions::win32_walk`.
+#![cfg_attr(not(unix), allow(dead_code))]
 
+#[cfg(unix)]
 use std::collections::HashSet;
 
+#[cfg(any(windows, test))]
+pub(crate) mod win32;
+
 /// TS `wu`'s answer.
+#[cfg(unix)]
 #[derive(Debug, PartialEq)]
 pub(super) enum Place {
     /// ENOENT or ENOTDIR on the way: no document.
@@ -26,6 +33,7 @@ pub(super) enum Place {
 }
 
 /// TS `wu`.
+#[cfg(unix)]
 pub(super) fn place(path: &str) -> Place {
     if is_network(path) && !wsl_share(path) {
         return Place::Network(path.to_string());
@@ -47,20 +55,24 @@ pub(super) fn place(path: &str) -> Place {
 /// NT object or device path, a share, `/net`, a macOS alias, or under
 /// `/Network`.
 pub(crate) fn special(path: &str) -> bool {
-    let device = path.starts_with(is_sep)
+    (unc(path) && !wsl_share(path))
+        || share_root(path).is_some()
+        || net_folder(path)
+        || nt_device(path)
+        || macos_alias(path)
+        || under_network(path)
+}
+
+/// TS `Z0`: under `\GLOBAL??`, `\GLOBALROOT`, `\DosDevices` or `\Device`.
+pub(crate) fn nt_device(path: &str) -> bool {
+    path.starts_with(is_sep)
         && ["GLOBAL??", "GLOBALROOT", "DosDevices", "Device"]
             .iter()
             .any(|name| {
                 path.get(1..=name.len())
                     .is_some_and(|got| got.eq_ignore_ascii_case(name))
                     && path[name.len() + 1..].starts_with(is_sep)
-            });
-    (unc(path) && !wsl_share(path))
-        || share_root(path).is_some()
-        || net_folder(path)
-        || device
-        || macos_alias(path)
-        || under_network(path)
+            })
 }
 
 /// TS `n$`: a path the listing does not resolve: one with a `..` name, a
@@ -71,11 +83,28 @@ pub(crate) fn unwalkable(path: &str) -> bool {
         || (unc(path) && !wsl_share(path))
         || share_root(path).is_some()
         || net_folder(path)
-        || junction(path, false).is_some()
+        || walk_stops(path)
+}
+
+/// TS `n$`'s walk (`Np(NA, path, LA())`) found something to stop at.
+#[cfg(unix)]
+fn walk_stops(path: &str) -> bool {
+    junction(path, false).is_some()
+}
+
+#[cfg(windows)]
+fn walk_stops(path: &str) -> bool {
+    win32::stops(path)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn walk_stops(_: &str) -> bool {
+    false
 }
 
 /// What the walk (TS `Hu`) found: a network path, or a stop TS reads as
 /// unverified (`Ce`, unverified ancestry, and `_t`, opaque link text).
+#[cfg(unix)]
 #[derive(Debug, PartialEq)]
 enum Junction {
     Network(String),
@@ -88,6 +117,7 @@ enum Junction {
 /// opaque link text) `/Network` counts on macOS only (TS `gp`), an
 /// unreadable name ends the walk with no answer, and only link text with
 /// U+FFFD stops it.
+#[cfg(unix)]
 fn junction(path: &str, raw: bool) -> Option<Junction> {
     use Junction::{Network, Unverified};
     let network =
@@ -250,6 +280,7 @@ fn junction(path: &str, raw: bool) -> Option<Junction> {
 /// TS `Iu` with `unreadableAncestry: "unverified"`: a name that cannot be
 /// read stops the walk unverified, unless it is missing, or too long while
 /// no link was followed and no name left is dots or ends in a dot or space.
+#[cfg(unix)]
 fn unreadable(errno: Option<i32>, hopped: bool, names: &[String]) -> Option<Junction> {
     match errno {
         Some(libc::ENOENT | libc::ENOTDIR) => None,
@@ -263,6 +294,7 @@ fn unreadable(errno: Option<i32>, hopped: bool, names: &[String]) -> Option<Junc
 }
 
 /// The `opendirNofollow` probe: the name opens as a folder that is no link.
+#[cfg(unix)]
 fn opens_as_folder(path: &str) -> bool {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -280,12 +312,12 @@ fn is_network(r: &str) -> bool {
         || macos_alias(r)
 }
 
-fn is_sep(c: char) -> bool {
+pub(crate) fn is_sep(c: char) -> bool {
     c == '/' || c == '\\'
 }
 
 /// TS `B`: a UNC path (two leading separators) or an NT object path.
-fn unc(r: &str) -> bool {
+pub(crate) fn unc(r: &str) -> bool {
     let mut chars = r.chars();
     (chars.next().is_some_and(is_sep) && chars.next().is_some_and(is_sep)) || nt_object(r)
 }
@@ -309,7 +341,7 @@ fn nt_object(r: &str) -> bool {
 }
 
 /// TS `Ee` (`up`) off Windows: `\\wsl$\<distro>` or `\\wsl.localhost\<distro>`.
-fn wsl_share(r: &str) -> bool {
+pub(crate) fn wsl_share(r: &str) -> bool {
     let mut chars = r.chars();
     if !(chars.next().is_some_and(is_sep) && chars.next().is_some_and(is_sep)) {
         return false;
@@ -371,7 +403,7 @@ fn is_share(names: &[String]) -> bool {
 
 /// TS `zo` (`Bt` and `se` off Windows): the automount share root a path
 /// reaches (the first two names folded), if any.
-fn share_root(r: &str) -> Option<String> {
+pub(crate) fn share_root(r: &str) -> Option<String> {
     if !r.starts_with('/') {
         return None;
     }
@@ -423,7 +455,7 @@ fn share_host(r: &str) -> Option<String> {
 }
 
 /// TS `Yt`: under `/Network` (its first name, lowercased, at any point).
-fn under_network(r: &str) -> bool {
+pub(crate) fn under_network(r: &str) -> bool {
     if !r.starts_with('/') {
         return false;
     }
@@ -445,13 +477,13 @@ fn under_network(r: &str) -> bool {
 }
 
 /// TS `vn`: the `/net` folder itself.
-fn net_folder(r: &str) -> bool {
+pub(crate) fn net_folder(r: &str) -> bool {
     r.starts_with('/')
         && matches!(resolved(r.split('/'))[..], [only] if only.to_lowercase() == "net")
 }
 
 /// TS `Ne`: under macOS's `/.vol`, `/.file`, `/.nofollow` or `/.resolve`.
-fn macos_alias(r: &str) -> bool {
+pub(crate) fn macos_alias(r: &str) -> bool {
     if !r.starts_with('/') {
         return false;
     }
@@ -477,7 +509,7 @@ fn macos_alias(r: &str) -> bool {
 }
 
 /// TS `wt`: a name of dots, then dots or spaces (`.`, `..`, `. .`).
-fn dotted(r: &str) -> bool {
+pub(crate) fn dotted(r: &str) -> bool {
     r.split(is_sep)
         .any(|n| n.starts_with('.') && n.chars().all(|c| c == '.' || c == ' '))
 }
@@ -627,7 +659,7 @@ pub(crate) fn normalize(path: &str) -> String {
 }
 
 /// Node `path.posix.join`.
-pub(super) fn join(parts: &[&str]) -> String {
+pub(crate) fn join(parts: &[&str]) -> String {
     let parts: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
     if parts.is_empty() {
         return ".".into();
@@ -659,7 +691,7 @@ fn dirname(path: &str) -> &str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

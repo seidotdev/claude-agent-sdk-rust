@@ -418,20 +418,18 @@ fn same_name_other_path(projects: &Projects, a: &str, b: &str) -> bool {
 
 /// TS `RK`: `cwd` is another directory than `project` whose folder name is
 /// the same, both as recorded and once both are resolved. Paths that may
-/// reach the network (TS `So`, `n$`) are never resolved, nor dropped.
+/// reach the network (TS `So`, `n$`, whose walk follows this machine's
+/// file system rules) are never resolved, nor dropped.
 fn foreign_cwd(projects: &Projects, cwd: &str, project: &str) -> bool {
-    if !same_name_other_path(projects, cwd, project) {
+    use crate::alpha::netpath::{special, unwalkable};
+    if !same_name_other_path(projects, cwd, project)
+        || special(cwd)
+        || special(project)
+        || unwalkable(cwd)
+        || unwalkable(project)
+    {
         return false;
     }
-    #[cfg(unix)]
-    {
-        use crate::alpha::netpath::{special, unwalkable};
-        if special(cwd) || special(project) || unwalkable(cwd) || unwalkable(project) {
-            return false;
-        }
-    }
-    // shortcut: on Windows TS also leaves network and device paths alone
-    // (TS `So`, `n$`); port its win32 rules if Windows listings need them.
     let Ok(real) = std::fs::canonicalize(cwd) else {
         return false;
     };
@@ -840,8 +838,8 @@ pub(crate) async fn set_session_archived_in(
     Ok(())
 }
 
-/// `delete_session`: removes the transcript (error when missing) and,
-/// best-effort, the sibling `<session_id>/` subagent directory.
+/// `delete_session` (TS `Xie`): removes the transcript, its subagent
+/// folder and its leftovers, or errors when there is none.
 pub async fn delete_session(session_id: &str, directory: Option<&str>) -> Result<()> {
     delete_session_in(&Projects::from_env(), session_id, directory).await
 }
@@ -868,24 +866,225 @@ async fn delete_dirs(projects: &Projects, directory: Option<&str>) -> Vec<PathBu
     dirs
 }
 
-/// TS `Xie`'s lookup: the first non-empty transcript in [`delete_dirs`];
-/// a `stat` error other than a missing file stops the search.
-pub(crate) async fn find_transcript_to_delete(
-    projects: &Projects,
-    session_id: &str,
-    directory: Option<&str>,
-) -> Result<Option<PathBuf>> {
-    let file_name = format!("{session_id}.jsonl");
-    for dir in delete_dirs(projects, directory).await {
-        let path = dir.join(&file_name);
-        match std::fs::metadata(&path) {
-            Ok(meta) if meta.len() > 0 => return Ok(Some(path)),
-            Ok(_) => {}
-            Err(error) if is_missing(&error) => {}
+/// What TS `ns` did to a path.
+#[derive(Debug, PartialEq, Eq)]
+enum Removal {
+    Removed,
+    Absent,
+    /// A folder with something in it.
+    Directory,
+}
+
+/// TS `ns`: `unlink`, else `rmdir`.
+fn remove_entry(path: &Path) -> std::io::Result<Removal> {
+    use std::io::ErrorKind;
+    let unlinked = match std::fs::remove_file(path) {
+        Ok(()) => return Ok(Removal::Removed),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Removal::Absent),
+        Err(error) => error,
+    };
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(Removal::Removed),
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::DirectoryNotEmpty | ErrorKind::AlreadyExists
+            ) =>
+        {
+            Ok(Removal::Directory)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            match std::fs::symlink_metadata(path) {
+                Err(gone) if gone.kind() == ErrorKind::NotFound => Ok(Removal::Absent),
+                _ => Err(unlinked),
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Err(unlinked),
+        Err(error) => Err(error),
+    }
+}
+
+/// TS `FU` (`L_` over `jie` / `Xp`): removes `path`, a folder with all in
+/// it (links not followed), trying three times 50 and 100 ms apart while
+/// something refills it.
+async fn remove_tree(path: &Path) -> Result<()> {
+    for attempt in 1..=3u64 {
+        let mut emptied = true;
+        if remove_entry(path)? == Removal::Directory {
+            if let Err(error) = std::fs::remove_dir_all(path) {
+                if error.kind() != std::io::ErrorKind::DirectoryNotEmpty {
+                    return Err(error.into());
+                }
+                emptied = false;
+            }
+        }
+        match std::fs::symlink_metadata(path) {
+            Err(error) if is_missing(&error) => return Ok(()),
+            Err(error)
+                if emptied
+                    && cfg!(windows)
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy
+                    ) =>
+            {
+                return Ok(())
+            }
             Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
+        if attempt == 3 {
+            return Err(ClaudeSDKError::IO(std::io::Error::new(
+                std::io::ErrorKind::DirectoryNotEmpty,
+                format!(
+                    "'{}' is still on disk after three tries to delete it. A program may be writing to it, such as a running Claude Code session, or you may not have permission to change it. Stop that program or fix the permissions, then delete it yourself.",
+                    path.display()
+                ),
+            )));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(attempt * 50)).await;
+    }
+    Ok(())
+}
+
+/// A folder's entry names (`readdir`).
+fn entry_names(dir: &Path) -> std::io::Result<Vec<std::ffi::OsString>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect()
+}
+
+/// TS `Nie`: `<config>/state/deleted-transcripts`.
+fn tombstone_dir(projects: &Projects) -> PathBuf {
+    let config = projects.dir.parent().unwrap_or(&projects.dir);
+    config.join("state").join("deleted-transcripts")
+}
+
+/// TS `Mie`: the tombstone of `key` (its lowercase SHA-256).
+fn tombstone(projects: &Projects, key: &str) -> PathBuf {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(key.to_lowercase().as_bytes());
+    tombstone_dir(projects).join(format!("{digest:x}"))
+}
+
+fn base_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// TS `path.dirname`: the root is its own parent.
+fn dir_name(path: &Path) -> &Path {
+    path.parent().unwrap_or(path)
+}
+
+/// TS `Uie`: the tombstone of `<folder>/<id>.jsonl`.
+fn folder_tombstone(projects: &Projects, transcript: &Path) -> PathBuf {
+    let key = format!(
+        "{}/{}",
+        base_name(dir_name(transcript)),
+        base_name(transcript)
+    );
+    tombstone(projects, &key)
+}
+
+/// TS `Qie` (with `Fie`, `Cft`): before a transcript is deleted, empty
+/// tombstones (mode 0600, touched now) for `<folder>/<id>.jsonl` and
+/// `<id>.jsonl`, and for the folder's real name when it differs. Failures
+/// are ignored.
+fn write_tombstones(projects: &Projects, transcript: &Path) {
+    let folder = dir_name(transcript);
+    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let mut paths = vec![transcript.to_path_buf()];
+    if base_name(&real) != base_name(folder) {
+        paths.push(real.join(base_name(transcript)));
+    }
+    let dir = tombstone_dir(projects);
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let _ = builder.create(&dir);
+    for path in paths {
+        for mark in [
+            folder_tombstone(projects, &path),
+            tombstone(projects, &base_name(&path)),
+        ] {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let _ = options.open(&mark);
+            touch(&mark);
         }
     }
-    Ok(None)
+}
+
+/// `fs.lutimes(path, now, now)`, errors ignored.
+fn touch(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        if let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
+            // SAFETY: a valid C string; null times mean now.
+            unsafe {
+                libc::utimensat(
+                    libc::AT_FDCWD,
+                    path.as_ptr(),
+                    std::ptr::null(),
+                    libc::AT_SYMLINK_NOFOLLOW,
+                );
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
+/// TS `_p` reads `kind: "directory"`: `readlink` fails with `EINVAL` (the
+/// path exists and is no link).
+fn is_unlinked(path: &Path) -> bool {
+    match std::fs::read_link(path) {
+        Ok(_) => false,
+        #[cfg(unix)]
+        Err(error) => error.raw_os_error() == Some(libc::EINVAL),
+        // ERROR_NOT_A_REPARSE_POINT, which libuv maps to `EINVAL`.
+        #[cfg(not(unix))]
+        Err(error) => {
+            error.raw_os_error() == Some(4390) || error.kind() == std::io::ErrorKind::InvalidInput
+        }
+    }
+}
+
+/// TS `/^<id>\..*jsonl/i`: another transcript of the session.
+fn names_transcript(name: &str, session_id: &str) -> bool {
+    let Some(rest) = name
+        .get(..session_id.len())
+        .filter(|head| head.eq_ignore_ascii_case(session_id))
+        .and_then(|_| name[session_id.len()..].strip_prefix('.'))
+    else {
+        return false;
+    };
+    let line = rest
+        .find(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .map_or(rest, |end| &rest[..end]);
+    line.as_bytes()
+        .windows(5)
+        .any(|w| w.eq_ignore_ascii_case(b"jsonl"))
+}
+
+/// TS `/^<id>(\.superseded-\d+)?$/`: the session's folder or a
+/// superseded copy of it.
+fn names_session_folder(name: &str, session_id: &str) -> bool {
+    match name.strip_prefix(session_id) {
+        Some("") => true,
+        Some(rest) => rest
+            .strip_prefix(".superseded-")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+        None => false,
+    }
 }
 
 pub(crate) async fn delete_session_in(
@@ -896,16 +1095,126 @@ pub(crate) async fn delete_session_in(
     if !is_valid_uuid(session_id) {
         return Err(invalid_session_id(session_id));
     }
-    let Some(path) = find_transcript_to_delete(projects, session_id, directory).await? else {
-        return Err(not_found_for(session_id, directory));
+    let dirs = delete_dirs(projects, directory).await;
+    let file_name = format!("{session_id}.jsonl");
+    let mut deleted = false;
+    for dir in &dirs {
+        // TS `vft`: `<id>.jsonl.superseded-rc-*` go first.
+        let superseded = format!("{file_name}.superseded-rc-");
+        for name in entry_names(dir).unwrap_or_default() {
+            if name.to_string_lossy().starts_with(&superseded) {
+                match std::fs::remove_file(dir.join(&name)) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(error.into())
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let path = dir.join(&file_name);
+        let size = match std::fs::metadata(&path) {
+            Ok(meta) => meta.len(),
+            Err(error) if is_missing(&error) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if size == 0 {
+            continue;
+        }
+        write_tombstones(projects, &path);
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        remove_tree(&dir.join(session_id)).await?;
+        deleted = true;
+        break;
+    }
+
+    // Leftovers: the session folder where a tombstone says the transcript
+    // was deleted, and `<id>` / `<id>.superseded-N` folders once no
+    // project folder holds a transcript of the session.
+    let mut leftovers: Vec<PathBuf> = Vec::new();
+    let add = |path: PathBuf, list: &mut Vec<PathBuf>| {
+        if !list.contains(&path) {
+            list.push(path);
+        }
     };
-    match tokio::fs::remove_file(&path).await {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    if !deleted {
+        for dir in &dirs {
+            let mark = folder_tombstone(projects, &dir.join(&file_name));
+            if std::fs::symlink_metadata(mark).is_ok() {
+                add(dir.join(session_id), &mut leftovers);
+            }
+        }
     }
-    if let Some(parent) = path.parent() {
-        let _ = tokio::fs::remove_dir_all(parent.join(session_id)).await;
+    let names = if deleted || !leftovers.is_empty() {
+        entry_names(&projects.dir).ok()
+    } else {
+        None
+    };
+    if let Some(names) = names {
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for dir in dirs
+            .iter()
+            .cloned()
+            .chain(names.iter().map(|name| projects.dir.join(name)))
+        {
+            add(dir, &mut folders);
+        }
+        let mut swept: Vec<PathBuf> = Vec::new();
+        for folder in folders {
+            let searched = dirs.contains(&folder);
+            if !searched && swept.is_empty() {
+                break;
+            }
+            let entries = match entry_names(&folder) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => Vec::new(),
+                Err(_) => {
+                    swept.clear();
+                    break;
+                }
+            };
+            if entries
+                .iter()
+                .any(|name| names_transcript(&name.to_string_lossy(), session_id))
+            {
+                swept.clear();
+                break;
+            }
+            if searched {
+                for name in &entries {
+                    if names_session_folder(&name.to_string_lossy(), session_id) {
+                        swept.push(folder.join(name));
+                    }
+                }
+            }
+        }
+        for path in swept {
+            add(path, &mut leftovers);
+        }
     }
-    Ok(())
+    for path in leftovers {
+        // Only inside a real project folder of the real config folder.
+        let folder = dir_name(&path);
+        let projects_dir = dir_name(folder);
+        if !is_unlinked(projects_dir) || !is_unlinked(folder) {
+            continue;
+        }
+        let config = std::fs::canonicalize(dir_name(projects_dir)).ok();
+        let real = std::fs::canonicalize(folder).ok();
+        if real.is_none() || real.as_deref().map(|r| dir_name(dir_name(r))) != config.as_deref() {
+            continue;
+        }
+        let removal = remove_entry(&path)?;
+        if removal == Removal::Directory {
+            remove_tree(&path).await?;
+        }
+        deleted |= removal != Removal::Absent;
+    }
+    if deleted {
+        Ok(())
+    } else {
+        Err(not_found_for(session_id, directory))
+    }
 }

@@ -46,9 +46,13 @@ fn make_day(year: i32, month: i32, day: i32) -> Option<i64> {
 /// takes the offset after a transition only from the later of the two wall
 /// times at the transition on, so a gap is read with the offset before it and
 /// an overlap as its earlier instant.
-// shortcut: reads the OS tz database where node reads its bundled ICU copy,
-// so local times differ where the two tz versions do (tzdata 2026f moved
-// Brazil's 1965-66 DST ends); bundle tz data if that parity ever matters.
+///
+/// Zone rules come from the OS tz database. TS has no single answer here:
+/// its result follows the tz data of whatever runtime loads `sdk.mjs`. With
+/// `TZ=America/Sao_Paulo`, `Date.parse("1965-03-31T00:30:00")` is
+/// -150064200000 in node v26.15.0 (bundled tz 2026e) and -150067800000 in
+/// bun 1.4.5 (macOS tz 2026f, which moved Brazil's 1965-66 DST ends); this
+/// port gives bun's answer on that host.
 fn local_to_utc(local_ms: i64) -> Option<i64> {
     // chrono's calendar ends near year ±262,000; the calendar, and so the time
     // zone rules this far from the tz data, repeat every 400 years.

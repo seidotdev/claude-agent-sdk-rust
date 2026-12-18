@@ -21,6 +21,9 @@ serde_json = { version = "1.0", features = ["preserve_order"] }
 indexmap = "2"
 unicode-normalization = "0.1"
 unicode-general-category = "1"
+# ICU root collation for JS `localeCompare`; data from parity/collation_data.
+icu_collator = { version = "2.4", default-features = false, features = ["serde"] }
+icu_provider_blob = { version = "2.4", default-features = false }
 thiserror = "1.0"
 bytes = "1"
 uuid = { version = "1", features = ["v4"] }

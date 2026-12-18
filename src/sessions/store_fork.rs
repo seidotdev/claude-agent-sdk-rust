@@ -3,7 +3,7 @@
 use crate::error::{ClaudeSDKError, Result};
 use crate::session_store::{project_key_for_directory, SessionKey, SessionStoreHandle};
 use crate::sessions::fork_core::{
-    build_fork_entries, derive_title_from_entries, partition_fork_entries, ForkSessionResult,
+    build_fork_entries, derive_title_from_entries, ForkSessionResult, ForkSource,
 };
 use crate::sessions::paths::is_valid_uuid;
 use std::path::Path;
@@ -40,10 +40,8 @@ pub async fn fork_session_via_store(
             ))
         })?;
 
-    let (transcript, replacements) = partition_fork_entries(&loaded, session_id);
     let (forked_session_id, entries) = build_fork_entries(
-        transcript,
-        replacements,
+        ForkSource::from_entries(&loaded, session_id),
         session_id,
         up_to_message_id,
         title,

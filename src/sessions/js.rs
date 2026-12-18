@@ -259,35 +259,26 @@ pub(crate) fn le(a: Option<&Value>, b: Option<&Value>) -> bool {
     less_than(b, a) == Some(false)
 }
 
-/// `String.prototype.localeCompare` with node's default ICU collator (root
-/// order, tertiary strength): control characters ignored, whitespace,
-/// punctuation and symbols before digits before letters, a letter's case
-/// deciding only a tie, lowercase first.
-// shortcut: only ASCII follows ICU; a string with other characters compares
-// by UTF-16 units. Port ICU's root collation table if a transcript
-// timestamp ever holds one.
+/// `String.prototype.localeCompare` as node v26 (ICU 78.3) runs it with a
+/// root-collating default locale (`en`, `C` or unset): ICU's root collation,
+/// Han in radical-stroke order, tertiary strength. The data is ICU 78.3's
+/// own, built by `parity/collation_data`. TS passes no locale, so under a
+/// default locale with its own tailoring (`da`, `zh`) or another node
+/// release, TS itself orders differently.
 pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
-    if !a.is_ascii() || !b.is_ascii() {
-        return utf16_cmp(a, b);
-    }
-    const ORDER: &[u8] =
-        b"\t\n\x0b\x0c\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz";
-    let weights = |text: &str| -> Vec<(usize, bool)> {
-        text.bytes()
-            .filter_map(|byte| {
-                let lower = byte.to_ascii_lowercase();
-                ORDER
-                    .iter()
-                    .position(|c| *c == lower)
-                    .map(|primary| (primary, byte.is_ascii_uppercase()))
-            })
-            .collect()
-    };
-    let (x, y) = (weights(a), weights(b));
-    x.iter()
-        .map(|w| w.0)
-        .cmp(y.iter().map(|w| w.0))
-        .then_with(|| x.iter().map(|w| w.1).cmp(y.iter().map(|w| w.1)))
+    static ROOT: std::sync::LazyLock<icu_collator::Collator> = std::sync::LazyLock::new(|| {
+        let blob = icu_provider_blob::BlobDataProvider::try_new_from_static_blob(include_bytes!(
+            "collation_icu78.postcard"
+        ))
+        .expect("bundled collation data");
+        icu_collator::Collator::try_new_with_buffer_provider(
+            &blob,
+            Default::default(),
+            Default::default(),
+        )
+        .expect("bundled collation data")
+    });
+    ROOT.as_borrowed().compare(a, b)
 }
 
 /// `JSON.parse`: serde_json first, then (for text it rejects) a parser that
@@ -1084,6 +1075,36 @@ fn merge_high<T: Clone>(
     } else {
         for j in 0..length_b {
             items[at(dest - (length_b - 1) + j)] = temp[at(j)].clone();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::locale_compare;
+    use std::cmp::Ordering::{self, Equal, Greater, Less};
+
+    /// Expected values from node v26.15.0 (ICU 78.3, `LANG=en_US.UTF-8`)
+    /// `a.localeCompare(b)`. The Han rows and U+208F fail with ICU4X's
+    /// compiled data (implicit Han order, Unicode 18).
+    #[test]
+    fn locale_compare_matches_node() {
+        let cases: [(&str, &str, Ordering); 12] = [
+            ("a", "B", Less),
+            ("a", "A", Less),
+            ("a-b", "ab", Less),
+            ("T10:00", "T09:59", Greater),
+            ("c\u{f4}te", "cot\u{e9}", Greater),
+            ("\u{c5}", "A\u{30a}", Equal),
+            ("\u{0}a", "a", Equal),
+            ("\u{1f600}", "a", Less),
+            ("\u{3400}", "\u{9fff}", Less),
+            ("\u{4d6d}", "\u{27353}", Greater),
+            ("\u{24cd8}", "\u{4300}", Less),
+            ("\u{208f}", "a", Greater),
+        ];
+        for (a, b, expected) in cases {
+            assert_eq!(locale_compare(a, b), expected, "{a:?} vs {b:?}");
         }
     }
 }

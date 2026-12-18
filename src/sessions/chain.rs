@@ -270,6 +270,8 @@ impl OrderedSet {
 struct Found {
     leaf: usize,
     relinked: Relinked,
+    /// The tip whose walk found the leaf (TS `found.terminal`).
+    terminal: Option<usize>,
 }
 
 /// TS `cc`: a tool result written after a compact boundary but timestamped
@@ -557,6 +559,7 @@ fn build_chain(
 
     let mut visited: HashSet<String> = HashSet::new();
     let mut leaf: Option<usize> = None;
+    let mut terminal: Option<usize> = None;
     for &tip in &tips {
         let mut path = Vec::new();
         let mut walk: HashSet<String> = HashSet::new();
@@ -568,6 +571,7 @@ fn build_chain(
             }
             if is(&rows[row], "type", "user") || is(&rows[row], "type", "assistant") {
                 leaf = Some(row);
+                terminal = Some(tip);
                 break;
             }
             walk.insert(key.to_string());
@@ -640,7 +644,41 @@ fn build_chain(
         Some(Found {
             leaf,
             relinked: map,
+            terminal,
         }),
+    ))
+}
+
+/// TS `s = new Map(rows by uuid); cc(s)` read back per row: the
+/// `parentUuid` the relinked map holds for each row's uuid (`None`:
+/// undefined).
+pub(crate) fn relinked_parents(rows: &[Entry]) -> Vec<Option<Value>> {
+    let mut rows = rows.to_vec();
+    let mut map = Relinked::default();
+    for (i, row) in rows.iter().enumerate() {
+        map.set(uuid(row), i);
+    }
+    let count = rows.len();
+    relink_late_results(&mut rows, &mut map);
+    (0..count)
+        .map(|i| {
+            let r = map.get(uuid(&rows[i])).unwrap_or(i);
+            rows[r].get("parentUuid").cloned()
+        })
+        .collect()
+}
+
+/// TS `Rc(rows, {found})`: the chain's rows and `found.terminal`.
+pub(crate) fn conversation(rows: Vec<Entry>) -> Result<(Vec<Entry>, Option<Entry>), Thrown> {
+    let mut rows = rows;
+    let list: Vec<usize> = (0..rows.len()).collect();
+    let (chain, found) = build_chain(&mut rows, &list)?;
+    let terminal = found
+        .and_then(|found| found.terminal)
+        .map(|t| rows[t].clone());
+    Ok((
+        chain.into_iter().map(|i| rows[i].clone()).collect(),
+        terminal,
     ))
 }
 
@@ -1256,7 +1294,7 @@ fn queued_command(row: &Entry) -> Option<&Value> {
 }
 
 /// TS `UK`: a non-empty string field of the queued command.
-fn queued_field<'a>(row: &'a Entry, field: &str) -> Option<&'a str> {
+pub(crate) fn queued_field<'a>(row: &'a Entry, field: &str) -> Option<&'a str> {
     prop(queued_command(row), field)
         .and_then(Value::as_str)
         .filter(|v| !v.is_empty())
@@ -2663,7 +2701,7 @@ pub(crate) struct Parsed {
 
 /// The `\n`-separated lines of a buffer, each without the bytes up to
 /// and including 0x20 it starts with; blank ones are skipped.
-fn lines(buf: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn lines(buf: &[u8]) -> impl Iterator<Item = &[u8]> {
     buf.split(|b| *b == b'\n').filter_map(|line| {
         let start = line.iter().position(|b| *b > 32)?;
         Some(&line[start..])

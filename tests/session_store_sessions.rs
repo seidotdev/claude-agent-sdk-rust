@@ -352,15 +352,23 @@ async fn forks_store_session_like_build_fork_lines() {
     let forked = store
         .get_entries(main_key(&project_key, &fork.session_id))
         .await;
-    // The ai-title metadata line is not copied; a custom-title is appended.
-    assert_eq!(forked.len(), 3);
+    // As TS: the unrecorded request route first, the ai-title line not
+    // copied, a custom-title appended.
+    assert_eq!(forked.len(), 4);
     assert_eq!(
-        forked[0]["forkedFrom"],
+        forked[0],
+        obj(
+            json!({"type": "api-request-route", "provider": "unrecorded",
+                   "credential": "unrecorded", "sessionId": fork.session_id})
+        )
+    );
+    assert_eq!(
+        forked[1]["forkedFrom"],
         json!({"sessionId": session_id, "messageUuid": first})
     );
-    assert_eq!(forked[1]["parentUuid"], forked[0]["uuid"]);
-    assert_eq!(forked[2]["type"], "custom-title");
-    assert_eq!(forked[2]["customTitle"], "AI title (fork)");
+    assert_eq!(forked[2]["parentUuid"], forked[1]["uuid"]);
+    assert_eq!(forked[3]["type"], "custom-title");
+    assert_eq!(forked[3]["customTitle"], "AI title (fork)");
 
     let fork_messages =
         get_session_messages_from_store(&handle, &fork.session_id, dir, None, 0, false)

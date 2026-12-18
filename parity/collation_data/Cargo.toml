@@ -1,0 +1,19 @@
+# Builds src/sessions/collation_icu78.postcard: ICU 78.3's root collation
+# (Han in radical-stroke order, as node's full ICU) and the NFD tables it
+# needs, for the ICU version node v26 bundles.
+#   gh release download release-78.3 -R unicode-org/icu -p icu4x-icuexportdata-78.3.zip
+#   cargo run --release -- icu4x-icuexportdata-78.3.zip ../../src/sessions/collation_icu78.postcard
+[package]
+name = "collation_data"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+icu_provider_export = { version = "=2.4.0", default-features = false, features = ["blob_exporter"] }
+icu_provider_source = { version = "=2.4.1", default-features = false }
+icu_collator = { version = "=2.4.1", default-features = false, features = ["datagen"] }
+icu_normalizer = { version = "2.4", default-features = false, features = ["datagen"] }
+icu_provider = "2.4"

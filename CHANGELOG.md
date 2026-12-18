@@ -105,6 +105,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `sessionStore.listSubkeys`. `fork_session` no longer checks that
   `up_to_message_id` is a UUID; an unknown id is "Message <id> not found in
   session <id>", as TS.
+- `fork_session` and `fork_session_via_store` build the fork as TS `DY`: rows
+  relinked as TS, `up_to_message_id` found along the conversation chain (or as
+  a queued command's source) and the cut trimmed at compact boundaries, with
+  `state:kept` rows after it; row references in attachments and compact
+  boundaries renamed; and the session's ledger lines carried over
+  (`hybrid-organization`, `session-owner`, `curious-sprout`, `isolation-latch`,
+  `api-request-route`, `atis-latch`, `tools-used`, `data-flow-*`,
+  `derived-from`, `relocated`, `history-suppression`). Lines are written as
+  `JSON.stringify` writes them; a row without a `timestamp` keeps none.
+- `delete_session` deletes as TS `Xie`: `<id>.jsonl.superseded-rc-*` files go
+  first, tombstones are written under `<config>/state/deleted-transcripts`, the
+  `<id>` folder removal errors instead of failing silently, and leftover `<id>`
+  and `<id>.superseded-N` folders are swept.
+- The local session functions list git worktrees as TS `qs`: no listing when
+  the `git` on `PATH` is macOS's `/usr/bin/git` stub without developer tools
+  (TS `jz`), loader variables (`LD_*`, `DYLD_*`) scrubbed as TS `rK`, and on
+  Windows git found as TS `az` finds it. Windows network and device paths are
+  recognized as TS `So` / `n$` and never resolved.
+- `get_session_messages` and `get_subagent_messages` order recovered parallel
+  calls with ICU 78.3's root collation (node v26's ICU, Han in radical-stroke
+  order) for every string, not only ASCII. New dependencies: `icu_collator`
+  and `icu_provider_blob`; the data is built by `parity/collation_data`.
 
 ### Added
 

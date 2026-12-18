@@ -637,29 +637,57 @@ async fn delete_removes_transcript_and_errors_when_missing() {
     let root = unique_tmp("delete");
     let config = root.join(".claude");
     let _guard = EnvGuard::set(&config);
-    let session_id = new_id();
+    let session_id = "11111111-1111-4111-8111-111111111111".to_string();
     let project_dir = config.join("projects").join("-Users-test-project");
     let transcript = project_dir.join(format!("{session_id}.jsonl"));
     let sidecar_dir = project_dir.join(&session_id);
     std::fs::create_dir_all(sidecar_dir.join("subagents")).unwrap();
     std::fs::write(sidecar_dir.join("subagents").join("agent-1.jsonl"), "{}\n").unwrap();
+    std::fs::write(
+        project_dir.join(format!("{session_id}.jsonl.superseded-rc-1")),
+        "x",
+    )
+    .unwrap();
+    std::fs::create_dir(project_dir.join(format!("{session_id}.superseded-2"))).unwrap();
     write_jsonl(
         &transcript,
         &[json!({"type": "user", "uuid": "u", "message": {"content": "x"}})],
     );
+    let names = |dir: &Path| {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    // node v26.15.0, TS 0.3.352: everything of the session goes, and the
+    // tombstones of `-Users-test-project/<id>.jsonl` and `<id>.jsonl` stay.
+    let tombstones = config.join("state").join("deleted-transcripts");
+    let expected_tombstones = [
+        "10690f4535ccec60015116b44a9e4cbacd7a598ed646650d9c3e40fdc440bdbc",
+        "a965937b606f95e4d8398c3d137c4e78db6f47b44235a5f858fceeca392cb5d9",
+    ];
 
     delete_session(&session_id, &mutation_opts(&session_id))
         .await
         .unwrap();
-    assert!(!transcript.exists());
-    assert!(!sidecar_dir.exists());
+    assert!(names(&project_dir).is_empty());
+    assert_eq!(names(&tombstones), expected_tombstones);
+
+    // A leftover session folder goes where a tombstone marks the delete.
+    std::fs::create_dir_all(sidecar_dir.join("x")).unwrap();
+    delete_session(&session_id, &mutation_opts(&session_id))
+        .await
+        .unwrap();
+    assert!(names(&project_dir).is_empty());
 
     let err = delete_session(&session_id, &mutation_opts(&session_id))
         .await
         .unwrap_err();
-    assert!(err
-        .to_string()
-        .contains(&format!("Session {session_id} not found")));
+    assert!(err.to_string().contains(&format!(
+        "Session {session_id} not found in any project directory"
+    )));
     assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
 
     // A 0-byte stub is not a session.
@@ -940,6 +968,27 @@ async fn git_worktree_sessions_are_listed_and_resolved() {
     .unwrap();
 }
 
+/// The fork's lines with new uuids as `<newN>` (in order of appearance)
+/// and the current time as `<now>`.
+fn normalized_fork(text: &str, kept: &[&str]) -> String {
+    let uuid =
+        regex::Regex::new("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap();
+    let mut seen: Vec<String> = Vec::new();
+    let text = uuid.replace_all(text, |c: &regex::Captures| {
+        let id = &c[0];
+        if kept.iter().any(|k| id.starts_with(k)) {
+            return id.to_string();
+        }
+        let at = seen.iter().position(|s| s == id).unwrap_or_else(|| {
+            seen.push(id.to_string());
+            seen.len() - 1
+        });
+        format!("<new{at}>")
+    });
+    let now = regex::Regex::new(r#""20(2[5-9]|[3-9][0-9])-[0-9T:.-]+Z""#).unwrap();
+    now.replace_all(&text, "\"<now>\"").into_owned()
+}
+
 #[tokio::test]
 async fn fork_builds_fork_lines() {
     let _lock = env_lock().await;
@@ -948,31 +997,23 @@ async fn fork_builds_fork_lines() {
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
     let _guard = EnvGuard::set(&config);
-    let session_id = new_id();
-    let u1 = new_id();
-    let p1 = new_id();
-    let a1 = new_id();
-    let side = new_id();
-    let u2 = new_id();
+    let session_id = "11111111-1111-4111-8111-111111111111".to_string();
+    let u = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
     let project_dir = project_dir_for(&config, &project);
     write_jsonl(
         &project_dir.join(format!("{session_id}.jsonl")),
         &[
-            json!({"type": "permission-mode", "mode": "default", "sessionId": session_id}),
-            json!({"type": "user", "uuid": u1, "parentUuid": null, "sessionId": session_id,
-                   "timestamp": "2026-01-01T00:00:00Z", "teamName": "t", "slug": "s",
-                   "message": {"content": "Original prompt"}}),
-            json!({"type": "progress", "uuid": p1, "parentUuid": u1, "sessionId": session_id}),
-            json!({"type": "assistant", "uuid": a1, "parentUuid": p1, "sessionId": session_id,
-                   "timestamp": "2026-01-01T00:00:01Z", "logicalParentUuid": u1,
-                   "sourceToolAssistantUUID": "x", "message": {"content": "two"}}),
-            json!({"type": "user", "uuid": side, "parentUuid": a1, "isSidechain": true,
-                   "sessionId": session_id, "message": {"content": "side"}}),
-            json!({"type": "content-replacement", "sessionId": session_id,
-                   "replacements": [{"kind": "r1"}]}),
-            json!({"type": "content-replacement", "sessionId": "other", "replacements": [{"kind": "skip"}]}),
-            json!({"type": "user", "uuid": u2, "parentUuid": a1, "sessionId": session_id,
-                   "message": {"content": "three"}}),
+            json!({"type": "session-owner", "accountUuid": "acct", "restricted": ["ldr", "x"], "via": "login"}),
+            json!({"type": "api-request-route", "provider": "bedrock", "credential": "weird"}),
+            json!({"type": "user", "uuid": u(1), "parentUuid": null, "sessionId": session_id, "timestamp": "2024-01-01T00:00:00.000Z", "teamName": "t", "message": {"role": "user", "content": "Original prompt"}}),
+            json!({"type": "progress", "uuid": u(2), "parentUuid": u(1), "sessionId": session_id}),
+            json!({"type": "assistant", "uuid": u(3), "parentUuid": u(2), "sessionId": session_id, "timestamp": "2024-01-01T00:00:01.000Z", "logicalParentUuid": u(1), "message": {"id": "msg_1", "role": "assistant", "content": "two"}}),
+            json!({"type": "attachment", "uuid": u(4), "parentUuid": u(3), "sessionId": session_id, "timestamp": "2024-01-01T00:00:02.000Z", "attachment": {"type": "deferred_tools_record", "nameOnlyAnnouncements": [u(1), u(99)]}}),
+            json!({"type": "data-flow-records", "v": 1, "sessionId": session_id, "records": [{"tool_use_id": "toolu_1", "tool_name": "Bash"}, {"response_id": "msg_1", "listed": []}]}),
+            json!({"type": "derived-from", "v": 1, "sessionId": session_id, "sessions": [{"type": "claude_code_session", "id": "22222222-2222-4222-8222-222222222222", "via": "resume"}]}),
+            json!({"type": "user", "uuid": u(5), "parentUuid": u(4), "sessionId": session_id, "timestamp": "2024-01-01T00:00:03.000Z", "message": {"role": "user", "content": "three"}}),
+            json!({"type": "system", "subtype": "plugin", "content": "", "pluginRow": {"name": "state:kept"}, "uuid": u(6), "parentUuid": u(5), "sessionId": session_id}),
+            json!({"type": "user", "uuid": u(7), "parentUuid": u(5), "sessionId": session_id, "isSidechain": true, "message": {"role": "user", "content": "side"}}),
         ],
     );
     let opts = SessionMutationOptions {
@@ -980,10 +1021,9 @@ async fn fork_builds_fork_lines() {
         directory: Some(project.to_string_lossy().to_string()),
     };
 
-    let fork = fork_session(&session_id, &opts, Some(&a1), None)
+    let fork = fork_session(&session_id, &opts, Some(&u(5)), None)
         .await
         .unwrap();
-    assert_ne!(fork.session_id, session_id);
     let fork_path = project_dir.join(format!("{}.jsonl", fork.session_id));
     #[cfg(unix)]
     {
@@ -991,57 +1031,27 @@ async fn fork_builds_fork_lines() {
         let mode = std::fs::metadata(&fork_path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
-    let entries = read_lines(&fork_path);
-    // user + assistant (progress dropped), content-replacement, custom-title.
-    assert_eq!(entries.len(), 4);
-    let user = entries[0].as_object().unwrap();
-    let keys: Vec<_> = user.keys().cloned().collect();
+    // node v26.15.0, TS 0.3.352 `forkSession` on the same transcript: the
+    // owner and route lines first, progress skipped (its child re-parented),
+    // the cut at u(5) keeping the `state:kept` row after it, row references
+    // renamed, the data-flow ledger and derived-from lines, the title last.
+    let expected = [
+        r#"{"type":"session-owner","sessionId":"<new0>","accountUuid":"acct","restricted":["ldr"],"via":"login"}"#,
+        r#"{"type":"api-request-route","provider":"bedrock","credential":"other","sessionId":"<new0>"}"#,
+        r#"{"type":"user","uuid":"<new1>","parentUuid":null,"sessionId":"<new0>","timestamp":"2024-01-01T00:00:00.000Z","message":{"role":"user","content":"Original prompt"},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000001"}}"#,
+        r#"{"type":"assistant","uuid":"<new2>","parentUuid":"<new1>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:01.000Z","logicalParentUuid":"<new1>","message":{"id":"msg_1","role":"assistant","content":"two"},"isSidechain":false,"requestSessionId":"11111111-1111-4111-8111-111111111111","forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000003"}}"#,
+        r#"{"type":"attachment","uuid":"<new3>","parentUuid":"<new2>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:02.000Z","attachment":{"type":"deferred_tools_record","nameOnlyAnnouncements":["<new1>"]},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000004"}}"#,
+        r#"{"type":"user","uuid":"<new4>","parentUuid":"<new3>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:03.000Z","message":{"role":"user","content":"three"},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000005"}}"#,
+        r#"{"type":"system","subtype":"plugin","content":"","pluginRow":{"name":"state:kept"},"uuid":"<new5>","parentUuid":"<new4>","sessionId":"<new0>","timestamp":"<now>","isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000006"}}"#,
+        r#"{"type":"data-flow-incomplete","v":1,"sessionId":"<new0>","codes":[11]}"#,
+        r#"{"type":"data-flow-records","v":1,"sessionId":"<new0>","records":[{"tool_name":"Bash","tool_use_id":"toolu_1"},{"response_id":"msg_1"}],"snapshot":true}"#,
+        r#"{"type":"derived-from","v":1,"sessionId":"<new0>","sessions":[{"type":"claude_code_session","id":"22222222-2222-4222-8222-222222222222","via":"resume"},{"type":"claude_code_session","id":"11111111-1111-4111-8111-111111111111","via":"fork"}]}"#,
+        r#"{"type":"custom-title","sessionId":"<new0>","customTitle":"Original prompt (fork)","uuid":"<new6>","timestamp":"<now>"}"#,
+    ];
+    let text = std::fs::read_to_string(&fork_path).unwrap();
     assert_eq!(
-        keys,
-        [
-            "type",
-            "uuid",
-            "parentUuid",
-            "sessionId",
-            "timestamp",
-            "message",
-            "logicalParentUuid",
-            "isSidechain",
-            "forkedFrom"
-        ]
-    );
-    assert_eq!(user["sessionId"], fork.session_id);
-    assert_eq!(
-        user["forkedFrom"],
-        json!({"sessionId": session_id, "messageUuid": u1})
-    );
-    assert_eq!(user["parentUuid"], serde_json::Value::Null);
-    assert_eq!(user["logicalParentUuid"], serde_json::Value::Null);
-    assert_eq!(user["timestamp"], "2026-01-01T00:00:00Z");
-    assert_eq!(user["isSidechain"], false);
-    assert!(user.get("teamName").is_none() && user.get("slug").is_none());
-
-    let assistant = entries[1].as_object().unwrap();
-    // Parent skips the progress entry and points at the remapped user entry.
-    assert_eq!(assistant["parentUuid"], user["uuid"]);
-    assert_eq!(assistant["logicalParentUuid"], user["uuid"]);
-    assert!(assistant.get("sourceToolAssistantUUID").is_none());
-    let ts = assistant["timestamp"].as_str().unwrap();
-    assert!(ts.ends_with('Z') && !ts.contains("+00:00") && ts != "2026-01-01T00:00:01Z");
-
-    assert_eq!(entries[2]["type"], "content-replacement");
-    assert_eq!(entries[2]["replacements"], json!([{"kind": "r1"}]));
-    assert_eq!(entries[2]["sessionId"], fork.session_id);
-    assert_eq!(entries[3]["type"], "custom-title");
-    assert_eq!(entries[3]["customTitle"], "Original prompt (fork)");
-    assert_eq!(
-        entries[3]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>(),
-        ["type", "sessionId", "customTitle", "uuid", "timestamp"]
+        normalized_fork(&text, &["00000000-", "11111111-", "22222222-"]),
+        expected.join("\n") + "\n"
     );
 
     let titled = fork_session(&session_id, &opts, None, Some("  Fork title  "))
@@ -1049,9 +1059,6 @@ async fn fork_builds_fork_lines() {
         .unwrap();
     let entries = read_lines(&project_dir.join(format!("{}.jsonl", titled.session_id)));
     assert_eq!(entries.last().unwrap()["customTitle"], "Fork title");
-    assert!(!entries
-        .iter()
-        .any(|entry| entry["forkedFrom"]["messageUuid"] == side));
 
     let missing = new_id();
     let err = fork_session(&session_id, &opts, Some(&missing), None)

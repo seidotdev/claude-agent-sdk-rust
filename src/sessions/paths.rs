@@ -7,6 +7,9 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 use unicode_normalization::UnicodeNormalization;
 
+#[cfg(any(windows, test))]
+mod git_lookup;
+
 /// Maximum length of a sanitized project directory name before hashing.
 pub(crate) const MAX_SANITIZED_LENGTH: usize = 200;
 
@@ -359,12 +362,38 @@ impl Projects {
         ]
     }
 
-    /// TS `qs`: the paths `git worktree list --porcelain` (5 s timeout)
-    /// prints when run in `cwd`, with no repository hooks or fsmonitor and
-    /// without the `ANTHROPIC_`, `AWS_`, `CLAUDE_` and `OTEL_` variables.
-    /// Empty when git is unavailable or `cwd` is not a repo.
+    /// TS `qs`: the paths `git worktree list --porcelain` (5 s timeout, 1 MiB
+    /// output cap) prints when run in `cwd`, with no repository hooks or
+    /// fsmonitor, without the `ANTHROPIC_`, `AWS_`, `CLAUDE_` and `OTEL_`
+    /// variables and with the loader variables scrubbed (TS `rK`). Empty when
+    /// git is unavailable, is macOS's stub (TS `jz`), or `cwd` is not a repo.
+    /// On Windows git is found as TS `az` finds it (`git_lookup`).
+    /// TS `qz()` is the constant `false` and `Vz` needs `hostsSessions`,
+    /// which sdk.mjs never sets, so neither changes the call.
     pub(crate) async fn worktrees(&self, cwd: &str) -> Vec<String> {
-        let mut command = tokio::process::Command::new("git");
+        #[cfg(windows)]
+        let git = match tokio::task::spawn_blocking(git_lookup::find).await {
+            // Node will not run a `.bat` or `.cmd` file without a shell (EINVAL).
+            Ok(Some(git))
+                if !git.to_ascii_lowercase().ends_with(".bat")
+                    && !git.to_ascii_lowercase().ends_with(".cmd") =>
+            {
+                git
+            }
+            _ => return Vec::new(),
+        };
+        #[cfg(not(windows))]
+        let git = "git";
+        let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+        if git_is_stub(
+            self.platform,
+            env("DEVELOPER_DIR").as_deref(),
+            env("PATH").as_deref(),
+            &RealFs,
+        ) {
+            return Vec::new();
+        }
+        let mut command = tokio::process::Command::new(git);
         command.args([
             "-c",
             "core.hooksPath=/dev/null",
@@ -385,6 +414,14 @@ impl Projects {
                 command.env_remove(&name);
             }
         }
+        for (name, value) in loader_scrub(self.platform, env) {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000); // node's `windowsHide`: CREATE_NO_WINDOW
         let child = command
             .env("GIT_REFERENCE_BACKEND", "files")
             .current_dir(cwd)
@@ -401,7 +438,13 @@ impl Projects {
         else {
             return Vec::new();
         };
-        if !output.status.success() || output.stdout.is_empty() {
+        // `execFile`'s default `maxBuffer` fails the call past 1 MiB on either stream.
+        let over = |stream: &[u8]| stream.len() > 1024 * 1024;
+        if !output.status.success()
+            || output.stdout.is_empty()
+            || over(&output.stdout)
+            || over(&output.stderr)
+        {
             return Vec::new();
         }
         String::from_utf8_lossy(&output.stdout)
@@ -424,6 +467,162 @@ impl Projects {
         }
         dirs
     }
+}
+
+/// The file system probes TS `jz` makes.
+trait StubFs {
+    /// `statSync` (`follow`) or `lstatSync`.
+    fn stat(&self, path: &str, follow: bool) -> std::io::Result<()>;
+    /// `readdirSync`.
+    fn names(&self, dir: &str) -> std::io::Result<Vec<String>>;
+}
+
+struct RealFs;
+
+impl StubFs for RealFs {
+    fn stat(&self, path: &str, follow: bool) -> std::io::Result<()> {
+        if follow {
+            std::fs::metadata(path).map(drop)
+        } else {
+            std::fs::symlink_metadata(path).map(drop)
+        }
+    }
+
+    fn names(&self, dir: &str) -> std::io::Result<Vec<String>> {
+        std::fs::read_dir(dir)?
+            .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+}
+
+/// TS `jz`: on macOS without `DEVELOPER_DIR`, the `git` first found on
+/// `PATH` is `/usr/bin/git` and no developer tools are installed (no
+/// Command Line Tools, no `xcode-select` link, no `Xcode*.app`, no selected
+/// developer folder), so running it would only prompt to install them. On
+/// macOS TS's lookup (`F_`) always returns the bare name `git`.
+fn git_is_stub(
+    platform: Platform,
+    developer_dir: Option<&str>,
+    path: Option<&str>,
+    fs: &dyn StubFs,
+) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    if platform != Platform::Darwin || developer_dir.is_some_and(|dir| !dir.is_empty()) {
+        return false;
+    }
+    let first = path.unwrap_or_default().split(':').find_map(|dir| {
+        let git = crate::alpha::netpath::join(&[dir, "git"]);
+        (dir.starts_with('/') && fs.stat(&git, true).is_ok()).then_some(git)
+    });
+    // `throwIfNoEntry: false`: `statSync` reads ENOENT and ENOTDIR as
+    // absent, `lstatSync` only ENOENT; any other error throws, which is no stub.
+    let absent = |path: &str| match fs.stat(path, true) {
+        Ok(()) => Some(false),
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Some(true),
+        Err(_) => None,
+    };
+    let unlinked = |path: &str| match fs.stat(path, false) {
+        Ok(()) => Some(false),
+        Err(e) if e.kind() == NotFound => Some(true),
+        Err(_) => None,
+    };
+    // `/^Xcode.*\.app$/i`: `.` takes no line terminator.
+    let xcode = |name: &String| {
+        let b = name.as_bytes();
+        b.len() >= 9
+            && b[..5].eq_ignore_ascii_case(b"xcode")
+            && b[b.len() - 4..].eq_ignore_ascii_case(b".app")
+            && !name[5..name.len() - 4].contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+    };
+    let stub = || -> Option<bool> {
+        Some(
+            first.as_deref() == Some("/usr/bin/git")
+                && absent("/Library/Developer/CommandLineTools")?
+                && unlinked("/var/db/xcode_select_link")?
+                && !fs.names("/Applications").ok()?.iter().any(xcode)
+                && absent("/var/select/developer_dir")?,
+        )
+    };
+    stub().unwrap_or(false)
+}
+
+/// TS `pze`: the loader variables of TS `BT`.
+const LOADER_VARS: [&str; 10] = [
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    "DYLD_FALLBACK_FRAMEWORK_PATH",
+    "DYLD_VERSIONED_LIBRARY_PATH",
+    "DYLD_VERSIONED_FRAMEWORK_PATH",
+];
+
+/// JS `\s`.
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+
+/// TS `tK` (all of TS `rK`, as sdk.mjs never fills `nK`): each loader
+/// variable with an entry that is not an absolute path, an `$ORIGIN` path
+/// (`LD_` only) or a bare library name (`LD_PRELOAD`, `LD_AUDIT`) gets those
+/// entries dropped, and `LD_PRELOAD` holding other whitespace than spaces
+/// is rewritten too; `None` unsets one left empty. Nothing on Windows.
+fn loader_scrub(
+    platform: Platform,
+    get: impl Fn(&str) -> Option<String>,
+) -> Vec<(&'static str, Option<String>)> {
+    if platform == Platform::Win32 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for name in LOADER_VARS {
+        let Some(value) = get(name).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let bare = name == "LD_PRELOAD" || name == "LD_AUDIT";
+        let entries: Vec<&str> = match name {
+            "LD_PRELOAD" => value
+                .split(|c| c == ':' || js_space(c))
+                .filter(|e| !e.is_empty())
+                .collect(),
+            "LD_LIBRARY_PATH" => value.split([':', ';', '\n']).collect(),
+            _ => value.split(':').collect(),
+        };
+        let origin = |e: &str| {
+            ["$ORIGIN", "${ORIGIN}"].iter().any(|o| {
+                e.strip_prefix(o)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+        };
+        let kept: Vec<&str> = entries
+            .iter()
+            .copied()
+            .filter(|e| {
+                e.starts_with('/')
+                    || (name.starts_with("LD_") && origin(e))
+                    || (bare && !e.is_empty() && !e.contains('/'))
+            })
+            .collect();
+        if kept.len() < entries.len()
+            || (name == "LD_PRELOAD" && value.chars().any(|c| c != ' ' && js_space(c)))
+        {
+            out.push((name, Some(kept.join(":")).filter(|v| !v.is_empty())));
+        }
+    }
+    out
 }
 
 /// TS `fO`: 1 to 64 ASCII letters, digits, `_` or `-`, and no Windows
@@ -629,5 +828,195 @@ mod tests {
         }
         let posix = projects(Platform::Darwin, None, false);
         assert_eq!(posix.aliases(r"X:\a\b", r"C:\real\a\b"), [r"C:\real\a\b"]);
+    }
+
+    /// Node-derived: TS `tK` with `process.platform` `linux` (Windows
+    /// scrubs nothing).
+    #[test]
+    fn loader_scrub_follows_ts() {
+        type Env = &'static [(&'static str, &'static str)];
+        type Scrubbed = &'static [(&'static str, Option<&'static str>)];
+        let rows: [(Env, Scrubbed); 9] = [
+            (
+                &[("LD_PRELOAD", "/lib/a.so libb.so ./c.so")],
+                &[("LD_PRELOAD", Some("/lib/a.so:libb.so"))],
+            ),
+            (
+                &[("LD_PRELOAD", "/lib/a.so\tlibb.so")],
+                &[("LD_PRELOAD", Some("/lib/a.so:libb.so"))],
+            ),
+            (&[("LD_PRELOAD", "/lib/a.so libb.so")], &[]),
+            (
+                &[("LD_LIBRARY_PATH", "/usr/lib;$ORIGIN/x\n${ORIGIN}:rel")],
+                &[("LD_LIBRARY_PATH", Some("/usr/lib:$ORIGIN/x:${ORIGIN}"))],
+            ),
+            (
+                &[("LD_LIBRARY_PATH", "/usr/lib::/opt")],
+                &[("LD_LIBRARY_PATH", Some("/usr/lib:/opt"))],
+            ),
+            (
+                &[("DYLD_LIBRARY_PATH", "$ORIGIN:/usr/lib")],
+                &[("DYLD_LIBRARY_PATH", Some("/usr/lib"))],
+            ),
+            (
+                &[
+                    ("LD_AUDIT", "x.so:/a/b.so"),
+                    ("DYLD_INSERT_LIBRARIES", "rel/x.dylib"),
+                ],
+                &[("DYLD_INSERT_LIBRARIES", None)],
+            ),
+            // U+0085 is no JS whitespace.
+            (&[("LD_PRELOAD", "\u{85}x.so")], &[]),
+            (&[("LD_PRELOAD", "")], &[]),
+        ];
+        for (env, want) in rows {
+            let get = |name: &str| {
+                env.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+            };
+            let got = loader_scrub(Platform::Linux, get);
+            let want: Vec<_> = want
+                .iter()
+                .map(|(k, v)| (*k, v.map(String::from)))
+                .collect();
+            assert_eq!(got, want, "{env:?}");
+            assert!(loader_scrub(Platform::Win32, get).is_empty());
+        }
+    }
+
+    struct FakeFs(&'static [(&'static str, &'static str)]);
+
+    impl StubFs for FakeFs {
+        fn stat(&self, path: &str, _follow: bool) -> std::io::Result<()> {
+            use std::io::ErrorKind::{NotADirectory, NotFound, PermissionDenied};
+            match self
+                .0
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map_or("ENOENT", |(_, a)| *a)
+            {
+                "ok" => Ok(()),
+                "ENOENT" => Err(NotFound.into()),
+                "ENOTDIR" => Err(NotADirectory.into()),
+                _ => Err(PermissionDenied.into()),
+            }
+        }
+
+        fn names(&self, dir: &str) -> std::io::Result<Vec<String>> {
+            let names: Vec<String> = (self.0.iter())
+                .filter(|(p, _)| *p == format!("dir:{dir}"))
+                .map(|(_, name)| name.to_string())
+                .collect();
+            if names.is_empty() {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            Ok(names)
+        }
+    }
+
+    /// Node-derived: TS `jz("git", env)` over the same fake file system
+    /// (unlisted paths are missing; `dir:` rows are `/Applications` names,
+    /// and without one reading it fails).
+    #[test]
+    fn git_stub_check_follows_ts() {
+        const STUB: &[(&str, &str)] =
+            &[("/usr/bin/git", "ok"), ("dir:/Applications", "Safari.app")];
+        type Files = &'static [(&'static str, &'static str)];
+        type Row = (
+            Platform,
+            Option<&'static str>,
+            Option<&'static str>,
+            Files,
+            bool,
+        );
+        let rows: [Row; 12] = [
+            (Platform::Darwin, None, None, STUB, false),
+            (Platform::Linux, None, Some("/usr/bin"), STUB, false),
+            (Platform::Darwin, Some("/x"), Some("/usr/bin"), STUB, false),
+            (Platform::Darwin, Some(""), Some("/usr/bin"), STUB, true),
+            (
+                Platform::Darwin,
+                None,
+                Some("/opt/homebrew/bin:/usr/bin"),
+                &[("/usr/bin/git", "ok"), ("/opt/homebrew/bin/git", "ok")],
+                false,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("bin:/usr/../usr/bin/"),
+                STUB,
+                true,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("/usr/bin"),
+                &[
+                    ("/usr/bin/git", "ok"),
+                    ("/Library/Developer/CommandLineTools", "ok"),
+                    ("dir:/Applications", "Safari.app"),
+                ],
+                false,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("/usr/bin"),
+                &[
+                    ("/usr/bin/git", "ok"),
+                    ("/Library/Developer/CommandLineTools", "ENOTDIR"),
+                    ("dir:/Applications", "Safari.app"),
+                ],
+                true,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("/usr/bin"),
+                &[
+                    ("/usr/bin/git", "ok"),
+                    ("/var/db/xcode_select_link", "ENOTDIR"),
+                    ("dir:/Applications", "Safari.app"),
+                ],
+                false,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("/usr/bin"),
+                &[
+                    ("/usr/bin/git", "ok"),
+                    ("/var/select/developer_dir", "EACCES"),
+                    ("dir:/Applications", "Safari.app"),
+                ],
+                false,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("/usr/bin"),
+                &[
+                    ("/usr/bin/git", "ok"),
+                    ("dir:/Applications", "xcode-beta.APP"),
+                ],
+                false,
+            ),
+            (
+                Platform::Darwin,
+                None,
+                Some("/usr/bin"),
+                &[("/usr/bin/git", "ok"), ("dir:/Applications", "Xcode\n.app")],
+                true,
+            ),
+        ];
+        for (platform, developer_dir, path, files, want) in rows {
+            let got = git_is_stub(platform, developer_dir, path, &FakeFs(files));
+            assert_eq!(
+                got, want,
+                "{platform:?} {developer_dir:?} {path:?} {files:?}"
+            );
+        }
     }
 }

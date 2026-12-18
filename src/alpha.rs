@@ -3,7 +3,6 @@
 
 mod managed;
 mod models;
-#[cfg(unix)]
 pub(crate) mod netpath;
 mod policy;
 mod schema;
