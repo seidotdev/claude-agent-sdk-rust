@@ -114,6 +114,11 @@ pub struct ClaudeAgentOptions {
     /// `supportedDialogKinds`). The CLI emits only declared kinds. A
     /// non-empty list requires `on_user_dialog`.
     pub supported_dialog_kinds: Option<Vec<String>>,
+    /// The control request subtypes this host answers (TS
+    /// `allowedControlRequests`, read at runtime, not declared in
+    /// `sdk.d.ts`). Any other gets the error `Control request not allowed by
+    /// this host`; an empty list refuses every request. Not sent to the CLI.
+    pub allowed_control_requests: Option<Vec<String>>,
     pub sdk_mcp_servers: HashMap<String, crate::mcp::SimpleMCPServer>,
     pub hooks: HookMap,
     pub agents: HashMap<String, AgentDefinition>,
@@ -255,6 +260,7 @@ impl Default for ClaudeAgentOptions {
             on_elicitation: None,
             on_user_dialog: None,
             supported_dialog_kinds: None,
+            allowed_control_requests: None,
             sdk_mcp_servers: HashMap::new(),
             hooks: HashMap::new(),
             agents: HashMap::new(),

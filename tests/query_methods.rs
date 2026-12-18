@@ -6,8 +6,8 @@ mod support;
 use sei_claude_agent_sdk::{
     ClaudeAgentClient, ClaudeAgentOptions, ContextUsageCategoryId, ContextUsageDetail,
     McpPermissionModeOverride, PermissionMode, PermissionResult, ReadFileEncoding,
-    ReloadPluginsOptions, SDKPluginConfig, SettingsUpdateSource, ThinkingDisplayOverride,
-    UserDialogResult,
+    ReloadPluginsOptions, SDKPluginConfig, SetMcpServersOptions, SettingsUpdateSource,
+    ThinkingDisplayOverride, UserDialogResult,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -557,11 +557,12 @@ async fn blocked_permission_client(
     client
 }
 
-/// `reinitialize`, answered with the CLI's replay of `perm-1` (beside the
+/// `reinitialize`, answered with the CLI's replay of `replay` (beside the
 /// inner `response`, as the CLI sends it).
 async fn reinitialize_with_replay(
     client: &mut ClaudeAgentClient,
     transport: &MockTransport,
+    replay: Value,
 ) -> sei_claude_agent_sdk::InitializationResult {
     let initialize_ids = |s: &support::MockState| {
         s.writes_of("control_request")
@@ -581,7 +582,7 @@ async fn reinitialize_with_replay(
                 "subtype": "success",
                 "request_id": id,
                 "response": {"commands": [], "output_style": "fresh"},
-                "pending_permission_requests": [permission_request("perm-1")]
+                "pending_permission_requests": [replay]
             }
         }));
     };
@@ -590,7 +591,7 @@ async fn reinitialize_with_replay(
 }
 
 #[tokio::test]
-async fn reinitialize_replay_of_an_inflight_request_runs_the_callback_once() {
+async fn reinitialize_replay_of_an_inflight_request_is_skipped() {
     let transport = MockTransport::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let release = Arc::new(tokio::sync::Notify::new());
@@ -603,7 +604,8 @@ async fn reinitialize_replay_of_an_inflight_request_runs_the_callback_once() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 
-    let fresh = reinitialize_with_replay(&mut client, &transport).await;
+    let fresh =
+        reinitialize_with_replay(&mut client, &transport, permission_request("perm-1")).await;
     assert_eq!(fresh.output_style, "fresh");
 
     release.notify_one();
@@ -614,12 +616,55 @@ async fn reinitialize_replay_of_an_inflight_request_runs_the_callback_once() {
             .collect::<Vec<_>>()
     };
     transport
-        .wait_until("both answers", |s| answers(s).len() == 2)
+        .wait_until("the answer", |s| !answers(s).is_empty())
         .await;
+    // TS `handleControlRequest` skips the duplicate: one callback, one answer.
+    tokio::time::sleep(Duration::from_millis(20)).await;
     let written = answers(&transport.lock());
-    assert_eq!(written[0], written[1]);
+    assert_eq!(written.len(), 1);
     assert_eq!(written[0]["response"]["response"]["behavior"], "allow");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn reinitialize_replay_drops_the_fields_ts_clears() {
+    let transport = MockTransport::new();
+    let (tx, mut contexts) = tokio::sync::mpsc::unbounded_channel();
+    let options = ClaudeAgentOptions::builder()
+        .can_use_tool(move |_, _, context| {
+            let _ = tx.send(context);
+            async { Ok(PermissionResult::allow()) }
+        })
+        .build();
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+    transport.lock().init_response = None;
+    let mut replay = permission_request("perm-2");
+    for key in [
+        "server_policy_ask_only",
+        "plan_floor_ask_only",
+        "checked_call_ask_only",
+        "turn_in_own_words",
+        "no_sandbox",
+        "non_blocking",
+    ] {
+        replay["request"][key] = json!(true);
+    }
+    replay["request"]["ask_only_false_cause"] = json!("cause");
+    replay["request"]["decision_reason_type"] = json!("rule");
+    reinitialize_with_replay(&mut client, &transport, replay).await;
+
+    let context = contexts.recv().await.unwrap();
+    // TS `processPendingPermissionRequests` clears these on a replay ...
+    assert_eq!(context.server_policy_ask_only, None);
+    assert_eq!(context.plan_floor_ask_only, None);
+    assert_eq!(context.checked_call_ask_only, None);
+    assert_eq!(context.ask_only_false_cause, None);
+    assert!(!context.turn_in_own_words);
+    assert!(!context.no_sandbox);
+    // ... and keeps the rest.
+    assert!(context.non_blocking);
+    assert_eq!(context.decision_reason_type.as_deref(), Some("rule"));
 }
 
 #[tokio::test]
@@ -635,7 +680,7 @@ async fn disconnect_with_a_replayed_request_in_flight_leaves_no_waiter() {
         assert!(tokio::time::Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    reinitialize_with_replay(&mut client, &transport).await;
+    reinitialize_with_replay(&mut client, &transport, permission_request("perm-1")).await;
 
     tokio::time::timeout(Duration::from_secs(5), client.disconnect())
         .await
@@ -896,6 +941,26 @@ async fn set_mcp_servers_replaces_a_registered_servers_tool_policy_but_not_its_t
         json!({"subtype": "mcp_set_servers", "servers": {
             "a": {"type": "sdk", "name": "a", "timeout": 5000, "tools": []}
         }})
+    );
+}
+
+#[tokio::test]
+async fn set_mcp_servers_with_options_can_connect_in_background() {
+    let (client, transport) = connected(
+        "mcp_set_servers",
+        json!({"added": [], "removed": [], "errors": {}}),
+    )
+    .await;
+    let options = SetMcpServersOptions {
+        connect_in_background: true,
+    };
+    client
+        .set_mcp_servers_with_options(Default::default(), Default::default(), options)
+        .await
+        .unwrap();
+    assert_eq!(
+        last_request(&transport),
+        json!({"subtype": "mcp_set_servers", "servers": {}, "connect_in_background": true})
     );
 }
 

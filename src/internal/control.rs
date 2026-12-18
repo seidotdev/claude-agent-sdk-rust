@@ -30,6 +30,9 @@ pub struct ControlCallbacks {
     pub can_use_tool: Option<CanUseToolCallback>,
     pub on_elicitation: Option<OnElicitationCallback>,
     pub on_user_dialog: Option<OnUserDialogCallback>,
+    /// When set, a request whose subtype is not listed gets an error answer
+    /// (TS `allowedControlRequests`).
+    pub allowed_control_requests: Option<Vec<String>>,
     /// Shared (not cloned) by every concurrently running `mcp_message`
     /// handler, so `notifications/cancelled` sees one in-flight table per
     /// server. Replaced by `set_mcp_servers`.
@@ -64,6 +67,7 @@ impl ControlCallbacks {
             can_use_tool: options.can_use_tool.clone(),
             on_elicitation: options.on_elicitation.clone(),
             on_user_dialog: options.on_user_dialog.clone(),
+            allowed_control_requests: options.allowed_control_requests.clone(),
             sdk_mcp_servers: Arc::new(std::sync::RwLock::new(
                 options
                     .sdk_mcp_servers
@@ -475,6 +479,15 @@ pub async fn control_request_response(
         .get("subtype")
         .and_then(|v| v.as_str())
         .unwrap_or("unknown");
+    if let Some(allowed) = &callbacks.allowed_control_requests {
+        let subtype = request.get("subtype").and_then(|v| v.as_str());
+        if !allowed.iter().any(|name| Some(name.as_str()) == subtype) {
+            return Some(control_error_response_payload(
+                request_id,
+                "Control request not allowed by this host",
+            ));
+        }
+    }
 
     let result: std::result::Result<Option<serde_json::Value>, String> = match subtype {
         "can_use_tool" => answer_can_use_tool(request_id, &request, callbacks, signal)
@@ -515,7 +528,7 @@ pub async fn control_request_response(
             // dialog, and the CLI's deadline settles it otherwise.
             None => Ok(None),
         },
-        // TS leaves these to the machine serving the session's tools.
+        // TS `wse`: left to the machine serving the session's tools.
         "remote_tool_call"
         | "remote_plumbing_call"
         | "remote_tools_probe"
@@ -665,11 +678,12 @@ async fn answer_can_use_tool(
         .and_then(|v| v.as_object())
         .cloned()
         .unwrap_or_default();
-    let tool_use_id = string_field(request, "tool_use_id");
+    let flag = |key: &str| request.get(key) == Some(&serde_json::Value::Bool(true));
+    let bool_field = |key: &str| request.get(key).and_then(|v| v.as_bool());
     let context = ToolPermissionContext {
         signal,
         suggestions,
-        tool_use_id: tool_use_id.clone(),
+        tool_use_id: string_field(request, "tool_use_id"),
         agent_id: string_field(request, "agent_id"),
         blocked_path: string_field(request, "blocked_path"),
         mcp_server: typed_field(request, "mcp_server"),
@@ -677,13 +691,30 @@ async fn answer_can_use_tool(
         title: string_field(request, "title"),
         display_name: string_field(request, "display_name"),
         description: string_field(request, "description"),
-        default_to_no: request.get("default_to_no").and_then(|v| v.as_bool()),
-        auto_mode_unchecked: request.get("auto_mode_unchecked") == Some(&true.into()),
-        suppress_always_allow_rule: request
-            .get("suppress_always_allow_rule")
-            .and_then(|v| v.as_bool()),
+        default_to_no: bool_field("default_to_no"),
+        auto_mode_unchecked: flag("auto_mode_unchecked"),
+        suppress_always_allow_rule: bool_field("suppress_always_allow_rule"),
         request_id: request_id.to_string(),
         matched_ask_rule: typed_field(request, "matched_ask_rule"),
+        decision_reason_type: string_field(request, "decision_reason_type"),
+        decision_reason_code: string_field(request, "decision_reason_code"),
+        server_policy_ask_only: bool_field("server_policy_ask_only"),
+        plan_floor_ask_only: bool_field("plan_floor_ask_only"),
+        checked_call_ask_only: bool_field("checked_call_ask_only"),
+        ask_only_false_cause: string_field(request, "ask_only_false_cause"),
+        turn_in_own_words: flag("server_policy_ask_only") && flag("turn_in_own_words"),
+        non_blocking: flag("non_blocking"),
+        managed_rules_only: flag("managed_rules_only"),
+        no_sandbox: flag("no_sandbox"),
+        protected_file: string_field(request, "protected_file"),
+        link_outside: typed_field(request, "link_outside"),
+        command_reason: string_field(request, "command_reason"),
+        ask_rule_source: string_field(request, "ask_rule_source"),
+        tool_warning: string_field(request, "tool_warning"),
+        plugin: string_field(request, "plugin"),
+        requires_user_interaction: bool_field("requires_user_interaction"),
+        server_prompt: string_field(request, "server_prompt"),
+        computer_folder: typed_field(request, "computer_folder"),
     };
     let result = callback.call(tool_name, input, context).await?;
     // TS sends the callback's result as is: an allow without `updatedInput`
@@ -692,8 +723,8 @@ async fn answer_can_use_tool(
         return Ok(None);
     };
     // TS answers `{...result, toolUseID: request.tool_use_id}`.
-    if let Some(id) = tool_use_id {
-        response.insert("toolUseID".to_string(), id.into());
+    if let Some(id) = request.get("tool_use_id") {
+        response.insert("toolUseID".to_string(), id.clone());
     }
     Ok(Some(serde_json::Value::Object(response)))
 }

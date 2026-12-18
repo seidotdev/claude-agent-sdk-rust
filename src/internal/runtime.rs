@@ -323,19 +323,14 @@ struct PendingRequest {
     tx: oneshot::Sender<Result<JsonMap>>,
 }
 
-/// A control request from the CLI that is being answered. The table of
-/// these is the connection's request-id dedupe (DECISIONS Q9): a request
-/// delivered again while its first delivery is in flight (a `reinitialize`
-/// replay) runs no second callback; it gets the first one's response.
-/// Entries leave on completion, cancellation and close, so the table never
-/// holds more than the requests in flight.
+/// A control request from the CLI that is being answered (TS
+/// `cancelControllers`). A second delivery of an id in this table (a
+/// `reinitialize` replay) is skipped. Entries leave on completion,
+/// cancellation and close.
 struct InflightRequest {
     task: AbortHandle,
     /// Fires the handler's [`AbortSignal`].
     abort: watch::Sender<bool>,
-    /// The response frame, set before it is written; the sender drops
-    /// unset when the handler is cancelled or aborted.
-    response: watch::Receiver<Option<Value>>,
 }
 
 impl InflightRequest {
@@ -1455,9 +1450,7 @@ async fn route_frame(
             return Ok(());
         }
         Some("control_request") => {
-            if !shared.is_closed() {
-                spawn_control_handler(shared, value);
-            }
+            spawn_control_handler(shared, value);
             return Ok(());
         }
         // TS consumes keep-alives; they never reach the caller.
@@ -1557,9 +1550,9 @@ fn route_control_response(shared: &Arc<Shared>, value: &Value) {
         return;
     };
     // An initialize response carries the permission and dialog requests
-    // the CLI is still blocked on; they are answered again, as TS does (a
-    // request still in flight here is deduplicated by
-    // `spawn_control_handler`).
+    // the CLI is still blocked on; they are answered again, as TS
+    // `processPendingPermissionRequests` / `processPendingUserDialogRequests`
+    // do (one still in flight is skipped by `spawn_control_handler`).
     if pending.subtype == "initialize" {
         for (key, subtype) in [
             ("pending_permission_requests", "can_use_tool"),
@@ -1567,9 +1560,19 @@ fn route_control_response(shared: &Arc<Shared>, value: &Value) {
         ] {
             let replays = response.get(key).and_then(Value::as_array);
             for request in replays.into_iter().flatten() {
-                if request.pointer("/request/subtype").and_then(Value::as_str) == Some(subtype) {
-                    spawn_control_handler(shared, request.clone());
+                if request.pointer("/request/subtype").and_then(Value::as_str) != Some(subtype) {
+                    continue;
                 }
+                let mut request = request.clone();
+                if subtype == "can_use_tool" {
+                    if let Some(fields) = request.get_mut("request").and_then(Value::as_object_mut)
+                    {
+                        for key in REPLAY_DROPPED_PERMISSION_FIELDS {
+                            fields.remove(key);
+                        }
+                    }
+                }
+                spawn_control_handler(shared, request);
             }
         }
     }
@@ -1578,8 +1581,23 @@ fn route_control_response(shared: &Arc<Shared>, value: &Value) {
         .send(parse_control_response(response, &pending.subtype));
 }
 
+/// The `can_use_tool` keys TS `processPendingPermissionRequests` clears
+/// from a replayed request.
+const REPLAY_DROPPED_PERMISSION_FIELDS: [&str; 8] = [
+    "server_policy_ask_only",
+    "plan_floor_ask_only",
+    "org_ceiling_ask_only",
+    "checked_call_ask_only",
+    "ask_only_false_cause",
+    "no_sandbox",
+    "turn_in_own_words",
+    "call_token",
+];
+
 /// Answer one `control_request` in its own task, tracked by request id so a
-/// `control_cancel_request` can abort it (no response is written then).
+/// `control_cancel_request` can abort it (no response is written then). As
+/// TS `handleControlRequest`, nothing runs once the session is closed or
+/// while a request with the same id is in flight.
 fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
     let Some(request_id) = value
         .get("request_id")
@@ -1588,14 +1606,20 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
     else {
         return;
     };
+    let subtype = value.pointer("/request/subtype").and_then(Value::as_str);
+    if shared.is_closed() {
+        tracing::debug!("control request {request_id} ({subtype:?}) arrived after close; skipping");
+        return;
+    }
     // Hold the table lock across the spawn so the task's own removal cannot
     // run before its entry exists.
     let mut inflight = lock(&shared.inflight_requests);
-    if let Some(first) = inflight.get(&request_id) {
-        answer_duplicate(shared, request_id, first.response.clone());
+    if inflight.contains_key(&request_id) {
+        tracing::debug!(
+            "duplicate delivery of in-flight control request {request_id} ({subtype:?}); skipping"
+        );
         return;
     }
-    let (response_tx, response_rx) = watch::channel(None);
     let (abort, signal) = AbortSignal::new();
     let task_shared = Arc::clone(shared);
     let id = request_id.clone();
@@ -1608,47 +1632,25 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
                 Some(control_error_response_payload(&id, &panic_message(&panic)))
             });
         if let Some(response) = response {
-            response_tx.send_replace(Some(response.clone()));
             if let Err(error) = task_shared.write_json(&response).await {
                 tracing::debug!("could not write control response for {id}: {error}");
             }
         }
-        lock(&task_shared.inflight_requests).remove(&id);
+        // Only this delivery's entry: after a cancel, the id may be in
+        // flight again.
+        let me = tokio::task::id();
+        let mut inflight = lock(&task_shared.inflight_requests);
+        if inflight.get(&id).is_some_and(|entry| entry.task.id() == me) {
+            inflight.remove(&id);
+        }
     });
     inflight.insert(
         request_id,
         InflightRequest {
             task: task.abort_handle(),
             abort,
-            response: response_rx,
         },
     );
-}
-
-/// Answer a second delivery of an in-flight request with the first
-/// delivery's response, once it exists. Nothing is written when the first
-/// is cancelled or the session closes (its sender drops unset).
-fn answer_duplicate(
-    shared: &Arc<Shared>,
-    request_id: String,
-    mut response: watch::Receiver<Option<Value>>,
-) {
-    tracing::debug!("duplicate delivery of in-flight control request {request_id}");
-    let task_shared = Arc::clone(shared);
-    let task = tokio::spawn(async move {
-        let frame = match response.wait_for(Option::is_some).await {
-            Ok(frame) => frame.clone(),
-            Err(_) => return,
-        };
-        if let Some(frame) = frame {
-            if let Err(error) = task_shared.write_json(&frame).await {
-                tracing::debug!("could not write control response for {request_id}: {error}");
-            }
-        }
-    });
-    let mut background = lock(&shared.background);
-    background.retain(|task| !task.is_finished());
-    background.push(task.abort_handle());
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {

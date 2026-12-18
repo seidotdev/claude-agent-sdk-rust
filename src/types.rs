@@ -495,23 +495,59 @@ pub struct TaskBudget {
     pub total: i32,
 }
 
+type JsonObject = serde_json::Map<String, serde_json::Value>;
+
+/// Take `key` out of `map` as a `T`. A `null`, or a value that is not a `T`,
+/// stays in `map`.
+fn take_typed<T: serde::de::DeserializeOwned>(map: &mut JsonObject, key: &str) -> Option<T> {
+    let typed = T::deserialize(map.get(key).filter(|value| !value.is_null())?).ok()?;
+    map.remove(key);
+    Some(typed)
+}
+
+/// A permission rule (TS `PermissionRuleValue`). Decoding keeps whatever the
+/// typed fields do not hold (other keys, a `null` or non-string
+/// `ruleContent`) in `extra`, so a rule goes back to the CLI as it came, as
+/// TS passes it through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "JsonObject")]
 pub struct PermissionRuleValue {
+    /// Serialized first, so a typed field set after decoding wins in the
+    /// CLI's `JSON.parse`.
+    #[serde(flatten)]
+    pub extra: JsonObject,
     pub tool_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule_content: Option<String>,
 }
 
+impl TryFrom<JsonObject> for PermissionRuleValue {
+    type Error = &'static str;
+
+    fn try_from(mut extra: JsonObject) -> std::result::Result<Self, Self::Error> {
+        Ok(Self {
+            tool_name: take_typed(&mut extra, "toolName").ok_or("toolName is not a string")?,
+            rule_content: take_typed(&mut extra, "ruleContent"),
+            extra,
+        })
+    }
+}
+
 /// A permission update (TS `PermissionUpdate`).
 ///
-/// Every enum-typed field keeps values from a newer CLI verbatim (`Other`), so
-/// suggestions round-trip unchanged. An update a `can_use_tool` callback
-/// returns is sent as it serializes (only the fields that are set), as TS
-/// sends the callback's object.
+/// Every enum-typed field keeps values from a newer CLI verbatim (`Other`).
+/// Decoding keeps whatever the typed fields do not hold (other keys, `null`s,
+/// values of another shape) in `extra`, so a suggestion returned as
+/// `updated_permissions` reaches the CLI as it came, as TS sends it. An update
+/// a `can_use_tool` callback builds is sent as it serializes (only the fields
+/// that are set), as TS sends the callback's object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "JsonObject")]
 pub struct PermissionUpdate {
+    /// Serialized first, so a typed field set after decoding wins in the
+    /// CLI's `JSON.parse`.
+    #[serde(flatten)]
+    pub extra: JsonObject,
     pub r#type: PermissionUpdateType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<Vec<PermissionRuleValue>>,
@@ -525,10 +561,27 @@ pub struct PermissionUpdate {
     pub destination: Option<PermissionUpdateDestination>,
 }
 
+impl TryFrom<JsonObject> for PermissionUpdate {
+    type Error = &'static str;
+
+    fn try_from(mut extra: JsonObject) -> std::result::Result<Self, Self::Error> {
+        Ok(Self {
+            r#type: take_typed(&mut extra, "type").ok_or("type is not a string")?,
+            rules: take_typed(&mut extra, "rules"),
+            behavior: take_typed(&mut extra, "behavior"),
+            mode: take_typed(&mut extra, "mode"),
+            directories: take_typed(&mut extra, "directories"),
+            destination: take_typed(&mut extra, "destination"),
+            extra,
+        })
+    }
+}
+
 impl PermissionUpdate {
     /// An update of `kind` with every other field unset.
     pub fn new(kind: impl Into<PermissionUpdateType>) -> Self {
         Self {
+            extra: JsonObject::new(),
             r#type: kind.into(),
             rules: None,
             behavior: None,
@@ -612,6 +665,66 @@ pub struct ToolPermissionContext {
     pub request_id: String,
     /// Set when a user ask rule forced this prompt.
     pub matched_ask_rule: Option<MatchedAskRule>,
+    // The fields below are those TS passes at runtime beyond `sdk.d.ts`
+    // (TS `processControlRequest`), each set only when the request's
+    // snake_case key passes TS's type check.
+    /// `decision_reason_type`, when a string.
+    pub decision_reason_type: Option<String>,
+    /// `decision_reason_code`, when a string.
+    pub decision_reason_code: Option<String>,
+    /// `server_policy_ask_only`, when a boolean. A replayed request
+    /// (`reinitialize`) never carries it.
+    pub server_policy_ask_only: Option<bool>,
+    /// `plan_floor_ask_only`, when a boolean; never on a replay.
+    pub plan_floor_ask_only: Option<bool>,
+    /// `checked_call_ask_only`, when a boolean; never on a replay.
+    pub checked_call_ask_only: Option<bool>,
+    /// `ask_only_false_cause`, when a string; never on a replay.
+    pub ask_only_false_cause: Option<String>,
+    /// Both `server_policy_ask_only` and `turn_in_own_words` are `true`;
+    /// never on a replay.
+    pub turn_in_own_words: bool,
+    /// `non_blocking` is `true`.
+    pub non_blocking: bool,
+    /// `managed_rules_only` is `true`.
+    pub managed_rules_only: bool,
+    /// `no_sandbox` is `true`; never on a replay.
+    pub no_sandbox: bool,
+    /// `protected_file`, when a string.
+    pub protected_file: Option<String>,
+    /// `link_outside`, when its `path` and `landing` are strings.
+    pub link_outside: Option<LinkOutside>,
+    /// `command_reason`, when a string.
+    pub command_reason: Option<String>,
+    /// `ask_rule_source`, when a string.
+    pub ask_rule_source: Option<String>,
+    /// `tool_warning`, when a string.
+    pub tool_warning: Option<String>,
+    /// `plugin`, when a string.
+    pub plugin: Option<String>,
+    /// `requires_user_interaction`, when a boolean.
+    pub requires_user_interaction: Option<bool>,
+    /// `server_prompt`, when a string.
+    pub server_prompt: Option<String>,
+    /// `computer_folder`, when its `path` and `computer_name` are strings.
+    pub computer_folder: Option<ComputerFolder>,
+}
+
+/// A `can_use_tool` request's `link_outside` (TS passes the object as is).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkOutside {
+    pub path: String,
+    pub landing: String,
+    /// The object's other keys.
+    #[serde(flatten)]
+    pub extra: JsonObject,
+}
+
+/// A `can_use_tool` request's `computer_folder` (TS keeps these two keys).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComputerFolder {
+    pub path: String,
+    pub computer_name: String,
 }
 
 open_string_enum! {

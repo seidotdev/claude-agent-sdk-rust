@@ -32,7 +32,8 @@ use crate::types::{
     McpPermissionModeOverride, McpReadResourceResponse, McpSetServersResult, Message, ModelInfo,
     PermissionMode, ReadFileEncoding, ReadFileResponse, ReloadOutputStylesResponse,
     ReloadPluginsOptions, ReloadPluginsResponse, ReloadSkillsResponse, RewindFilesResult,
-    SettingsUpdateSource, SlashCommand, ThinkingDisplayOverride, UserMessageInput,
+    SetMcpServersOptions, SettingsUpdateSource, SlashCommand, ThinkingDisplayOverride,
+    UserMessageInput,
 };
 use claude_codes::{ClaudeOutput, ContentBlock};
 
@@ -747,9 +748,8 @@ impl ClaudeAgentClient {
     /// Re-send `initialize` to the running CLI (TS `reinitialize`), for
     /// example after a transport gap. Permission and dialog requests the
     /// CLI is still blocked on come back in the response and are answered
-    /// again; one still being answered runs no second callback (DECISIONS Q9),
-    /// so callbacks should still be idempotent per request for one whose
-    /// answer was lost.
+    /// again; one still being answered is skipped, as TS, so callbacks should
+    /// still be idempotent per request for one whose answer was lost.
     ///
     /// Returns the fresh response; [`Self::initialization_result`] keeps
     /// the first one. A response that does not confirm a fail-closed hook
@@ -867,6 +867,17 @@ impl ClaudeAgentClient {
         servers: HashMap<String, crate::types::MCPServerConfig>,
         sdk_servers: HashMap<String, crate::mcp::SimpleMCPServer>,
     ) -> Result<McpSetServersResult> {
+        self.set_mcp_servers_with_options(servers, sdk_servers, SetMcpServersOptions::default())
+            .await
+    }
+
+    /// [`Self::set_mcp_servers`] with TS `setMcpServers`'s options.
+    pub async fn set_mcp_servers_with_options(
+        &self,
+        servers: HashMap<String, crate::types::MCPServerConfig>,
+        sdk_servers: HashMap<String, crate::mcp::SimpleMCPServer>,
+        options: SetMcpServersOptions,
+    ) -> Result<McpSetServersResult> {
         let shared = self.runtime()?.shared();
         let mut wire: std::collections::BTreeMap<String, serde_json::Value> = servers
             .into_iter()
@@ -895,11 +906,14 @@ impl ClaudeAgentClient {
                 wire.insert(name, serde_json::Value::Object(entry));
             }
         }
-        self.control_as(serde_json::json!({
+        let mut request = serde_json::json!({
             "subtype": "mcp_set_servers",
             "servers": wire,
-        }))
-        .await
+        });
+        if options.connect_in_background {
+            request["connect_in_background"] = true.into();
+        }
+        self.control_as(request).await
     }
 
     /// Read one `ui://` resource from an MCP server the CLI connected (TS

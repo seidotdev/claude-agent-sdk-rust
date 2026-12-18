@@ -273,6 +273,14 @@ pub struct RewindFilesResult {
     pub extra: JsonMap,
 }
 
+/// Options of `set_mcp_servers_with_options` (TS `setMcpServers`'s second
+/// argument, read at runtime, not declared in `sdk.d.ts`).
+#[derive(Debug, Clone, Default)]
+pub struct SetMcpServersOptions {
+    /// Send `connect_in_background: true` (TS `connectInBackground`).
+    pub connect_in_background: bool,
+}
+
 /// TS `McpSetServersResult`: what `set_mcp_servers` changed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct McpSetServersResult {
