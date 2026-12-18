@@ -284,7 +284,7 @@ async fn panicking_prompt_stream_still_closes_stdin() {
 #[cfg(unix)]
 mod subprocess {
     use futures::StreamExt;
-    use sei_claude_agent_sdk::{stream_query, ClaudeAgentOptions, ClaudeSDKError, Message};
+    use sei_claude_agent_sdk::{stream_query, ClaudeAgentOptions, Message};
     use std::path::PathBuf;
     use std::time::Duration;
 
@@ -332,7 +332,8 @@ while read -r line; do :; done
         )
         .await
         .expect("the query must end");
-        assert_eq!(items.len(), 2, "{items:?}");
+        // TS `readMessages` skips a line JSON.parse rejects.
+        assert_eq!(items.len(), 1, "{items:?}");
         assert!(
             matches!(
                 items[0],
@@ -341,10 +342,6 @@ while read -r line; do :; done
                 ))
             ),
             "the result was lost: {items:?}"
-        );
-        assert!(
-            matches!(items[1], Err(ClaudeSDKError::CLIJSONDecode(_))),
-            "{items:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

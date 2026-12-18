@@ -52,12 +52,13 @@ pub struct ClaudeAgentOptions {
     /// Environment of the Claude Code process, as TS `env`.
     ///
     /// `None` (the default) inherits this process's environment. `Some(map)`
-    /// REPLACES it entirely: the CLI gets only `map` plus the variables the
-    /// SDK always sets (`CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_AGENT_SDK_VERSION`
-    /// when absent, `client_app`, `enable_file_checkpointing`, `tool_config`,
-    /// `PWD` from `cwd`, the session-state flag); `CLAUDECODE` is always
-    /// removed. To keep `PATH`, `HOME`, credentials and the rest, start from
-    /// the current environment:
+    /// REPLACES it entirely: the CLI gets only `map` plus what the SDK sets
+    /// as TS does (`CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_AGENT_SDK_VERSION`
+    /// when absent or empty, `client_app`, `enable_file_checkpointing`,
+    /// `tool_config`, the session-state flag, `DEBUG` from
+    /// `DEBUG_CLAUDE_AGENT_SDK`, `BUN_ENABLE_CRASH_REPORTING=0`) and minus
+    /// `NODE_OPTIONS`. To keep `PATH`, `HOME`, credentials and the rest, start
+    /// from the current environment:
     ///
     /// ```
     /// # use std::collections::HashMap;
@@ -67,9 +68,9 @@ pub struct ClaudeAgentOptions {
     /// ```
     ///
     /// The builder's `env_var` does this for you: on the first call it copies
-    /// the current environment (minus `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`
-    /// and variables for options TS hides, which an omitted `env` does not
-    /// pass on either), then adds the variable. The `claude` executable (also
+    /// the current environment (minus `CLAUDE_AGENT_SDK_VERSION` and the
+    /// variables for options TS hides, which an omitted `env` does not pass
+    /// on either), then adds the variable. The `claude` executable (also
     /// a bare `cli_path` name) is located with this process's `PATH` before
     /// the child's environment is applied, so an empty or custom map still
     /// finds it.
@@ -78,8 +79,6 @@ pub struct ClaudeAgentOptions {
     /// (value `None`), `--flag=value` (value starting with `-`), or
     /// `--flag value`.
     pub extra_args: Vec<(String, Option<String>)>,
-    pub max_buffer_size: Option<usize>,
-    pub user: Option<String>,
     pub include_partial_messages: bool,
     pub include_hook_events: bool,
     /// Forward subagent text and thinking blocks as messages in the stream
@@ -99,6 +98,9 @@ pub struct ClaudeAgentOptions {
     pub effort: Option<EffortLevel>,
     pub output_format: Option<serde_json::Map<String, serde_json::Value>>,
     pub enable_file_checkpointing: bool,
+    /// Receives the CLI's stderr as it arrives, in chunks (not lines), as TS
+    /// `stderr`. With or without it, the CLI's stderr never reaches this
+    /// process's own.
     pub stderr: Option<StderrCallback>,
     pub can_use_tool: Option<CanUseToolCallback>,
     /// Answers MCP elicitation requests (TS `onElicitation`). Without it,
@@ -238,8 +240,6 @@ impl Default for ClaudeAgentOptions {
             add_dirs: Vec::new(),
             env: None,
             extra_args: Vec::new(),
-            max_buffer_size: None,
-            user: None,
             include_partial_messages: false,
             include_hook_events: false,
             forward_subagent_text: false,

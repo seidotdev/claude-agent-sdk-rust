@@ -386,16 +386,6 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
-    pub fn max_buffer_size(mut self, size: usize) -> Self {
-        self.options.max_buffer_size = Some(size);
-        self
-    }
-
-    pub fn user(mut self, user: impl Into<String>) -> Self {
-        self.options.user = Some(user.into());
-        self
-    }
-
     pub fn include_partial_messages(mut self, include: bool) -> Self {
         self.options.include_partial_messages = include;
         self

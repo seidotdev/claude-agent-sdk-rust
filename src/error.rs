@@ -184,24 +184,21 @@ impl CLINotFoundError {
     }
 }
 
-/// Reports CLI process failures
+/// The CLI exited with a non-zero code or was killed by a signal (TS
+/// `getProcessExitError`). `Display` is the message, which already ends with
+/// the stderr tail when there is one; `exit_code` is `None` for a signal.
 #[derive(Debug)]
 pub struct ProcessError {
     pub message: String,
     pub exit_code: Option<i32>,
+    /// The tail of the CLI's stderr the message shows (redacted, at most
+    /// 2048 UTF-16 code units), or empty.
     pub stderr: String,
 }
 
 impl std::fmt::Display for ProcessError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message)?;
-        if let Some(code) = self.exit_code {
-            write!(f, " (exit code: {})", code)?;
-        }
-        if !self.stderr.is_empty() {
-            write!(f, "\nError output: {}", self.stderr)?;
-        }
-        Ok(())
+        f.write_str(&self.message)
     }
 }
 

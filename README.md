@@ -246,13 +246,13 @@ let options = ClaudeAgentOptions::builder()
     .client_app("my-app/1.0")
     .verbatim_prompts(true)
     .forward_subagent_text(true)
-    .stderr(|line| eprintln!("[claude] {line}"))
+    .stderr(|text| eprint!("{text}"))
     .build();
 ```
 
 Option areas include:
 
-- CLI path, cwd, env, extra CLI args, `user`, `max_buffer_size`
+- CLI path, cwd, env, extra CLI args
 - model, fallback model, betas, thinking, effort, task/USD budgets, output format
 - system prompt: text, `SystemPromptPreset`, `SystemPromptCustom`
   (`system_prompt_custom`, with `with_snapshot`) or `SystemPromptFile`; the

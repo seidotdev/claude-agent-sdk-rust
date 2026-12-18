@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -9,21 +10,26 @@ use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 
 use crate::error::{CLIConnectionError, CLINotFoundError, ClaudeSDKError, ProcessError, Result};
-use crate::internal::client_app::{DERIVED_CLIENT_APP_ENV, EXPLICIT_CLIENT_APP_ENV};
-use crate::internal::stdout_decoder::StdoutDecoder;
+use crate::internal::client_app::EXPLICIT_CLIENT_APP_ENV;
+use crate::internal::redact::redact_secrets;
+use crate::internal::stdout_decoder::{StdoutDecoder, MAX_LINE_BYTES};
+use crate::sessions::prompt::js_trim;
 use crate::types::ClaudeAgentOptions;
 
 const DEFAULT_ENTRY_POINT: &str = "sdk-rust";
-const DEFAULT_MAX_BUFFER_SIZE: usize = 1024 * 1024;
 /// Asks the CLI for `session_state_changed` frames marked `sdk_host_only`,
 /// which the read loop uses to tell when the run is over and keeps out of the
 /// caller's stream.
 pub(crate) const SDK_READS_SESSION_STATE_ENV: &str = "CLAUDE_CODE_SDK_READS_SESSION_STATE";
-/// How long each shutdown stage (EOF, SIGTERM, SIGKILL) waits for the CLI.
-const CLOSE_STAGE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Most stderr retained for `ProcessError` when stderr is piped.
-const STDERR_TAIL_LIMIT: usize = 64 * 1024;
-const STDERR_PLACEHOLDER: &str = "Check stderr output for details";
+/// TS `_dt`: how long `close` lets a CLI that was sent input exit on stdin
+/// EOF before it sends SIGTERM.
+const CLOSE_GRACE: Duration = Duration::from_millis(2000);
+/// TS `shutDown`: SIGKILL follows SIGTERM after this long.
+const KILL_AFTER: Duration = Duration::from_millis(5000);
+/// TS `Sdt`: how long the exit waits for stderr to close.
+const STDERR_DRAIN: Duration = Duration::from_millis(200);
+/// TS `XM`: the stderr tail an exit error shows, in UTF-16 code units.
+const STDERR_TAIL_UNITS: usize = 2048;
 
 /// The connection to a Claude Code process (TS `Transport`): the
 /// extension point for custom transports.
@@ -82,23 +88,29 @@ pub trait Transport: Send + Sync {
 pub struct SubprocessCLITransport {
     options: TransportOptions,
     child: Option<Child>,
-    /// Feeds the stdin writer task; `None` once input is closed or broken.
+    /// TS `ready`: connected, and the CLI has not exited, closed or broken
+    /// its stdin.
+    ready: bool,
+    /// TS `processStdin`: set from connect until close.
+    has_stdin: bool,
+    /// Feeds the stdin writer task; `None` once input has ended.
     stdin: Option<mpsc::UnboundedSender<Vec<u8>>>,
     /// Owns `ChildStdin` and writes the queued data in order, so a write
     /// never stalls the reader on a full pipe.
     stdin_task: Option<JoinHandle<()>>,
-    /// The writer task's failure, not yet reported by `write`/`close_input`.
-    stdin_error: Arc<std::sync::Mutex<Option<String>>>,
+    /// Set by the writer task when a write fails (TS stdin `error` event).
+    stdin_failed: Arc<AtomicBool>,
+    /// TS `wroteToChild`.
+    wrote_to_child: bool,
     stdout_reader: Option<BufReader<ChildStdout>>,
     stdout_decoder: StdoutDecoder,
-    stderr: Arc<Mutex<String>>,
+    stderr: Arc<Mutex<StderrTail>>,
     stderr_task: Option<JoinHandle<()>>,
     /// When `finish_read` stops waiting for the stderr reader to drain. Kept
     /// in `self` so a `read` cancelled during that wait resumes the same
     /// wait instead of losing the reader (or restarting the window).
     stderr_drain_deadline: Option<tokio::time::Instant>,
-    exit_error: Option<String>,
-    close_stage_timeout: Duration,
+    kill_after: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -135,8 +147,6 @@ pub struct TransportOptions {
     /// `None` inherits this process's environment; `Some` replaces it.
     pub env: Option<std::collections::HashMap<String, String>>,
     pub extra_args: Vec<(String, Option<String>)>,
-    pub max_buffer_size: Option<usize>,
-    pub user: Option<String>,
     pub include_partial_messages: bool,
     pub include_hook_events: bool,
     pub strict_mcp_config: bool,
@@ -206,8 +216,6 @@ impl From<&ClaudeAgentOptions> for TransportOptions {
             add_dirs: opts.add_dirs.clone(),
             env: opts.env.clone(),
             extra_args: opts.extra_args.clone(),
-            max_buffer_size: opts.max_buffer_size,
-            user: opts.user.clone(),
             include_partial_messages: opts.include_partial_messages,
             include_hook_events: opts.include_hook_events,
             strict_mcp_config: opts.strict_mcp_config,
@@ -244,27 +252,28 @@ impl From<&ClaudeAgentOptions> for TransportOptions {
 
 impl SubprocessCLITransport {
     pub fn new(options: TransportOptions) -> Self {
-        let max_buffer_size = options.max_buffer_size.unwrap_or(DEFAULT_MAX_BUFFER_SIZE);
         Self {
             options,
             child: None,
+            ready: false,
+            has_stdin: false,
             stdin: None,
             stdin_task: None,
-            stdin_error: Arc::new(std::sync::Mutex::new(None)),
+            stdin_failed: Arc::new(AtomicBool::new(false)),
+            wrote_to_child: false,
             stdout_reader: None,
-            stdout_decoder: StdoutDecoder::new(max_buffer_size),
-            stderr: Arc::new(Mutex::new(String::new())),
+            stdout_decoder: StdoutDecoder::new(MAX_LINE_BYTES),
+            stderr: Arc::new(Mutex::new(StderrTail::default())),
             stderr_task: None,
             stderr_drain_deadline: None,
-            exit_error: None,
-            close_stage_timeout: CLOSE_STAGE_TIMEOUT,
+            kill_after: KILL_AFTER,
         }
     }
 
-    /// Override how long each shutdown stage waits (tests only).
+    /// Override how long SIGKILL waits after SIGTERM (tests only).
     #[cfg(test)]
-    pub(crate) fn set_close_stage_timeout(&mut self, timeout: Duration) {
-        self.close_stage_timeout = timeout;
+    pub(crate) fn set_kill_after(&mut self, timeout: Duration) {
+        self.kill_after = timeout;
     }
 
     fn resolve_cli_path(&self) -> Result<String> {
@@ -279,68 +288,195 @@ impl SubprocessCLITransport {
         build_process_env(process_env(), &self.options)
     }
 
-    /// Take a failure the stdin writer task hit after its write returned,
-    /// marking the transport broken (as a failed write did when writes were
-    /// synchronous).
-    fn take_stdin_error(&mut self) -> Option<ClaudeSDKError> {
-        let message = lock_std(&self.stdin_error).take()?;
-        self.stdin = None;
-        self.exit_error = Some(message.clone());
-        Some(CLIConnectionError::new(message).into())
+    /// TS `ready`, refreshed: the 'exit' and stdin 'error' events that clear
+    /// it in TS are polled here.
+    fn refresh_ready(&mut self) -> bool {
+        if self.stdin_failed.load(Ordering::SeqCst)
+            || self
+                .child
+                .as_mut()
+                .is_some_and(|child| !matches!(child.try_wait(), Ok(None)))
+        {
+            self.ready = false;
+        }
+        self.ready
     }
 
+    /// TS `waitForExit` after stdout ends: reap the CLI, let stderr drain
+    /// (TS `spawnLocalProcess` reports the exit once stderr closes, or `Sdt`
+    /// after it), then fail on a non-zero exit or a signal.
     async fn finish_read(&mut self) -> Result<Option<Vec<u8>>> {
-        if let Some(ref mut child) = self.child {
-            let returncode = match child.wait().await {
-                Ok(status) => exit_code(status),
-                Err(_) => -1,
-            };
-            if returncode != 0 {
-                // Let the stderr reader drain what the CLI wrote before exiting.
-                // The handle is polled in place (cancel-safe: a dropped read
-                // leaves it in `self`) and cleared once it has completed, as
-                // a JoinHandle must not be polled again after that.
-                if let Some(task) = self.stderr_task.as_mut() {
-                    let deadline = *self.stderr_drain_deadline.get_or_insert_with(|| {
-                        tokio::time::Instant::now() + Duration::from_millis(500)
-                    });
-                    if tokio::time::timeout_at(deadline, task).await.is_ok() {
-                        self.stderr_task = None;
-                    }
-                }
-                let stderr = self.stderr.lock().await.clone();
-                let stderr = if stderr.is_empty() {
-                    STDERR_PLACEHOLDER.to_string()
-                } else {
-                    stderr
-                };
-                let error = ProcessError::new(
-                    format!("Command failed with exit code {returncode}"),
-                    Some(returncode),
-                    stderr,
-                );
-                self.exit_error = Some(error.to_string());
-                return Err(error.into());
+        let Some(child) = self.child.as_mut() else {
+            return Ok(None);
+        };
+        let status = child.wait().await?;
+        self.ready = false;
+        // The handle is polled in place (cancel-safe: a dropped read leaves
+        // it in `self`) and cleared once it has completed, as a JoinHandle
+        // must not be polled again after that.
+        if let Some(task) = self.stderr_task.as_mut() {
+            let deadline = *self
+                .stderr_drain_deadline
+                .get_or_insert_with(|| tokio::time::Instant::now() + STDERR_DRAIN);
+            if tokio::time::timeout_at(deadline, task).await.is_ok() {
+                self.stderr_task = None;
             }
         }
-        Ok(None)
+        let (code, signal) = exit_parts(status);
+        match self.process_exit_error(code, signal.as_deref()).await {
+            Some(error) => Err(error.into()),
+            None => Ok(None),
+        }
+    }
+
+    /// TS `getProcessExitError`, its message built as TS `sse` builds it.
+    async fn process_exit_error(
+        &self,
+        code: Option<i32>,
+        signal: Option<&str>,
+    ) -> Option<ProcessError> {
+        let tail = self.stderr.lock().await.text.clone();
+        let shown = shown_stderr_tail(&tail);
+        let stderr_part = if shown.is_empty() {
+            String::new()
+        } else {
+            format!(". stderr: {shown}")
+        };
+        if let Some(code) = code.filter(|code| *code != 0) {
+            let hint = if crate::internal::delivery::init_deliveries(&self.options)
+                .mcp_servers
+                .is_some()
+                && tail.contains("unknown option '--await-initialize'")
+            {
+                ". This SDK sends MCP servers over stdin (--await-initialize), which needs Claude Code 2.1.326 or newer: update the Claude Code you start, or set mcp_servers_delivery = Delivery::Argv, which puts the servers' env and headers on its command line"
+            } else {
+                ""
+            };
+            return Some(ProcessError::new(
+                format!("Claude Code process exited with code {code}{hint}{stderr_part}"),
+                Some(code),
+                shown,
+            ));
+        }
+        let signal = signal?;
+        Some(ProcessError::new(
+            format!("Claude Code process terminated by signal {signal}{stderr_part}"),
+            None,
+            shown,
+        ))
     }
 }
 
-fn lock_std<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The exit code, or the name of the signal that killed the CLI (Node's
+/// `code` and `signal` of the `exit` event).
+fn exit_parts(status: std::process::ExitStatus) -> (Option<i32>, Option<String>) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return (None, signal_name(signal).map(str::to_string));
+        }
+    }
+    (status.code(), None)
+}
+
+/// Node's name for a signal number (`os.constants.signals`); `None` for one
+/// it has no name for.
+#[cfg(unix)]
+fn signal_name(signal: i32) -> Option<&'static str> {
+    const NAMES: &[(i32, &str)] = &[
+        (libc::SIGHUP, "SIGHUP"),
+        (libc::SIGINT, "SIGINT"),
+        (libc::SIGQUIT, "SIGQUIT"),
+        (libc::SIGILL, "SIGILL"),
+        (libc::SIGTRAP, "SIGTRAP"),
+        (libc::SIGABRT, "SIGABRT"),
+        (libc::SIGBUS, "SIGBUS"),
+        (libc::SIGFPE, "SIGFPE"),
+        (libc::SIGKILL, "SIGKILL"),
+        (libc::SIGUSR1, "SIGUSR1"),
+        (libc::SIGSEGV, "SIGSEGV"),
+        (libc::SIGUSR2, "SIGUSR2"),
+        (libc::SIGPIPE, "SIGPIPE"),
+        (libc::SIGALRM, "SIGALRM"),
+        (libc::SIGTERM, "SIGTERM"),
+        (libc::SIGCHLD, "SIGCHLD"),
+        (libc::SIGCONT, "SIGCONT"),
+        (libc::SIGSTOP, "SIGSTOP"),
+        (libc::SIGTSTP, "SIGTSTP"),
+        (libc::SIGTTIN, "SIGTTIN"),
+        (libc::SIGTTOU, "SIGTTOU"),
+        (libc::SIGURG, "SIGURG"),
+        (libc::SIGXCPU, "SIGXCPU"),
+        (libc::SIGXFSZ, "SIGXFSZ"),
+        (libc::SIGVTALRM, "SIGVTALRM"),
+        (libc::SIGPROF, "SIGPROF"),
+        (libc::SIGWINCH, "SIGWINCH"),
+        (libc::SIGIO, "SIGIO"),
+        (libc::SIGSYS, "SIGSYS"),
+    ];
+    NAMES
+        .iter()
+        .find(|(number, _)| *number == signal)
+        .map(|(_, name)| *name)
+}
+
+/// What the CLI wrote to stderr, as TS `stderrTail` keeps it.
+#[derive(Debug, Default)]
+struct StderrTail {
+    text: String,
+    /// `text.length` in JS (UTF-16 code units).
+    units: usize,
+}
+
+impl StderrTail {
+    /// Append a decoded chunk; past twice `XM` it is redacted and cut to the
+    /// last `XM` units (TS `spawnLocalProcess`).
+    fn push(&mut self, chunk: &str) {
+        self.text.push_str(chunk);
+        self.units += chunk.encode_utf16().count();
+        if self.units > 2 * STDERR_TAIL_UNITS {
+            self.text = js_tail(&redact_secrets(&self.text), STDERR_TAIL_UNITS).to_string();
+            self.units = self.text.encode_utf16().count();
+        }
+    }
+}
+
+/// TS `i_`: the last `units` UTF-16 code units of `text`, without a low
+/// surrogate left over from a pair the cut split.
+fn js_tail(text: &str, units: usize) -> &str {
+    let mut taken = 0;
+    let mut start = text.len();
+    for (index, c) in text.char_indices().rev() {
+        taken += c.len_utf16();
+        if taken > units {
+            break;
+        }
+        start = index;
+    }
+    &text[start..]
+}
+
+/// TS `shownStderrTail`: redacted, `cli_exit_cause=` lines blanked, the last
+/// `XM` units, trimmed.
+fn shown_stderr_tail(tail: &str) -> String {
+    static EXIT_CAUSE: OnceLock<regress::Regex> = OnceLock::new();
+    let exit_cause = EXIT_CAUSE.get_or_init(|| {
+        regress::Regex::with_flags("^cli_exit_cause=.*$", "m").expect("a valid ECMAScript regex")
+    });
+    let redacted = redact_secrets(tail);
+    let blanked = exit_cause.replace_all(&redacted, "");
+    js_trim(js_tail(&blanked, STDERR_TAIL_UNITS)).to_string()
 }
 
 /// The stdin writer task: write each queued chunk in order, then close stdin
-/// once the queue is closed and drained. A failed write records its error
-/// (reported by the transport's next `write`/`close_input`), closes stdin and
-/// drops whatever is still queued.
+/// once the queue is closed and drained. A failed write marks the transport
+/// not ready (TS stdin `error` handler), closes stdin and drops whatever is
+/// still queued.
 async fn pump_stdin(
     mut stdin: ChildStdin,
     mut queue: mpsc::UnboundedReceiver<Vec<u8>>,
-    error: Arc<std::sync::Mutex<Option<String>>>,
+    failed: Arc<AtomicBool>,
 ) {
     while let Some(data) = queue.recv().await {
         let result = match stdin.write_all(&data).await {
@@ -348,7 +484,11 @@ async fn pump_stdin(
             Err(e) => Err(e),
         };
         if let Err(e) = result {
-            *lock_std(&error) = Some(format!("Failed to write to process stdin: {e}"));
+            tracing::debug!(
+                "[ProcessTransport] stdin write failed (child likely exited): {}",
+                io_error_code(&e)
+            );
+            failed.store(true, Ordering::SeqCst);
             return;
         }
     }
@@ -356,23 +496,8 @@ async fn pump_stdin(
     let _ = stdin.shutdown().await;
 }
 
-/// The exit code, or `-signal` for a child killed
-/// by a signal.
-fn exit_code(status: std::process::ExitStatus) -> i32 {
-    if let Some(code) = status.code() {
-        return code;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(signal) = status.signal() {
-            return -signal;
-        }
-    }
-    -1
-}
-
-/// Ask the child to exit (SIGTERM on unix; TerminateProcess elsewhere).
+/// Ask the child to exit: SIGTERM on unix. TS sends no SIGTERM on Windows
+/// (it only kills after `KILL_AFTER`), so this is a no-op there.
 fn terminate(child: &mut Child) {
     #[cfg(unix)]
     {
@@ -382,144 +507,183 @@ fn terminate(child: &mut Child) {
             unsafe {
                 libc::kill(pid as libc::pid_t, libc::SIGTERM);
             }
-            return;
         }
-    }
-    let _ = child.start_kill();
-}
-
-/// Resolve `options.user` (a user name, or a numeric uid) to a uid.
-#[cfg(unix)]
-pub(crate) fn resolve_user_uid(user: &str) -> std::result::Result<u32, String> {
-    let not_found = || {
-        format!(
-            "getpwnam(): name not found: {}",
-            serde_json::Value::from(user)
-        )
-    };
-    let name = std::ffi::CString::new(user).map_err(|_| not_found())?;
-    // SAFETY: `passwd` is a plain C struct; all-zero is a valid value.
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    let mut buf = vec![0 as libc::c_char; 16 * 1024];
-    loop {
-        // SAFETY: every pointer is valid for the call, and `buf.len()` is the
-        // size of the buffer `getpwnam_r` may write into.
-        let rc = unsafe {
-            libc::getpwnam_r(
-                name.as_ptr(),
-                &mut pwd,
-                buf.as_mut_ptr(),
-                buf.len(),
-                &mut result,
-            )
-        };
-        if rc == libc::ERANGE && buf.len() < 1024 * 1024 {
-            let len = buf.len() * 2;
-            buf.resize(len, 0);
-            continue;
-        }
-        break;
-    }
-    if !result.is_null() {
-        return Ok(pwd.pw_uid);
-    }
-    // The option is a string, so accept a numeric uid too.
-    user.parse::<u32>().map_err(|_| not_found())
-}
-
-fn apply_user(cmd: &mut Command, user: Option<&str>) -> Result<()> {
-    let Some(user) = user else {
-        return Ok(());
-    };
-    #[cfg(unix)]
-    {
-        let uid = resolve_user_uid(user)
-            .map_err(|e| CLIConnectionError::new(format!("Failed to start Claude Code: {e}")))?;
-        cmd.uid(uid);
-        Ok(())
     }
     #[cfg(not(unix))]
+    let _ = child;
+}
+
+/// Node's `code` for an I/O error (`ENOENT`, ...), else its text.
+fn io_error_code(error: &std::io::Error) -> String {
+    #[cfg(unix)]
     {
-        let _ = (cmd, user);
-        Err(CLIConnectionError::new(
-            "Failed to start Claude Code: the user option is only supported on POSIX",
-        )
-        .into())
-    }
-}
-
-/// Keep the last `STDERR_TAIL_LIMIT` bytes of stderr, on a char boundary.
-fn push_stderr_tail(tail: &mut String, line: &str) {
-    tail.push_str(line);
-    tail.push('\n');
-    if tail.len() > STDERR_TAIL_LIMIT {
-        let mut cut = tail.len() - STDERR_TAIL_LIMIT;
-        while !tail.is_char_boundary(cut) {
-            cut += 1;
+        const CODES: &[(i32, &str)] = &[
+            (libc::ENOENT, "ENOENT"),
+            (libc::EACCES, "EACCES"),
+            (libc::EPERM, "EPERM"),
+            (libc::ENOTDIR, "ENOTDIR"),
+            (libc::ELOOP, "ELOOP"),
+            (libc::ENAMETOOLONG, "ENAMETOOLONG"),
+            (libc::EROFS, "EROFS"),
+            (libc::EPIPE, "EPIPE"),
+            (libc::EAGAIN, "EAGAIN"),
+            (libc::ENOMEM, "ENOMEM"),
+            (libc::E2BIG, "E2BIG"),
+            (libc::ENOEXEC, "ENOEXEC"),
+            (libc::ETXTBSY, "ETXTBSY"),
+            (libc::EMFILE, "EMFILE"),
+            (libc::ENFILE, "ENFILE"),
+            (libc::EINVAL, "EINVAL"),
+            (libc::EISDIR, "EISDIR"),
+        ];
+        if let Some(code) = error
+            .raw_os_error()
+            .and_then(|raw| CODES.iter().find(|(number, _)| *number == raw))
+        {
+            return code.1.to_string();
         }
-        tail.drain(..cut);
+    }
+    error.to_string()
+}
+
+/// TS `Cdt` and the spawn branch of `nU.initialize`'s `error` handler: the
+/// error for a CLI that could not be started.
+fn spawn_error(cli_path: &str, cwd: Option<&str>, error: &std::io::Error) -> ClaudeSDKError {
+    let code = io_error_code(error);
+    // TS `rle`: codes that mean the path or the directory is the problem.
+    if !matches!(
+        code.as_str(),
+        "ENOENT" | "EACCES" | "EPERM" | "ENOTDIR" | "ELOOP" | "ENAMETOOLONG" | "EROFS"
+    ) {
+        return CLIConnectionError::new(format!(
+            "Failed to spawn Claude Code process: {}",
+            redact_secrets(&format!("spawn {cli_path} {code}"))
+        ))
+        .into();
+    }
+    // TS `bdt`: anything but a JS file is a native binary.
+    let native = ![".js", ".mjs", ".tsx", ".ts", ".jsx"]
+        .iter()
+        .any(|ext| cli_path.ends_with(ext));
+    let kind = if native {
+        "native binary"
+    } else {
+        "executable"
+    };
+    let shown = redact_secrets(cli_path);
+    if std::path::Path::new(cli_path).exists() {
+        let missing_cwd = cwd.filter(|cwd| code == "ENOENT" && !std::path::Path::new(cwd).exists());
+        let message = match missing_cwd {
+            Some(cwd) => format!(
+                "Claude Code {kind} at {shown} exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: {}. Check options.cwd.",
+                redact_secrets(cwd)
+            ),
+            None if native => format!(
+                "Claude Code native binary at {shown} exists but failed to launch. This usually means the binary does not match this system's libc — e.g. spawning a musl-linked binary on a glibc Linux host fails because the musl dynamic loader (/lib/ld-musl-*) is missing. Specify a matching binary with options.pathToClaudeCodeExecutable."
+            ),
+            None => format!("Claude Code executable at {shown} exists but failed to launch."),
+        };
+        return CLIConnectionError::new(message).into();
+    }
+    let message = if native {
+        format!("Claude Code native binary not found at {shown}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.")
+    } else {
+        format!("Claude Code executable not found at {shown}. Is options.pathToClaudeCodeExecutable set?")
+    };
+    // The message names the path already.
+    CLINotFoundError::without_path(message).into()
+}
+
+/// TS `Ce`: whether an environment value turns a flag on.
+fn env_flag(value: Option<&String>) -> bool {
+    value.is_some_and(|value| matches!(js_trim(&value.to_lowercase()), "1" | "true" | "yes" | "on"))
+}
+
+/// UTF-8 decoding across chunks, as Node's `StringDecoder`: a character
+/// split by a chunk boundary waits for the rest, invalid bytes become U+FFFD.
+#[derive(Default)]
+struct Utf8Decoder {
+    pending: Vec<u8>,
+}
+
+impl Utf8Decoder {
+    fn write(&mut self, chunk: &[u8]) -> String {
+        self.pending.extend_from_slice(chunk);
+        let mut out = String::new();
+        let mut rest: &[u8] = &self.pending;
+        loop {
+            match std::str::from_utf8(rest) {
+                Ok(text) => {
+                    out.push_str(text);
+                    rest = &[];
+                    break;
+                }
+                Err(error) => {
+                    let (valid, after) = rest.split_at(error.valid_up_to());
+                    out.push_str(std::str::from_utf8(valid).expect("checked by from_utf8"));
+                    match error.error_len() {
+                        Some(len) => {
+                            out.push('\u{fffd}');
+                            rest = &after[len..];
+                        }
+                        // An incomplete character at the end: keep it.
+                        None => {
+                            rest = after;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        self.pending = rest.to_vec();
+        out
+    }
+
+    fn end(&mut self) -> String {
+        String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned()
     }
 }
 
-/// Read the CLI's stderr until EOF, framing lines out of arbitrary chunks.
-/// Each non-empty right-trimmed line goes to the callback (a panic in the
-/// callback is contained to that line) and into the bounded tail. Invalid
-/// UTF-8 is decoded lossily so the pipe is always drained.
+/// Read the CLI's stderr until EOF (TS `spawnLocalProcess`): each decoded
+/// chunk goes into the tail and, when `forward`, to the callback (a panic in
+/// the callback is contained to that chunk).
 async fn drain_stderr<R>(
     stderr: R,
-    tail: Arc<Mutex<String>>,
+    tail: Arc<Mutex<StderrTail>>,
     callback: Option<crate::types::StderrCallback>,
-    max_buffer_size: usize,
+    debug: bool,
 ) where
     R: tokio::io::AsyncRead + Unpin,
 {
-    let emit = |line: &[u8], tail: &mut String| {
-        let line = String::from_utf8_lossy(line);
-        let line = line.trim_end();
-        if line.is_empty() {
-            return;
-        }
-        push_stderr_tail(tail, line);
-        if let Some(callback) = &callback {
-            let line = line.to_string();
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback.call(line)))
-                .is_err()
-            {
-                tracing::debug!("stderr callback panicked; continuing");
-            }
-        }
-    };
-
-    let mut reader = BufReader::new(stderr);
-    let mut pending: Vec<u8> = Vec::new();
-    let mut chunk = [0u8; 8192];
+    let mut reader = stderr;
+    let mut decoder = Utf8Decoder::default();
+    let mut chunk = vec![0u8; 64 * 1024];
     loop {
         let n = match reader.read(&mut chunk).await {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) => {
-                tracing::debug!("stderr stream read failed: {}", e);
+                tracing::debug!(
+                    "[ProcessTransport] stderr read failed: {}",
+                    io_error_code(&e)
+                );
                 break;
             }
         };
-        pending.extend_from_slice(&chunk[..n]);
-        let mut guard = tail.lock().await;
-        let mut start = 0;
-        while let Some(pos) = pending[start..].iter().position(|b| *b == b'\n') {
-            emit(&pending[start..start + pos], &mut guard);
-            start += pos + 1;
+        let text = decoder.write(&chunk[..n]);
+        tail.lock().await.push(&text);
+        if debug {
+            tracing::debug!("{text}");
         }
-        pending.drain(..start);
-        // A producer that never emits a newline can't grow the buffer
-        // without bound; flush it as a partial line instead.
-        if pending.len() > max_buffer_size {
-            emit(&pending, &mut guard);
-            pending.clear();
+        if let Some(callback) = &callback {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback.call(text)))
+                .is_err()
+            {
+                tracing::debug!("stderr callback panicked; continuing");
+            }
         }
     }
-    let mut guard = tail.lock().await;
-    emit(&pending, &mut guard);
+    tail.lock().await.push(&decoder.end());
 }
 
 /// Variables for options TS does not expose; TS drops inherited values so
@@ -530,20 +694,21 @@ const HIDDEN_OPTION_ENVS: [&str; 3] = [
     "CLAUDE_CODE_AGENT_PROGRESS_SUMMARIES",
 ];
 
-/// The environment a CLI child inherits from this process: every UTF-8
-/// variable except the ones that describe this process's own Claude Code
-/// session (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`) and [`HIDDEN_OPTION_ENVS`].
+/// Whether `key` names `name` as TS compares them (`key.toUpperCase()`).
+fn names(key: &str, name: &str) -> bool {
+    key.to_uppercase() == name
+}
+
+/// The environment a CLI child inherits from this process (TS
+/// `{...process.env}`): every UTF-8 variable except
+/// `CLAUDE_AGENT_SDK_VERSION`, which TS overwrites with its own version
+/// first, and [`HIDDEN_OPTION_ENVS`].
 pub(crate) fn process_env() -> HashMap<String, String> {
     std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .filter(|(key, _)| {
-            key != "CLAUDECODE"
-                && key != "CLAUDE_CODE_ENTRYPOINT"
-                // TS overwrites process.env's copy with its own version before it inherits it.
-                && key != "CLAUDE_AGENT_SDK_VERSION"
-                && !HIDDEN_OPTION_ENVS
-                    .iter()
-                    .any(|name| key.eq_ignore_ascii_case(name))
+            key != "CLAUDE_AGENT_SDK_VERSION"
+                && !HIDDEN_OPTION_ENVS.iter().any(|name| names(key, name))
         })
         .collect()
 }
@@ -571,56 +736,45 @@ pub(crate) async fn probe_cli_version(
     crate::internal::cli_discovery::parse_version_prefix(stdout.trim())
 }
 
-/// The CLI's environment: `options.env` when set (it replaces `inherited`,
-/// as TS `env` does), else `inherited` (from [`process_env`]), plus the
-/// SDK's own variables.
+/// The CLI's environment, as TS `vU` builds `processEnv` and
+/// `nU.initialize` finishes it: `options.env` when set (it replaces
+/// `inherited`), else `inherited` (from [`process_env`]), plus the SDK's
+/// own variables.
 fn build_process_env<I>(inherited: I, options: &TransportOptions) -> HashMap<String, String>
 where
     I: IntoIterator<Item = (String, String)>,
 {
-    let mut env = options
-        .env
-        .clone()
+    let explicit = options.env.as_ref();
+    let mut env = explicit
+        .cloned()
         .unwrap_or_else(|| inherited.into_iter().collect());
-    env.remove("CLAUDECODE");
+    let unset =
+        |env: &HashMap<String, String>, key: &str| env.get(key).is_none_or(String::is_empty);
 
-    env.entry("CLAUDE_CODE_ENTRYPOINT".to_string())
-        .or_insert_with(|| DEFAULT_ENTRY_POINT.to_string());
-    env.entry("CLAUDE_AGENT_SDK_VERSION".to_string())
-        .or_insert_with(|| env!("CARGO_PKG_VERSION").to_string());
-
-    // A derived label from an outer SDK session names that session's app.
-    // An explicit `client_app` counts even when empty: that is the opt-out.
-    // (Upstream gates label derivation on a CLI version no release meets yet,
-    // so none is derived here.)
-    env.remove(DERIVED_CLIENT_APP_ENV);
-    if let Some(client_app) = &options.client_app {
-        env.insert(EXPLICIT_CLIENT_APP_ENV.to_string(), client_app.clone());
+    if unset(&env, "CLAUDE_CODE_ENTRYPOINT") {
+        env.insert("CLAUDE_CODE_ENTRYPOINT".into(), DEFAULT_ENTRY_POINT.into());
     }
-
-    apply_otel_trace_context(
-        &mut env,
-        &options.env.clone().unwrap_or_default(),
-        active_otel_trace_context(),
-    );
-
+    if unset(&env, "CLAUDE_AGENT_SDK_VERSION") {
+        env.insert(
+            "CLAUDE_AGENT_SDK_VERSION".into(),
+            env!("CARGO_PKG_VERSION").into(),
+        );
+    }
+    if options.enable_file_checkpointing {
+        env.insert(
+            "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING".into(),
+            "true".into(),
+        );
+    }
     // The read loop waits for the CLI's `session_state_changed` "idle" and
     // drops the `sdk_host_only` frames; ask for them unless the caller chose a
     // value, in any case.
     if !env
         .keys()
-        .any(|key| key.to_uppercase() == SDK_READS_SESSION_STATE_ENV)
+        .any(|key| names(key, SDK_READS_SESSION_STATE_ENV))
     {
-        env.insert(SDK_READS_SESSION_STATE_ENV.to_string(), "1".to_string());
+        env.insert(SDK_READS_SESSION_STATE_ENV.into(), "1".into());
     }
-
-    if options.enable_file_checkpointing {
-        env.insert(
-            "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING".to_string(),
-            "true".to_string(),
-        );
-    }
-
     if let Some(format) = options
         .tool_config
         .as_ref()
@@ -628,35 +782,75 @@ where
         .and_then(|question| question.preview_format)
     {
         env.insert(
-            "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT".to_string(),
-            format.as_env().to_string(),
+            "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT".into(),
+            format.as_env().into(),
         );
     }
+    // None of these options is exposed, so each is off: an inherited value
+    // is dropped, an explicit `env` is the caller's.
+    if explicit.is_none() {
+        env.retain(|key, _| !HIDDEN_OPTION_ENVS.iter().any(|name| names(key, name)));
+    }
 
-    if let Some(ref cwd) = options.cwd {
-        env.insert("PWD".to_string(), cwd.clone());
+    apply_otel_trace_context(
+        &mut env,
+        explicit.unwrap_or(&HashMap::new()),
+        active_otel_trace_context(),
+    );
+
+    // Rust extension: the app label TS takes from `env` only.
+    if let Some(client_app) = &options.client_app {
+        env.insert(EXPLICIT_CLIENT_APP_ENV.into(), client_app.clone());
+    }
+
+    // `nU.initialize`.
+    env.remove("NODE_OPTIONS");
+    if env_flag(env.get("DEBUG_CLAUDE_AGENT_SDK")) {
+        env.insert("DEBUG".into(), "1".into());
+    } else {
+        env.remove("DEBUG");
+    }
+    let crash_keys: Vec<String> = env
+        .keys()
+        .filter(|key| {
+            let key = if cfg!(windows) {
+                key.to_uppercase()
+            } else {
+                key.to_string()
+            };
+            key == "BUN_ENABLE_CRASH_REPORTING" || key == "BUN_CRASH_REPORT_URL"
+        })
+        .cloned()
+        .collect();
+    if !crash_keys.iter().any(|key| !env[key].is_empty()) {
+        for key in crash_keys {
+            if names(&key, "BUN_ENABLE_CRASH_REPORTING") {
+                env.remove(&key);
+            }
+        }
+        env.insert("BUN_ENABLE_CRASH_REPORTING".into(), "0".into());
     }
 
     env
 }
 
+/// TS `vU`: with an active span, the trace context replaces the inherited
+/// `TRACEPARENT`/`TRACESTATE`; every injected field is set unless the
+/// caller's `env` has it.
 fn apply_otel_trace_context(
     env: &mut HashMap<String, String>,
     explicit_env: &HashMap<String, String>,
     carrier: HashMap<String, String>,
 ) {
-    if !carrier.contains_key("traceparent") {
-        return;
-    }
-
-    for key in ["TRACEPARENT", "TRACESTATE"] {
-        if !explicit_env.contains_key(key) {
-            env.remove(key);
+    if carrier.contains_key("traceparent") {
+        for key in ["TRACEPARENT", "TRACESTATE"] {
+            if !explicit_env.contains_key(key) {
+                env.remove(key);
+            }
         }
     }
-
     for (key, value) in carrier {
-        let env_key = key.to_ascii_uppercase();
+        let env_key = key.to_uppercase();
         if !explicit_env.contains_key(&env_key) {
             env.insert(env_key, value);
         }
@@ -690,34 +884,15 @@ impl Transport for SubprocessCLITransport {
 
         let args = self.build_args()?;
         let env = self.build_env();
-
-        if let Some(ref cwd) = self.options.cwd {
-            if !tokio::fs::metadata(cwd)
-                .await
-                .map(|m| m.is_dir())
-                .unwrap_or(false)
-            {
-                let error = format!("Working directory does not exist: {cwd}");
-                self.exit_error = Some(error.clone());
-                return Err(CLIConnectionError::new(error).into());
-            }
-        }
-
-        // Pipe stderr only when the caller registered a callback; otherwise
-        // the child inherits this process's stderr.
-        let pipe_stderr = self.options.stderr.is_some();
+        let debug = env_flag(env.get("DEBUG_CLAUDE_AGENT_SDK"));
 
         let mut cmd = Command::new(&cli_path);
         cmd.args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(if pipe_stderr {
-                Stdio::piped()
-            } else {
-                Stdio::inherit()
-            })
+            .stderr(Stdio::piped())
             // Replace the environment wholesale: removals in build_env (such
-            // as CLAUDECODE) must not be undone by inheritance.
+            // as NODE_OPTIONS) must not be undone by inheritance.
             .env_clear()
             .envs(&env)
             // A transport dropped without close() must not orphan the CLI.
@@ -726,8 +901,6 @@ impl Transport for SubprocessCLITransport {
         if let Some(ref cwd) = self.options.cwd {
             cmd.current_dir(cwd);
         }
-
-        apply_user(&mut cmd, self.options.user.as_deref())?;
 
         // Retry briefly on ETXTBSY ("Text file busy"): on Linux a concurrent
         // fork elsewhere in the process can transiently hold a write handle to
@@ -744,148 +917,98 @@ impl Transport for SubprocessCLITransport {
         }
         let mut child = match spawn_result {
             Ok(child) => child,
-            Err(e) => {
-                let error: ClaudeSDKError = if e.kind() == std::io::ErrorKind::NotFound {
-                    CLINotFoundError::new(
-                        format!("Claude Code not found at: {cli_path}"),
-                        cli_path.clone(),
-                    )
-                    .into()
-                } else {
-                    CLIConnectionError::new(format!("Failed to start Claude Code: {e}")).into()
-                };
-                self.exit_error = Some(error.to_string());
-                return Err(error);
-            }
+            Err(e) => return Err(spawn_error(&cli_path, self.options.cwd.as_deref(), &e)),
         };
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| CLIConnectionError::new("Failed to start Claude Code: no stdin"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| CLIConnectionError::new("Failed to start Claude Code: no stdout"))?;
+        let missing = |what: &str| {
+            CLIConnectionError::new(format!("Failed to spawn Claude Code process: no {what}"))
+        };
+        let stdin = child.stdin.take().ok_or_else(|| missing("stdin"))?;
+        let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
+        let stderr = child.stderr.take().ok_or_else(|| missing("stderr"))?;
 
-        if let Some(stderr) = child.stderr.take() {
-            let max_buffer_size = self
-                .options
-                .max_buffer_size
-                .unwrap_or(DEFAULT_MAX_BUFFER_SIZE);
-            self.stderr_drain_deadline = None;
-            self.stderr_task = Some(tokio::spawn(drain_stderr(
-                stderr,
-                self.stderr.clone(),
-                self.options.stderr.clone(),
-                max_buffer_size,
-            )));
-        }
+        self.stderr = Arc::new(Mutex::new(StderrTail::default()));
+        self.stderr_drain_deadline = None;
+        self.stderr_task = Some(tokio::spawn(drain_stderr(
+            stderr,
+            self.stderr.clone(),
+            self.options.stderr.clone(),
+            debug,
+        )));
 
         let (stdin_tx, stdin_rx) = mpsc::unbounded_channel();
-        self.stdin_error = Arc::new(std::sync::Mutex::new(None));
+        self.stdin_failed = Arc::new(AtomicBool::new(false));
         self.stdin_task = Some(tokio::spawn(pump_stdin(
             stdin,
             stdin_rx,
-            self.stdin_error.clone(),
+            self.stdin_failed.clone(),
         )));
         self.child = Some(child);
         self.stdin = Some(stdin_tx);
+        self.has_stdin = true;
+        self.wrote_to_child = false;
         self.stdout_reader = Some(BufReader::new(stdout));
-        self.exit_error = None;
+        self.stdout_decoder = StdoutDecoder::new(MAX_LINE_BYTES);
+        self.ready = true;
 
         Ok(())
     }
 
+    /// TS `nU.write`.
     async fn write(&mut self, data: &[u8]) -> Result<()> {
-        if self.stdin.is_none() {
+        if !self.refresh_ready() || !self.has_stdin {
             return Err(
                 CLIConnectionError::new("ProcessTransport is not ready for writing").into(),
             );
         }
-
-        if let Some(child) = self.child.as_mut() {
-            if let Ok(Some(status)) = child.try_wait() {
-                return Err(CLIConnectionError::new(format!(
-                    "Cannot write to terminated process (exit code: {})",
-                    exit_code(status)
-                ))
-                .into());
-            }
-        }
-
-        if let Some(error) = &self.exit_error {
-            return Err(CLIConnectionError::new(format!(
-                "Cannot write to process that exited with error: {error}"
-            ))
-            .into());
-        }
-
-        if let Some(error) = self.take_stdin_error() {
-            return Err(error);
-        }
-
+        let Some(stdin) = self.stdin.as_ref() else {
+            tracing::debug!("[ProcessTransport] Dropping write to ended stdin stream");
+            return Ok(());
+        };
         // Queue the data for the writer task and return: the stdin pipe may
         // be full while the CLI is itself blocked writing stdout, and the
         // reader must keep draining stdout meanwhile.
-        let sent = self
-            .stdin
-            .as_ref()
-            .is_some_and(|stdin| stdin.send(data.to_vec()).is_ok());
-        if !sent {
-            // The writer task stopped: it failed (racing the check above).
-            if let Some(error) = self.take_stdin_error() {
-                return Err(error);
-            }
-            self.stdin = None;
+        if stdin.send(data.to_vec()).is_err() {
+            // The writer task stopped: a write failed.
+            self.ready = false;
             return Err(
                 CLIConnectionError::new("ProcessTransport is not ready for writing").into(),
             );
         }
-
+        self.wrote_to_child = true;
         Ok(())
     }
 
     fn is_ready(&self) -> bool {
-        self.child.is_some() && self.exit_error.is_none() && lock_std(&self.stdin_error).is_none()
+        self.ready && !self.stdin_failed.load(Ordering::SeqCst)
     }
 
+    /// TS `nU.endInput`: what is queued is still delivered, then stdin
+    /// closes; later writes are dropped.
     async fn close_input(&mut self) -> Result<()> {
-        // Closing the queue lets the writer task deliver what is queued and
-        // then close stdin; waiting for that here would stall the reader.
-        let was_open = self.stdin.take().is_some();
-        if was_open {
-            if let Some(error) = self.take_stdin_error() {
-                return Err(error);
-            }
-        }
+        self.stdin = None;
         Ok(())
     }
 
     async fn read(&mut self) -> Result<Option<Vec<u8>>> {
         loop {
-            if let Some(item) = self.stdout_decoder.next_item() {
-                return item.map(Some);
+            if let Some(frame) = self.stdout_decoder.next_item() {
+                return Ok(Some(frame));
             }
 
             let mut chunk = [0u8; 8192];
             let read_result = {
-                let reader = self
-                    .stdout_reader
-                    .as_mut()
-                    .ok_or_else(|| CLIConnectionError::new("transport is not connected"))?;
+                let reader = self.stdout_reader.as_mut().ok_or_else(|| {
+                    CLIConnectionError::new("ProcessTransport output stream not available")
+                })?;
                 reader.read(&mut chunk).await
             };
 
             match read_result {
                 Ok(0) => {
                     self.stdout_decoder.finish();
-                    if let Some(item) = self.stdout_decoder.next_item() {
-                        return item.map(Some);
-                    }
                     return self.finish_read().await;
                 }
-                // A decode error is queued behind the frames before it.
                 Ok(n) => self.stdout_decoder.push_bytes(&chunk[..n]),
                 Err(e) => {
                     return Err(
@@ -897,31 +1020,40 @@ impl Transport for SubprocessCLITransport {
     }
 
     async fn close(&mut self) -> Result<()> {
-        self.shutdown(true).await
+        self.shutdown(false).await
     }
 
     async fn abort(&mut self) -> Result<()> {
-        self.shutdown(false).await
+        self.shutdown(true).await
     }
 }
 
 impl SubprocessCLITransport {
-    /// Close stdin, end the CLI and reap it. `graceful` first waits for the
-    /// CLI to exit on stdin EOF (so it can flush its session transcript);
-    /// otherwise it is sent SIGTERM at once. Either way SIGKILL follows if it
-    /// does not exit.
-    async fn shutdown(&mut self, graceful: bool) -> Result<()> {
-        let _ = self.close_input().await;
+    /// TS `shutDown`: end stdin, then end the CLI. One that was sent input
+    /// gets `CLOSE_GRACE` to exit on stdin EOF (so it can flush its session
+    /// transcript) unless `now` (TS `closeNow`); then SIGTERM, and SIGKILL
+    /// `KILL_AFTER` later. Unlike TS, this waits for the CLI to be reaped.
+    async fn shutdown(&mut self, now: bool) -> Result<()> {
+        self.stdin = None;
+        self.has_stdin = false;
+        self.ready = false;
 
         if let Some(mut child) = self.child.take() {
-            let stage = self.close_stage_timeout;
             let running = matches!(child.try_wait(), Ok(None));
-            let exited_on_eof = graceful && tokio::time::timeout(stage, child.wait()).await.is_ok();
+            let exited_on_eof = running
+                && !now
+                && self.wrote_to_child
+                && tokio::time::timeout(CLOSE_GRACE, child.wait())
+                    .await
+                    .is_ok();
             if running && !exited_on_eof {
                 terminate(&mut child);
-                if tokio::time::timeout(stage, child.wait()).await.is_err() {
+                if tokio::time::timeout(self.kill_after, child.wait())
+                    .await
+                    .is_err()
+                {
                     let _ = child.start_kill();
-                    let _ = tokio::time::timeout(stage, child.wait()).await;
+                    let _ = tokio::time::timeout(self.kill_after, child.wait()).await;
                 }
             }
         }
@@ -938,18 +1070,14 @@ impl SubprocessCLITransport {
         }
 
         if let Some(mut task) = self.stderr_task.take() {
-            // The pipe closes when the CLI exits; let the reader flush its
-            // last partial line, but don't wait on a grandchild holding it.
-            if tokio::time::timeout(Duration::from_millis(500), &mut task)
-                .await
-                .is_err()
-            {
+            // The pipe closes when the CLI exits; TS stops reading it `Sdt`
+            // after the exit when a grandchild still holds it.
+            if tokio::time::timeout(STDERR_DRAIN, &mut task).await.is_err() {
                 task.abort();
             }
         }
 
         self.stdout_reader = None;
-        self.exit_error = None;
 
         Ok(())
     }
@@ -959,44 +1087,66 @@ impl SubprocessCLITransport {
 mod tests {
     use super::*;
 
+    /// Expectations from TS `vU` (processEnv) and `nU.initialize`.
     #[test]
-    fn process_env_subprocess_defaults() {
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .env_var("CLAUDE_CODE_ENTRYPOINT", "custom-entrypoint")
-            .env_var("TRACEPARENT", "explicit-trace")
-            .cwd("/tmp/project")
-            .enable_file_checkpointing(true)
-            .build();
-        let transport_options = TransportOptions::from(&options);
-
-        let env = build_process_env(
+    fn process_env_follows_ts() {
+        let inherited = || {
             [
-                ("CLAUDECODE".to_string(), "1".to_string()),
-                ("PATH".to_string(), "/bin".to_string()),
-                ("TRACEPARENT".to_string(), "ambient-trace".to_string()),
-            ],
-            &transport_options,
+                ("CLAUDECODE", "1"),
+                ("CLAUDE_CODE_ENTRYPOINT", ""),
+                ("PATH", "/bin"),
+                ("NODE_OPTIONS", "--inspect"),
+                ("DEBUG", "x"),
+                ("BUN_ENABLE_CRASH_REPORTING", ""),
+                ("claude_code_question_extended", "1"),
+                ("CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP", "outer/1"),
+            ]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+        };
+        let env = build_process_env(
+            inherited(),
+            &TransportOptions::from(
+                &crate::types::ClaudeAgentOptions::builder()
+                    .cwd("/tmp")
+                    .enable_file_checkpointing(true)
+                    .build(),
+            ),
         );
+        let mut env: Vec<_> = env.into_iter().collect();
+        env.sort();
+        let expected: Vec<(String, String)> = [
+            ("BUN_ENABLE_CRASH_REPORTING", "0"),
+            ("CLAUDECODE", "1"),
+            ("CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP", "outer/1"),
+            ("CLAUDE_AGENT_SDK_VERSION", env!("CARGO_PKG_VERSION")),
+            ("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "true"),
+            ("CLAUDE_CODE_ENTRYPOINT", "sdk-rust"),
+            ("CLAUDE_CODE_SDK_READS_SESSION_STATE", "1"),
+            ("PATH", "/bin"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+        assert_eq!(env, expected);
 
-        assert_eq!(env.get("CLAUDECODE"), None);
-        assert_eq!(
-            env.get("CLAUDE_CODE_ENTRYPOINT").map(String::as_str),
-            Some("custom-entrypoint")
-        );
-        assert_eq!(
-            env.get("CLAUDE_AGENT_SDK_VERSION").map(String::as_str),
-            Some(env!("CARGO_PKG_VERSION"))
-        );
-        assert_eq!(
-            env.get("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING")
-                .map(String::as_str),
-            Some("true")
-        );
-        assert_eq!(env.get("PWD").map(String::as_str), Some("/tmp/project"));
-        assert_eq!(
-            env.get("TRACEPARENT").map(String::as_str),
-            Some("explicit-trace")
-        );
+        // An explicit env keeps the hidden-option variables; a truthy
+        // DEBUG_CLAUDE_AGENT_SDK sets DEBUG; a set crash-report URL keeps
+        // the reporting as it is.
+        let options = crate::types::ClaudeAgentOptions::builder()
+            .env(
+                [
+                    ("CLAUDE_CODE_QUESTION_EXTENDED", "1"),
+                    ("DEBUG_CLAUDE_AGENT_SDK", " Yes "),
+                    ("BUN_CRASH_REPORT_URL", "https://x"),
+                ]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+            )
+            .build();
+        let env = build_process_env(inherited(), &TransportOptions::from(&options));
+        assert_eq!(env["CLAUDE_CODE_QUESTION_EXTENDED"], "1");
+        assert_eq!(env["DEBUG"], "1");
+        assert!(!env.contains_key("BUN_ENABLE_CRASH_REPORTING"));
+        assert!(!env.contains_key("CLAUDECODE"));
     }
 
     #[test]
@@ -1034,23 +1184,18 @@ mod tests {
         apply_otel_trace_context(
             &mut env,
             &transport_options.env.clone().unwrap_or_default(),
-            HashMap::from([
-                (
-                    "traceparent".to_string(),
-                    "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".to_string(),
-                ),
-                ("tracestate".to_string(), "vendor=value".to_string()),
-            ]),
+            HashMap::from([(
+                "traceparent".to_string(),
+                "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".to_string(),
+            )]),
         );
 
         assert_eq!(
             env.get("TRACEPARENT").map(String::as_str),
             Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
         );
-        assert_eq!(
-            env.get("TRACESTATE").map(String::as_str),
-            Some("vendor=value")
-        );
+        // Replaced along with TRACEPARENT, though the context has none.
+        assert_eq!(env.get("TRACESTATE"), None);
     }
 
     #[test]
@@ -1074,7 +1219,7 @@ mod tests {
     }
 
     #[test]
-    fn process_env_preserves_inherited_w3c_env_without_active_otel_span() {
+    fn process_env_keeps_inherited_w3c_env_without_active_otel_span() {
         let options = crate::types::ClaudeAgentOptions::builder().build();
         let transport_options = TransportOptions::from(&options);
         let mut env = build_process_env(
@@ -1096,26 +1241,19 @@ mod tests {
             env.get("TRACESTATE").map(String::as_str),
             Some("vendor=abc")
         );
+        // Injected without a span too.
+        assert_eq!(env.get("BAGGAGE").map(String::as_str), Some("user.id=123"));
     }
 
     #[test]
-    fn process_env_sets_client_app_and_strips_derived_label() {
-        let inherited = || {
-            [
-                (
-                    DERIVED_CLIENT_APP_ENV.to_string(),
-                    "outer-app/1.0".to_string(),
-                ),
-                (EXPLICIT_CLIENT_APP_ENV.to_string(), "ambient".to_string()),
-            ]
-        };
+    fn process_env_sets_client_app() {
+        let inherited = || [(EXPLICIT_CLIENT_APP_ENV.to_string(), "ambient".to_string())];
 
         let options = crate::types::ClaudeAgentOptions::builder()
             .env_var(EXPLICIT_CLIENT_APP_ENV, "from-env")
             .client_app("my-app/1.0.0")
             .build();
         let env = build_process_env(inherited(), &TransportOptions::from(&options));
-        assert_eq!(env.get(DERIVED_CLIENT_APP_ENV), None);
         assert_eq!(
             env.get(EXPLICIT_CLIENT_APP_ENV).map(String::as_str),
             Some("my-app/1.0.0")
@@ -1131,14 +1269,13 @@ mod tests {
             Some("")
         );
 
-        // Without the option, an inherited explicit value passes through.
+        // Without the option, an inherited value passes through.
         let options = crate::types::ClaudeAgentOptions::builder().build();
         let env = build_process_env(inherited(), &TransportOptions::from(&options));
         assert_eq!(
             env.get(EXPLICIT_CLIENT_APP_ENV).map(String::as_str),
             Some("ambient")
         );
-        assert_eq!(env.get(DERIVED_CLIENT_APP_ENV), None);
     }
 
     #[test]
@@ -1160,15 +1297,41 @@ mod tests {
                 .map(String::as_str),
             Some("0")
         );
+    }
 
-        let env = build_process_env(
-            [(SDK_READS_SESSION_STATE_ENV.to_string(), "0".to_string())],
-            &TransportOptions::from(&crate::types::ClaudeAgentOptions::default()),
-        );
+    /// TS `i_` and `shownStderrTail`.
+    #[test]
+    fn stderr_tail_is_cut_on_utf16_units_and_redacted() {
+        assert_eq!(js_tail("ab🎉c", 3), "🎉c");
+        // The cut would split the emoji's surrogate pair: its half is dropped.
+        assert_eq!(js_tail("ab🎉c", 2), "c");
+        assert_eq!(js_tail("abc", 0), "");
         assert_eq!(
-            env.get(SDK_READS_SESSION_STATE_ENV).map(String::as_str),
-            Some("0")
+            shown_stderr_tail(
+                "\ncli_exit_cause=oom\nAuthorization: Bearer abcdefghijkl\ncli_exit_cause=x\u{2028} done \n"
+            ),
+            "Authorization: Bearer <token>\n\u{2028} done"
         );
+        let mut tail = StderrTail::default();
+        tail.push(&"x".repeat(4096));
+        assert_eq!(tail.text.len(), 4096);
+        tail.push("ab");
+        assert_eq!(tail.text, "x".repeat(2046) + "ab");
+        assert_eq!(tail.units, 2048);
+    }
+
+    /// Node `StringDecoder` ('utf8'), which TS decodes stderr with.
+    #[test]
+    fn utf8_decoder_holds_split_characters_and_replaces_bad_bytes() {
+        let mut decoder = Utf8Decoder::default();
+        let emoji = "🎉".as_bytes();
+        assert_eq!(decoder.write(&emoji[..2]), "");
+        assert_eq!(decoder.write(&emoji[2..]), "🎉");
+        assert_eq!(decoder.write(b"a\xffb\xe2\x82"), "a\u{fffd}b");
+        assert_eq!(decoder.write(b"A"), "\u{fffd}A");
+        assert_eq!(decoder.write(b"\xe2"), "");
+        assert_eq!(decoder.end(), "\u{fffd}");
+        assert_eq!(decoder.end(), "");
     }
 
     fn fake_cli(body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
@@ -1193,6 +1356,13 @@ mod tests {
         (dir, script)
     }
 
+    fn transport_for(script: &std::path::Path) -> SubprocessCLITransport {
+        let options = crate::types::ClaudeAgentOptions::builder()
+            .cli_path(script.to_string_lossy().to_string())
+            .build();
+        SubprocessCLITransport::new(TransportOptions::from(&options))
+    }
+
     const RESULT_LINE: &str = r#"{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"num_turns":1,"session_id":"s"}"#;
 
     /// `io_loop` drops a pending `read()` whenever a command arrives; one
@@ -1202,19 +1372,15 @@ mod tests {
     #[tokio::test]
     async fn cancelled_read_during_stderr_drain_keeps_the_stderr_tail() {
         // A background subshell holds only stderr open past the exit and
-        // writes to it 300ms later.
+        // writes to it 100ms later, within TS's `Sdt` window.
         let (dir, script) =
-            fake_cli("(sleep 0.3; echo 'late stderr line' >&2) >/dev/null </dev/null &\nexit 3\n");
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .stderr(|_line| {})
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+            fake_cli("(sleep 0.1; echo 'late stderr line' >&2) >/dev/null </dev/null &\nexit 3\n");
+        let mut transport = transport_for(&script);
         transport.connect().await.unwrap();
 
         let mut cancelled = 0;
         let error = loop {
-            match tokio::time::timeout(Duration::from_millis(50), transport.read()).await {
+            match tokio::time::timeout(Duration::from_millis(20), transport.read()).await {
                 Err(_) => cancelled += 1,
                 Ok(result) => break result.expect_err("a non-zero exit is an error"),
             }
@@ -1224,77 +1390,11 @@ mod tests {
         match error {
             ClaudeSDKError::Process(error) => {
                 assert_eq!(error.exit_code, Some(3));
-                assert!(
-                    error.stderr.contains("late stderr line"),
-                    "stderr tail lost: {:?}",
-                    error.stderr
-                );
+                assert_eq!(error.stderr, "late stderr line");
             }
             other => panic!("expected a ProcessError, got {other:?}"),
         }
         transport.close().await.unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Frames that share a read chunk with a corrupt line are delivered
-    /// before the decode error.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn read_delivers_frames_before_a_corrupt_line_in_the_same_chunk() {
-        let (dir, script) = fake_cli(&format!(
-            "printf '%s\\n%s\\n' '{RESULT_LINE}' '{{\"type\": oops'\n"
-        ));
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.connect().await.unwrap();
-
-        let frame = transport.read().await.unwrap().expect("the result frame");
-        let value: serde_json::Value = serde_json::from_slice(&frame).unwrap();
-        assert_eq!(value["type"], "result");
-        let error = transport.read().await.expect_err("the corrupt line");
-        assert!(
-            matches!(error, ClaudeSDKError::CLIJSONDecode(ref e) if e.line == "{\"type\": oops"),
-            "{error:?}"
-        );
-        transport.close().await.unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn spawned_cli_does_not_inherit_removed_env_vars() {
-        // These names are only ever read by the CLI, so setting them here
-        // cannot affect other tests.
-        std::env::set_var("CLAUDECODE", "1");
-        std::env::set_var(DERIVED_CLIENT_APP_ENV, "outer-app/1.0");
-
-        let (dir, script) = fake_cli(&format!(
-            "env > \"$(dirname \"$0\")/env.txt\"\nprintf '%s\\n' '{RESULT_LINE}'\n"
-        ));
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .client_app("my-app/2.0")
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.connect().await.unwrap();
-        while transport.read().await.unwrap().is_some() {}
-        transport.close().await.unwrap();
-
-        let env = std::fs::read_to_string(dir.join("env.txt")).unwrap();
-        let lines: Vec<&str> = env.lines().collect();
-        assert!(!lines.iter().any(|l| l.starts_with("CLAUDECODE=")), "{env}");
-        assert!(
-            !lines
-                .iter()
-                .any(|l| l.starts_with("CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP=")),
-            "{env}"
-        );
-        assert!(lines.contains(&"CLAUDE_AGENT_SDK_CLIENT_APP=my-app/2.0"));
-        assert!(lines.contains(&"CLAUDE_CODE_SDK_READS_SESSION_STATE=1"));
-        assert!(lines.contains(&"CLAUDE_CODE_ENTRYPOINT=sdk-rust"));
-        assert!(lines.iter().any(|l| l.starts_with("PATH=")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1364,6 +1464,7 @@ mod tests {
         assert!(!has_key(&lines, "SEI_SDK_ENV_TEST_PARENT"));
         assert!(!has_key(&lines, "HOME"));
         assert!(has(&lines, "CLAUDE_CODE_ENTRYPOINT=sdk-rust"));
+        assert!(has(&lines, "BUN_ENABLE_CRASH_REPORTING=0"));
         assert!(has(
             &lines,
             &format!("CLAUDE_AGENT_SDK_VERSION={}", env!("CARGO_PKG_VERSION"))
@@ -1393,112 +1494,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// TS passes each decoded stderr chunk to `stderr` as it is, and pipes
+    /// stderr without a callback too (the CLI's stderr never reaches ours).
     #[cfg(unix)]
     #[tokio::test]
-    async fn subprocess_stderr_callback_receives_lines() {
+    async fn stderr_callback_receives_the_raw_text() {
         use std::sync::{Arc, Mutex};
 
         let (dir, script) = fake_cli(&format!(
             "printf 'diagnostic line  \\n\\n' >&2\nprintf '%s\\n' '{RESULT_LINE}'\n"
         ));
 
-        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
-        let captured = lines.clone();
+        let chunks = Arc::new(Mutex::new(Vec::<String>::new()));
+        let captured = chunks.clone();
         let options = crate::types::ClaudeAgentOptions::builder()
             .cli_path(script.to_string_lossy().to_string())
-            .stderr(move |line| captured.lock().unwrap().push(line))
+            .stderr(move |chunk| captured.lock().unwrap().push(chunk))
             .build();
         let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
 
         transport.connect().await.unwrap();
-        let message = transport.read().await.unwrap().expect("result");
-        let value: serde_json::Value = serde_json::from_slice(&message).unwrap();
-        assert_eq!(value["type"], "result");
-        assert_eq!(transport.read().await.unwrap(), None);
+        while transport.read().await.unwrap().is_some() {}
         transport.close().await.unwrap();
 
-        assert_eq!(*lines.lock().unwrap(), vec!["diagnostic line".to_string()]);
+        assert_eq!(chunks.lock().unwrap().concat(), "diagnostic line  \n\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
-    async fn stderr_reader_frames_lines_and_survives_bad_utf8_and_panics() {
-        use std::sync::{Arc as StdArc, Mutex as StdMutex};
-
-        let input: &[u8] =
-            b"first\r\n\n  \nbad \xff bytes\npanic\nafter panic\n0123456789abcdef-tail";
-        let lines = StdArc::new(StdMutex::new(Vec::<String>::new()));
-        let captured = lines.clone();
-        let callback = crate::types::StderrCallback::new(move |line| {
-            if line == "panic" {
-                panic!("callback failure");
-            }
-            captured.lock().unwrap().push(line);
-        });
-        let tail = Arc::new(Mutex::new(String::new()));
-        drain_stderr(input, tail.clone(), Some(callback), 8).await;
-
-        assert_eq!(
-            *lines.lock().unwrap(),
-            vec![
-                "first".to_string(),
-                "bad \u{fffd} bytes".to_string(),
-                "after panic".to_string(),
-                "0123456789abcdef-tail".to_string(),
-            ]
-        );
-        assert!(tail.lock().await.contains("after panic\n"));
+    async fn stderr_reader_survives_a_panicking_callback() {
+        let callback = crate::types::StderrCallback::new(|_| panic!("callback failure"));
+        let tail = Arc::new(Mutex::new(StderrTail::default()));
+        drain_stderr(&b"boom\n"[..], tail.clone(), Some(callback), false).await;
+        assert_eq!(tail.lock().await.text, "boom\n");
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn nonzero_exit_and_write_after_exit_messages() {
+    async fn nonzero_exit_errors_as_ts_get_process_exit_error() {
         let (dir, script) = fake_cli("exit 3\n");
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.connect().await.unwrap();
-
-        let err = transport.read().await.unwrap_err();
-        match &err {
-            ClaudeSDKError::Process(process) => {
-                assert_eq!(process.message, "Command failed with exit code 3");
-                assert_eq!(process.exit_code, Some(3));
-                assert_eq!(process.stderr, "Check stderr output for details");
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
-
-        let err = transport.write(b"{}\n").await.unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("Cannot write to terminated process (exit code: 3)"),
-            "{err}"
-        );
-
-        transport.close().await.unwrap();
-        let err = transport.write(b"{}\n").await.unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("ProcessTransport is not ready for writing"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn nonzero_exit_with_stderr_callback_keeps_tail_and_closes_cleanly() {
-        let (dir, script) = fake_cli("printf 'boom\\n' >&2\nexit 4\n");
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .stderr(|_line| {})
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+        let mut transport = transport_for(&script);
         transport.connect().await.unwrap();
         match transport.read().await.unwrap_err() {
             ClaudeSDKError::Process(process) => {
-                assert_eq!(process.exit_code, Some(4));
-                assert_eq!(process.stderr, "boom\n");
+                assert_eq!(process.message, "Claude Code process exited with code 3");
+                assert_eq!(process.exit_code, Some(3));
+                assert_eq!(process.stderr, "");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        // The exit made it not ready.
+        let err = transport.write(b"{}\n").await.unwrap_err();
+        assert_eq!(err.to_string(), "ProcessTransport is not ready for writing");
+        transport.close().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (dir, script) = fake_cli("printf 'boom\\n' >&2\nexit 4\n");
+        let mut transport = transport_for(&script);
+        transport.connect().await.unwrap();
+        match transport.read().await.unwrap_err() {
+            ClaudeSDKError::Process(process) => {
+                assert_eq!(
+                    process.message,
+                    "Claude Code process exited with code 4. stderr: boom"
+                );
+                assert_eq!(process.stderr, "boom");
             }
             other => panic!("unexpected error: {other:?}"),
         }
@@ -1507,72 +1567,58 @@ mod tests {
         let _ = transport.read().await;
         transport.close().await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-    }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn signal_killed_child_reports_negative_exit_code() {
         let (dir, script) = fake_cli("kill -9 $$\n");
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+        let mut transport = transport_for(&script);
         transport.connect().await.unwrap();
         match transport.read().await.unwrap_err() {
             ClaudeSDKError::Process(process) => {
-                assert_eq!(process.exit_code, Some(-9));
-                assert_eq!(process.message, "Command failed with exit code -9");
+                assert_eq!(process.exit_code, None);
+                assert_eq!(
+                    process.message,
+                    "Claude Code process terminated by signal SIGKILL"
+                );
             }
             other => panic!("unexpected error: {other:?}"),
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// TS `shutDown`: a CLI that was sent input gets `_dt` to exit on stdin
+    /// EOF; one that was sent nothing is signalled at once.
     #[cfg(unix)]
     #[tokio::test]
-    async fn close_lets_cli_exit_on_stdin_eof_before_signalling() {
-        let (dir, script) = fake_cli(
-            "d=\"$(dirname \"$0\")\"\ntrap 'echo term > \"$d/term\"; exit 0' TERM\ncat > /dev/null\nsleep 0.2\necho eof > \"$d/eof\"\n",
-        );
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.connect().await.unwrap();
-        transport.close().await.unwrap();
-
-        assert!(dir.join("eof").exists());
-        assert!(!dir.join("term").exists());
-        let _ = std::fs::remove_dir_all(&dir);
+    async fn close_signals_at_once_unless_the_cli_was_sent_input() {
+        let body = "d=\"$(dirname \"$0\")\"\ntrap 'echo term > \"$d/term\"; exit 0' TERM\nprintf '{}\\n'\ncat > /dev/null\nsleep 0.2\necho eof > \"$d/eof\"\n";
+        for wrote in [true, false] {
+            let (dir, script) = fake_cli(body);
+            let mut transport = transport_for(&script);
+            transport.connect().await.unwrap();
+            // The trap is set once the CLI has printed.
+            transport.read().await.unwrap();
+            if wrote {
+                transport.write(b"{}\n").await.unwrap();
+            }
+            transport.close().await.unwrap();
+            assert_eq!(dir.join("eof").exists(), wrote);
+            assert_eq!(dir.join("term").exists(), !wrote);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn close_escalates_to_sigterm_then_sigkill() {
-        // Ignores stdin EOF: SIGTERM ends it.
-        let (dir, script) = fake_cli(
-            "d=\"$(dirname \"$0\")\"\ntrap 'echo term > \"$d/term\"; exit 0' TERM\nwhile true; do sleep 0.05; done\n",
-        );
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.set_close_stage_timeout(Duration::from_millis(300));
+        // Ignores SIGTERM: SIGKILL ends it.
+        let (dir, script) =
+            fake_cli("trap '' TERM\nprintf '{}\\n'\nwhile true; do sleep 0.05; done\n");
+        let mut transport = transport_for(&script);
+        transport.set_kill_after(Duration::from_millis(300));
         transport.connect().await.unwrap();
-        transport.close().await.unwrap();
-        assert!(dir.join("term").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-
-        // Ignores SIGTERM too: SIGKILL ends it, within the three stages.
-        let (dir, script) = fake_cli("trap '' TERM\nwhile true; do sleep 0.05; done\n");
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.set_close_stage_timeout(Duration::from_millis(300));
-        transport.connect().await.unwrap();
+        transport.read().await.unwrap();
         let started = std::time::Instant::now();
         transport.close().await.unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(started.elapsed() < Duration::from_secs(3));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1582,10 +1628,7 @@ mod tests {
     async fn writes_return_before_the_cli_reads_and_are_flushed_in_order_before_eof() {
         // Reads nothing for a while, then copies stdin up to EOF.
         let (dir, script) = fake_cli("sleep 1\ncat > \"$(dirname \"$0\")/stdin.txt\"\n");
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+        let mut transport = transport_for(&script);
         transport.connect().await.unwrap();
 
         // Far past the pipe buffer: a synchronous write would block until
@@ -1596,6 +1639,8 @@ mod tests {
             transport.write(&big).await.unwrap();
             transport.write(b"last\n").await.unwrap();
             transport.close_input().await.unwrap();
+            // TS `write` drops data for an ended stdin.
+            transport.write(b"dropped\n").await.unwrap();
         })
         .await
         .expect("write and close_input only queue");
@@ -1610,112 +1655,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Closes its stdin, says so on stdout, and keeps running: writes after
-    /// that fail with EPIPE while the process is alive.
-    const STDIN_CLOSED_CLI: &str = "exec 0<&-\nprintf '{\"type\":\"ready\"}\\n'\nexec sleep 5\n";
-
-    /// Connect, then wait for the CLI to have closed its stdin.
-    async fn connect_stdin_closed(transport: &mut SubprocessCLITransport) {
+    /// A write that fails after it returned makes the transport not ready
+    /// (TS stdin `error` handler); ending input stays quiet.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_stdin_write_makes_the_transport_not_ready() {
+        // Closes stdin but keeps running, so writes fail with EPIPE.
+        let (dir, script) = fake_cli("exec 0<&-\nprintf '{\"type\":\"ready\"}\\n'\nexec sleep 5\n");
+        let mut transport = transport_for(&script);
+        transport.set_kill_after(Duration::from_millis(200));
         transport.connect().await.unwrap();
-        let ready = transport.read().await.unwrap().expect("ready frame");
-        assert_eq!(ready, br#"{"type":"ready"}"#);
-    }
+        assert_eq!(
+            transport.read().await.unwrap().unwrap(),
+            br#"{"type":"ready"}"#
+        );
 
-    /// Wait until the writer task has hit (and recorded) a write error.
-    async fn wait_until_broken(transport: &SubprocessCLITransport) {
+        transport.write(b"{}\n").await.unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while transport.is_ready() {
             assert!(tokio::time::Instant::now() < deadline, "write never failed");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn deferred_write_error_surfaces_on_the_next_write() {
-        // Closes stdin but keeps running, so writes fail with EPIPE.
-        let (dir, script) = fake_cli(STDIN_CLOSED_CLI);
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.set_close_stage_timeout(Duration::from_millis(200));
-        connect_stdin_closed(&mut transport).await;
-
-        transport.write(b"{}\n").await.unwrap();
-        wait_until_broken(&transport).await;
         let err = transport.write(b"{}\n").await.unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("Failed to write to process stdin: Broken pipe"),
-            "{err}"
-        );
-        let err = transport.write(b"{}\n").await.unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("ProcessTransport is not ready for writing"),
-            "{err}"
-        );
-        // Already reported: ending input is quiet.
+        assert_eq!(err.to_string(), "ProcessTransport is not ready for writing");
         transport.close_input().await.unwrap();
         transport.close().await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn deferred_write_error_surfaces_on_close_input() {
-        let (dir, script) = fake_cli(STDIN_CLOSED_CLI);
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path(script.to_string_lossy().to_string())
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        transport.set_close_stage_timeout(Duration::from_millis(200));
-        connect_stdin_closed(&mut transport).await;
-
-        transport.write(b"{}\n").await.unwrap();
-        wait_until_broken(&transport).await;
-        let err = transport.close_input().await.unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("Failed to write to process stdin: Broken pipe"),
-            "{err}"
-        );
-        transport.close_input().await.unwrap();
-        let err = transport.write(b"{}\n").await.unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("ProcessTransport is not ready for writing"));
-        transport.close().await.unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn resolves_user_names_and_numeric_uids() {
-        assert_eq!(resolve_user_uid("root"), Ok(0));
-        assert_eq!(resolve_user_uid("4242"), Ok(4242));
-        let err = resolve_user_uid("no-such-user-claude-sdk").unwrap_err();
-        assert_eq!(
-            err,
-            r#"getpwnam(): name not found: "no-such-user-claude-sdk""#
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn unknown_user_fails_before_spawn() {
-        let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path("/bin/true")
-            .user("no-such-user-claude-sdk")
-            .build();
-        let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        let err = transport.connect().await.unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("Failed to start Claude Code: getpwnam(): name not found"));
-    }
-
+    /// TS `Cdt`.
     #[tokio::test]
     async fn connect_error_messages() {
         let options = crate::types::ClaudeAgentOptions::builder()
@@ -1723,23 +1691,24 @@ mod tests {
             .build();
         let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
         match transport.connect().await.unwrap_err() {
-            ClaudeSDKError::CLINotFound(err) => {
-                assert_eq!(
-                    err.message,
-                    "Claude Code not found at: /definitely/not/a/claude"
-                );
-            }
+            ClaudeSDKError::CLINotFound(err) => assert_eq!(
+                err.to_string(),
+                "Claude Code native binary not found at /definitely/not/a/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable."
+            ),
             other => panic!("unexpected error: {other:?}"),
         }
 
+        let (dir, script) = fake_cli("exit 0\n");
+        let cli = script.to_string_lossy().to_string();
         let options = crate::types::ClaudeAgentOptions::builder()
-            .cli_path("/bin/true")
+            .cli_path(cli.clone())
             .cwd("/definitely/not/a/dir")
             .build();
         let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        let err = transport.connect().await.unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("Working directory does not exist: /definitely/not/a/dir"));
+        assert_eq!(
+            transport.connect().await.unwrap_err().to_string(),
+            format!("Claude Code native binary at {cli} exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: /definitely/not/a/dir. Check options.cwd.")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

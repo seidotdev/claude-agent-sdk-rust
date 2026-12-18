@@ -16,7 +16,8 @@ use tokio::sync::Notify;
 
 pub enum ReadItem {
     Line(Value),
-    /// `ProcessError("Command failed with exit code N")`.
+    /// The `ProcessError` TS `getProcessExitError` gives a CLI that exits
+    /// with code N and wrote nothing to stderr.
     ProcessExit(i32),
     Eof,
 }
@@ -228,9 +229,9 @@ impl Transport for MockTransport {
                     Some(ReadItem::ProcessExit(code)) => {
                         state.log.push("read:exit".to_string());
                         return Err(ClaudeSDKError::Process(ProcessError::new(
-                            format!("Command failed with exit code {code}"),
+                            format!("Claude Code process exited with code {code}"),
                             Some(code),
-                            "Check stderr output for details",
+                            "",
                         )));
                     }
                     Some(ReadItem::Eof) => return Ok(None),

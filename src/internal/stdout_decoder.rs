@@ -1,305 +1,179 @@
-//! NDJSON framing for the CLI's stdout.
+//! NDJSON framing for the CLI's stdout, as TS `nU.readMessages` reads it.
 //!
-//! The CLI writes one JSON message per line. Bytes are buffered raw and split
-//! on `b'\n'`, so a multi-byte UTF-8 character straddling two reads is never
-//! decoded half-way. Each complete line is trimmed; blank lines and lines not
-//! starting with `{` (e.g. `[SandboxDebug] ...`) are skipped; a `{` line that
-//! does not parse as exactly one JSON value is an error. At EOF a residual
-//! tail is parsed, and dropped (not raised) when it is truncated JSON.
-//!
-//! A bad line does not cost the frames before it: each line is yielded as
-//! it is parsed, so the frames that precede a corrupt or oversized line
-//! in the same chunk are delivered first, then the error. Decoding stops at
-//! the error.
+//! The `JM` transform splits the raw bytes on `\n`: a line longer than its
+//! limit is dropped, and so is an unterminated tail at EOF. `readline` then
+//! decodes each line as UTF-8 (invalid bytes become U+FFFD) and splits it
+//! again on `\r\n`, a bare `\r`, U+2028 and U+2029. A line that is blank after JS `trim` is
+//! skipped; any other line is a frame when `JSON.parse` accepts it, and is
+//! skipped (a debug log, not an error) when it does not.
 
 use std::collections::VecDeque;
 
-use serde_json::Value;
-
-use crate::error::{CLIJSONDecodeError, ClaudeSDKError, Result};
+/// TS `ddt`, the `JM` line limit in bytes (the `\n` counts).
+pub(crate) const MAX_LINE_BYTES: usize = 524_288_000;
 
 #[derive(Debug)]
 pub(crate) struct StdoutDecoder {
-    /// Bytes of the line currently being received (never contains `\n`).
-    partial: Vec<u8>,
+    /// Bytes of the current line held so far (cleared once it is over the
+    /// limit; TS `held`).
+    line: Vec<u8>,
+    /// Bytes the current line has had, kept or not (TS `lineBytes`).
+    line_bytes: usize,
     pending: VecDeque<Vec<u8>>,
-    /// The decode error that stopped decoding, delivered once `pending`
-    /// (the frames before it) has drained.
-    error: Option<ClaudeSDKError>,
-    /// Decoding stopped at an error; later input is ignored.
-    failed: bool,
-    max_buffer_size: usize,
+    max_line_bytes: usize,
 }
 
 impl StdoutDecoder {
-    pub(crate) fn new(max_buffer_size: usize) -> Self {
+    pub(crate) fn new(max_line_bytes: usize) -> Self {
         Self {
-            partial: Vec::new(),
+            line: Vec::new(),
+            line_bytes: 0,
             pending: VecDeque::new(),
-            error: None,
-            failed: false,
-            max_buffer_size,
+            max_line_bytes,
         }
     }
 
-    /// Feed a chunk of text.
-    #[cfg(test)]
-    pub(crate) fn push(&mut self, chunk: &str) {
-        self.push_bytes(chunk.as_bytes())
-    }
-
-    /// Feed a raw chunk of stdout bytes; chunk boundaries may fall anywhere,
-    /// including inside a multi-byte UTF-8 character. A bad line is queued
-    /// as an error behind the frames decoded before it.
+    /// Feed a raw chunk of stdout; chunk boundaries may fall anywhere,
+    /// including inside a multi-byte UTF-8 character (TS `JM._transform`).
     pub(crate) fn push_bytes(&mut self, chunk: &[u8]) {
-        if self.failed {
-            return;
-        }
-        if let Err(error) = self.decode(chunk) {
-            self.failed = true;
-            self.partial.clear();
-            self.error = Some(error);
-        }
-    }
-
-    fn decode(&mut self, chunk: &[u8]) -> Result<()> {
         let mut rest = chunk;
         while let Some(newline) = rest.iter().position(|byte| *byte == b'\n') {
-            self.partial.extend_from_slice(&rest[..newline]);
+            self.hold(&rest[..=newline]);
             rest = &rest[newline + 1..];
-            let line = std::mem::take(&mut self.partial);
-            self.guard(line.len())?;
-            if let Some(json) = parse_stdout_line(&line)? {
-                self.pending.push_back(json);
-            }
-        }
-        self.partial.extend_from_slice(rest);
-        self.guard(self.partial.len())
-    }
-
-    /// The next decoded frame, else the error that stopped decoding (once).
-    pub(crate) fn next_item(&mut self) -> Option<Result<Vec<u8>>> {
-        match self.pending.pop_front() {
-            Some(frame) => Some(Ok(frame)),
-            None => self.error.take().map(Err),
-        }
-    }
-
-    /// Flush the trailing partial line at EOF. A complete JSON tail (a
-    /// producer that omits the final newline) is yielded; a truncated one is
-    /// unrecoverable and dropped.
-    pub(crate) fn finish(&mut self) {
-        let tail = std::mem::take(&mut self.partial);
-        match parse_stdout_line(&tail) {
-            Ok(Some(json)) => self.pending.push_back(json),
-            Ok(None) => {}
-            Err(_) => {
+            if self.line_bytes > self.max_line_bytes {
                 tracing::debug!(
-                    "Dropping truncated JSON at end of CLI stdout: {}",
-                    preview(&tail, 200)
+                    "[ProcessTransport] Dropped a message from Claude Code because its {} bytes are over the limit of {}",
+                    self.line_bytes,
+                    self.max_line_bytes
                 );
             }
+            let line = std::mem::take(&mut self.line);
+            self.line_bytes = 0;
+            self.read_line(&line);
+        }
+        self.hold(rest);
+    }
+
+    /// TS `JM.hold`.
+    fn hold(&mut self, bytes: &[u8]) {
+        self.line_bytes += bytes.len();
+        if self.line_bytes > self.max_line_bytes {
+            self.line.clear();
+        } else {
+            self.line.extend_from_slice(bytes);
         }
     }
 
-    /// Bound a single message, whether it is complete yet or not.
-    fn guard(&self, length: usize) -> Result<()> {
-        if length > self.max_buffer_size {
-            return Err(CLIJSONDecodeError::new(
-                format!(
-                    "JSON message exceeded maximum buffer size of {} bytes",
-                    self.max_buffer_size
-                ),
-                format!(
-                    "Buffer size {} exceeds limit {}",
-                    length, self.max_buffer_size
-                ),
-            )
-            .into());
+    /// `readline` and the `readMessages` loop over one `\n`-terminated line
+    /// (empty when it was dropped).
+    fn read_line(&mut self, line: &[u8]) {
+        let Some(content) = line.strip_suffix(b"\n") else {
+            return;
+        };
+        let text = String::from_utf8_lossy(content);
+        // A `\r` right before the `\n` is part of a `\r\n` terminator.
+        let text = text.strip_suffix('\r').unwrap_or(&text);
+        for line in text.split(['\r', '\u{2028}', '\u{2029}']) {
+            if crate::sessions::prompt::js_trim(line).is_empty() {
+                continue;
+            }
+            // shortcut: serde_json rejects a few lines JSON.parse accepts (a
+            // lone surrogate escape, a number past f64, nesting past 128); such
+            // a line is skipped. The router parses frames with serde_json too.
+            if serde_json::from_str::<serde_json::Value>(line).is_ok() {
+                self.pending.push_back(line.as_bytes().to_vec());
+            } else {
+                tracing::debug!("Non-JSON stdout: {line}");
+            }
         }
-        Ok(())
     }
-}
 
-fn preview(bytes: &[u8], max_chars: usize) -> String {
-    String::from_utf8_lossy(bytes)
-        .chars()
-        .take(max_chars)
-        .collect()
-}
+    /// The next decoded frame.
+    pub(crate) fn next_item(&mut self) -> Option<Vec<u8>> {
+        self.pending.pop_front()
+    }
 
-/// Parse one complete stdout line. Returns `None` for lines carrying no
-/// message (blank, or non-JSON output); errors for a corrupt JSON line.
-fn parse_stdout_line(line: &[u8]) -> Result<Option<Vec<u8>>> {
-    let line = line.trim_ascii();
-    if line.is_empty() {
-        return Ok(None);
-    }
-    if !line.starts_with(b"{") {
-        tracing::debug!(
-            "Skipping non-JSON line from CLI stdout: {}",
-            preview(line, 200)
-        );
-        return Ok(None);
-    }
-    match serde_json::from_slice::<Value>(line) {
-        Ok(_) => Ok(Some(line.to_vec())),
-        Err(error) => {
-            Err(CLIJSONDecodeError::new(String::from_utf8_lossy(line).into_owned(), error).into())
+    /// End of stdout: an unterminated tail is dropped (TS `JM._flush`).
+    pub(crate) fn finish(&mut self) {
+        if self.line_bytes > 0 {
+            tracing::debug!(
+                "[ProcessTransport] Dropped the last {} bytes of Claude Code's output because they didn't end with a newline",
+                self.line_bytes
+            );
         }
+        self.line.clear();
+        self.line_bytes = 0;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::StdoutDecoder;
-    use crate::error::ClaudeSDKError;
 
-    fn next_json(decoder: &mut StdoutDecoder) -> serde_json::Value {
-        let frame = decoder.next_item().expect("a message").expect("a frame");
-        serde_json::from_slice(&frame).unwrap()
-    }
-
-    fn next_err(decoder: &mut StdoutDecoder) -> ClaudeSDKError {
-        match decoder.next_item() {
-            Some(Err(error)) => error,
-            Some(Ok(frame)) => panic!("expected an error, got {}", String::from_utf8_lossy(&frame)),
-            None => panic!("expected an error, got nothing"),
-        }
-    }
-
-    fn is_drained(decoder: &mut StdoutDecoder) -> bool {
-        decoder.next_item().is_none()
-    }
-
-    #[test]
-    fn parses_multiple_json_lines_from_one_chunk() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push(
-            "{\"type\":\"message\",\"id\":\"msg1\"}\n\n{\"type\":\"result\",\"id\":\"res1\"}",
-        );
-
-        assert_eq!(next_json(&mut decoder)["id"], "msg1");
-        // The second line has no trailing newline yet: held until EOF.
-        assert!(is_drained(&mut decoder));
-        decoder.finish();
-        assert_eq!(next_json(&mut decoder)["id"], "res1");
-        assert!(is_drained(&mut decoder));
-    }
-
-    #[test]
-    fn parses_json_split_across_chunks() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push(r#"{"type":"assistant","#);
-        assert!(is_drained(&mut decoder));
-        decoder.push("\"message\":{\"content\":[]}}\n");
-
-        assert_eq!(next_json(&mut decoder)["type"], "assistant");
-    }
-
-    #[test]
-    fn skips_non_json_debug_lines_and_crlf() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push("[SandboxDebug] ignored\n   \n{\"type\":\"result\"}\r\n");
-
-        assert_eq!(next_json(&mut decoder)["type"], "result");
-    }
-
-    #[test]
-    fn enforces_max_buffer_size_for_incomplete_json() {
-        let mut decoder = StdoutDecoder::new(8);
-        decoder.push("{\"data\":\"too long");
-        let err = next_err(&mut decoder);
-
-        assert!(err.to_string().contains("exceeded maximum buffer size"));
-    }
-
-    #[test]
-    fn enforces_max_buffer_size_per_complete_line() {
-        let mut decoder = StdoutDecoder::new(8);
-        decoder.push("{\"data\":\"too long\"}\n");
-        match next_err(&mut decoder) {
-            ClaudeSDKError::CLIJSONDecode(err) => {
-                assert_eq!(
-                    err.line,
-                    "JSON message exceeded maximum buffer size of 8 bytes"
-                );
-                assert_eq!(
-                    err.original_error.to_string(),
-                    "Buffer size 19 exceeds limit 8"
-                );
+    /// Every frame a run of chunks yields, then EOF.
+    fn frames(limit: usize, chunks: &[&[u8]]) -> Vec<String> {
+        let mut decoder = StdoutDecoder::new(limit);
+        let mut out = Vec::new();
+        for chunk in chunks {
+            decoder.push_bytes(chunk);
+            while let Some(frame) = decoder.next_item() {
+                out.push(String::from_utf8(frame).unwrap());
             }
-            other => panic!("unexpected error: {other:?}"),
         }
-    }
-
-    #[test]
-    fn multibyte_character_split_across_reads() {
-        let mut decoder = StdoutDecoder::new(1024);
-        let line = "{\"text\":\"héllo 日本 🎉\"}\n".as_bytes();
-        // Split inside the 4-byte emoji.
-        let split = line.len() - 5;
-        decoder.push_bytes(&line[..split]);
-        assert!(is_drained(&mut decoder));
-        decoder.push_bytes(&line[split..]);
-        assert_eq!(next_json(&mut decoder)["text"], "héllo 日本 🎉");
-    }
-
-    #[test]
-    fn corrupt_line_is_an_error_not_merged_into_next_message() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push("{\"a\":\n{\"type\":\"result\"}\n");
-        let err = next_err(&mut decoder);
-        assert!(matches!(
-            err,
-            ClaudeSDKError::CLIJSONDecode(ref e) if e.line == "{\"a\":"
-        ));
-        // Decoding stops at the error.
-        assert!(is_drained(&mut decoder));
-        decoder.push("{\"type\":\"later\"}\n");
-        assert!(is_drained(&mut decoder));
-    }
-
-    #[test]
-    fn frames_before_a_corrupt_line_in_the_same_chunk_come_first() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push("{\"type\":\"assistant\"}\n{\"type\":\"result\"}\n{\"type\": oops\n");
-        assert_eq!(next_json(&mut decoder)["type"], "assistant");
-        assert_eq!(next_json(&mut decoder)["type"], "result");
-        assert!(matches!(
-            next_err(&mut decoder),
-            ClaudeSDKError::CLIJSONDecode(ref e) if e.line == "{\"type\": oops"
-        ));
-        assert!(is_drained(&mut decoder));
-    }
-
-    #[test]
-    fn frames_before_an_oversized_line_in_the_same_chunk_come_first() {
-        let mut decoder = StdoutDecoder::new(24);
-        decoder.push("{\"type\":\"result\"}\n{\"data\":\"far too long for the limit\"}\n");
-        assert_eq!(next_json(&mut decoder)["type"], "result");
-        assert!(next_err(&mut decoder)
-            .to_string()
-            .contains("exceeded maximum buffer size"));
-    }
-
-    #[test]
-    fn trailing_garbage_and_two_objects_per_line_are_errors() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push("{\"a\":1}garbage\n");
-        next_err(&mut decoder);
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push("{\"a\":1}{\"b\":2}\n");
-        next_err(&mut decoder);
-    }
-
-    #[test]
-    fn truncated_tail_at_eof_is_dropped() {
-        let mut decoder = StdoutDecoder::new(1024);
-        decoder.push("{\"type\":\"result\"}\n{\"type\":\"assis");
-        assert_eq!(next_json(&mut decoder)["type"], "result");
-        // A truncated tail must not raise.
         decoder.finish();
-        assert!(is_drained(&mut decoder));
+        assert!(decoder.next_item().is_none());
+        out
+    }
+
+    /// Expectations from TS `JM`, `readline` and `readMessages`.
+    #[test]
+    fn frames_lines_as_ts_read_messages() {
+        let emoji = "{\"t\":\"héllo 🎉\"}\n".as_bytes();
+        let cut = emoji.len() - 4; // inside the emoji
+        type Case<'a> = (usize, Vec<&'a [u8]>, Vec<&'a str>);
+        let cases: Vec<Case> = vec![
+            // Blank and non-JSON lines are skipped; a bad line is not fatal.
+            (
+                1024,
+                vec![b"[SandboxDebug] x\n  \n{\"a\":\n{\"b\":1}garbage\n{\"c\":2}\n"],
+                vec!["{\"c\":2}"],
+            ),
+            // Any JSON value is a frame, not only objects.
+            (
+                1024,
+                vec![b"[1]\n42\n\"s\"\nnull\n"],
+                vec!["[1]", "42", "\"s\"", "null"],
+            ),
+            // `\r\n` ends a line; a bare `\r`, U+2028 and U+2029 split one.
+            (
+                1024,
+                vec!["{\"a\":1}\r\n{\"b\":2}\r{\"c\":3}\u{2028}4\u{2029}5\n".as_bytes()],
+                vec!["{\"a\":1}", "{\"b\":2}", "{\"c\":3}", "4", "5"],
+            ),
+            // Whitespace JSON.parse accepts around the value is kept.
+            (1024, vec![b" {\"a\":1}\t\n"], vec![" {\"a\":1}\t"]),
+            // An unterminated tail is dropped at EOF, even a complete value.
+            (1024, vec![b"{\"a\":1}\n{\"b\":2}"], vec!["{\"a\":1}"]),
+            // A line over the limit (the `\n` counts) is dropped; the
+            // next one is not.
+            (8, vec![b"{\"a\":12}\n{\"b\":1}\n"], vec!["{\"b\":1}"]),
+            (9, vec![b"{\"a\":12}\n"], vec!["{\"a\":12}"]),
+            (8, vec![b"{\"a\":", b"12}\n[]\n"], vec!["[]"]),
+            // Chunks split anywhere, inside a character too.
+            (
+                1024,
+                vec![&emoji[..cut], &emoji[cut..]],
+                vec!["{\"t\":\"héllo 🎉\"}"],
+            ),
+            // Invalid UTF-8 becomes U+FFFD inside the string.
+            (
+                1024,
+                vec![b"{\"t\":\"a\xffb\"}\n"],
+                vec!["{\"t\":\"a\u{fffd}b\"}"],
+            ),
+        ];
+        for (limit, chunks, expected) in cases {
+            assert_eq!(frames(limit, &chunks), expected, "{chunks:?}");
+        }
     }
 }
