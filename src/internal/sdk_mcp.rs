@@ -159,10 +159,6 @@ fn id_key(id: &Value) -> String {
     serde_json::to_string(id).unwrap_or_default()
 }
 
-fn is_valid_request_id(id: &Value) -> bool {
-    id.is_string() || id.is_i64() || id.is_u64()
-}
-
 // ---------------------------------------------------------------------------
 // Control-request entry points
 // ---------------------------------------------------------------------------
@@ -300,10 +296,15 @@ async fn answer_control(
             .ok()
             .map(|response| json!({ "mcp_response": response })));
     }
-    if let Some(object) = object {
-        if let Some(method) = object.get("method").and_then(Value::as_str) {
-            handle_notification(server, method, message).await;
-        }
+    // TS hands it to the server's `onmessage`, which runs it only as a
+    // notification.
+    if kind(message) == Kind::Notification {
+        handle_notification(
+            server,
+            message["method"].as_str().unwrap_or_default(),
+            message,
+        )
+        .await;
     }
     Ok(Some(
         json!({"mcp_response": {"jsonrpc": "2.0", "result": {}, "id": 0}}),
@@ -335,33 +336,89 @@ fn js_string(value: Option<&Value>) -> String {
 /// Handle one raw JSON-RPC message for `server`. `None` for notifications and
 /// responses.
 pub(crate) async fn handle_message(server: &SimpleMCPServer, message: &Value) -> Option<Value> {
-    let Some(object) = message.as_object() else {
-        return Some(jsonrpc_error(
-            Value::Null,
-            INTERNAL_ERROR,
-            "Invalid JSON-RPC message: expected an object",
-        ));
-    };
-    let method = object.get("method").and_then(|v| v.as_str());
-    let id = object.get("id").filter(|id| is_valid_request_id(id));
-
-    let Some(method) = method else {
-        if object.contains_key("result") || object.contains_key("error") {
-            // A response to a request we never send: nothing to answer.
-            return None;
+    let method = || message["method"].as_str().unwrap_or_default();
+    match kind(message) {
+        Kind::Request => handle_request(server, message["id"].clone(), method(), message).await,
+        Kind::Notification => {
+            handle_notification(server, method(), message).await;
+            None
         }
-        return Some(jsonrpc_error(
-            object.get("id").cloned().unwrap_or(Value::Null),
-            INTERNAL_ERROR,
-            "Invalid JSON-RPC message: expected a request, notification or response",
-        ));
-    };
+        // TS `_onresponse` (no request of ours waits) or `onerror`: no
+        // answer.
+        Kind::Response | Kind::Unknown => None,
+    }
+}
 
-    let Some(id) = id else {
-        handle_notification(server, method, message).await;
-        return None;
+/// What TS `Protocol` (`pI.connect`'s `onmessage`) takes a message for.
+#[derive(PartialEq)]
+enum Kind {
+    Response,
+    Request,
+    Notification,
+    Unknown,
+}
+
+/// The MCP JSON-RPC schemas TS checks with zod 4: `RD`/`OD` (a response or
+/// an error), `_q` (a request), `Sq` (a notification). Each is strict (no
+/// other keys) and needs `jsonrpc: "2.0"`; an id is a string or a safe
+/// integer; `params`, `result` and `_meta` are objects (`bD`: a
+/// `progressToken` id and a related task with a string `taskId`).
+fn kind(message: &Value) -> Kind {
+    let Some(object) = message.as_object() else {
+        return Kind::Unknown;
     };
-    handle_request(server, id.clone(), method, message).await
+    let only = |keys: &[&str]| object.keys().all(|key| keys.contains(&key.as_str()));
+    let is_id = |id: &Value| {
+        id.is_string()
+            || id
+                .as_f64()
+                .is_some_and(|n| n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0)
+    };
+    let meta_ok = |holder: &Map<String, Value>| match holder.get("_meta") {
+        None => true,
+        Some(Value::Object(meta)) => {
+            meta.get("progressToken").is_none_or(is_id)
+                && meta
+                    .get("io.modelcontextprotocol/related-task")
+                    .is_none_or(|task| task.get("taskId").is_some_and(Value::is_string))
+        }
+        Some(_) => false,
+    };
+    let params_ok = || match object.get("params") {
+        None => true,
+        Some(Value::Object(params)) => meta_ok(params),
+        Some(_) => false,
+    };
+    if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return Kind::Unknown;
+    }
+    let id = object.get("id");
+    let response = only(&["jsonrpc", "id", "result"])
+        && id.is_some_and(is_id)
+        && matches!(object.get("result"), Some(Value::Object(result)) if meta_ok(result));
+    let error = only(&["jsonrpc", "id", "error"])
+        && id.is_none_or(is_id)
+        && object.get("error").is_some_and(|error| {
+            error.is_object()
+                && error
+                    .get("code")
+                    .is_some_and(|code| is_id(code) && !code.is_string())
+                && error.get("message").is_some_and(Value::is_string)
+        });
+    let method = object.get("method").is_some_and(Value::is_string);
+    if response || error {
+        Kind::Response
+    } else if only(&["jsonrpc", "id", "method", "params"])
+        && id.is_some_and(is_id)
+        && method
+        && params_ok()
+    {
+        Kind::Request
+    } else if only(&["jsonrpc", "method", "params"]) && method && params_ok() {
+        Kind::Notification
+    } else {
+        Kind::Unknown
+    }
 }
 
 async fn handle_notification(server: &SimpleMCPServer, method: &str, message: &Value) {

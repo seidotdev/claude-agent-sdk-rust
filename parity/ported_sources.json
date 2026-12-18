@@ -4795,7 +4795,7 @@
   },
   {
    "label": "Protocol (MCP)",
-   "rust": "src/internal/sdk_mcp.rs::handle_request, src/internal/sdk_mcp.rs::handle_notification",
+   "rust": "src/internal/sdk_mcp.rs::{handle_request, handle_notification, kind}",
    "module": "sdk.mjs",
    "ts": "pI",
    "anchor": [

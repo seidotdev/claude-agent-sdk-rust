@@ -278,9 +278,18 @@ async fn every_notification_is_acknowledged_without_a_jsonrpc_reply() {
     // A JSON-RPC response from the client gets no reply either.
     let response = json!({"jsonrpc": "2.0", "id": 4, "result": {}});
     assert_eq!(server.handle_message(&response).await, None);
-    // A frame whose id is not a valid JSON-RPC id reads as a notification.
-    let odd = json!({"jsonrpc": "2.0", "id": 2.5, "method": "tools/list"});
-    assert_eq!(server.handle_message(&odd).await, None);
+    // TS's zod schemas are strict: a frame with an id that is not a string
+    // or safe integer, no `jsonrpc: "2.0"`, another key, or `params` that
+    // is not an object is neither run nor answered.
+    for odd in [
+        json!({"jsonrpc": "2.0", "id": 2.5, "method": "tools/list"}),
+        json!({"id": 5, "method": "ping"}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "ping", "extra": 1}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "ping", "params": null}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "ping", "params": {"_meta": {"progressToken": null}}}),
+    ] {
+        assert_eq!(server.handle_message(&odd).await, None, "{odd}");
+    }
 
     let servers = servers(server);
     let ack = answer_mcp_message(
