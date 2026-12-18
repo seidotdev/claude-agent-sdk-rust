@@ -539,6 +539,8 @@ pub(crate) fn process_env() -> HashMap<String, String> {
         .filter(|(key, _)| {
             key != "CLAUDECODE"
                 && key != "CLAUDE_CODE_ENTRYPOINT"
+                // TS overwrites process.env's copy with its own version before it inherits it.
+                && key != "CLAUDE_AGENT_SDK_VERSION"
                 && !HIDDEN_OPTION_ENVS
                     .iter()
                     .any(|name| key.eq_ignore_ascii_case(name))
@@ -1317,6 +1319,8 @@ mod tests {
         // Only this test reads these names.
         std::env::set_var("SEI_SDK_ENV_TEST_PARENT", "inherited");
         std::env::set_var("CLAUDE_CODE_QUESTION_EXTENDED", "1");
+        // As an outer SDK session sets it; process_env() drops it for every test.
+        std::env::set_var("CLAUDE_AGENT_SDK_VERSION", "0.0.1-outer");
         // No PATH in the child: only absolute paths and shell builtins.
         let (dir, script) = fake_cli(&format!(
             "/usr/bin/env > \"${{0%/*}}/env.txt\"\nprintf '%s\\n' '{RESULT_LINE}'\n"
@@ -1343,6 +1347,10 @@ mod tests {
         );
         assert!(has_key(&lines, "PATH"));
         assert!(!has_key(&lines, "CLAUDE_CODE_QUESTION_EXTENDED"));
+        assert!(has(
+            &lines,
+            &format!("CLAUDE_AGENT_SDK_VERSION={}", env!("CARGO_PKG_VERSION"))
+        ));
 
         // Explicit: replaces everything; the SDK still adds its own.
         let lines = spawned_env(

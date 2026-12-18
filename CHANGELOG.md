@@ -319,6 +319,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An inherited `CLAUDE_AGENT_SDK_VERSION` (set by an outer SDK session) no longer reaches the
+  CLI: the CLI gets this crate's version, as TS does. An explicit `env`/`env_var` value still wins.
 - `thinking` `enabled` without a budget now sends `--thinking adaptive` (it sent
   nothing), and `max_thinking_tokens = 0` sends `--thinking disabled` (it sent
   `--max-thinking-tokens 0`), as TS does.
