@@ -4397,6 +4397,324 @@
    ],
    "fingerprint": "866e4cf6b12101e2",
    "deep": "338e2c39e0eae0cf"
+  },
+  {
+   "label": "kie",
+   "rust": "src/internal/session_resume.rs::materialize, copy_auth_files",
+   "module": "sdk.mjs",
+   "ts": "kie",
+   "anchor": [
+    "cowork_settings.json",
+    "hybrid-settings"
+   ],
+   "fingerprint": "3c98e73952dcab99",
+   "deep": "2a799d466e3cea1b"
+  },
+  {
+   "label": "Zpt",
+   "rust": "src/internal/session_resume.rs::materialize_subkeys, is_safe_subpath",
+   "module": "sdk.mjs",
+   "ts": "Zpt",
+   "anchor": [
+    "[SessionStore] skipping unsafe subpath from listSubkeys: "
+   ],
+   "fingerprint": "c5123e6779c4ba85",
+   "deep": "51595d312c958246"
+  },
+  {
+   "label": "lft",
+   "rust": "src/internal/session_resume.rs::materialize_resume_session, apply_materialized_options",
+   "module": "sdk.mjs",
+   "ts": "lft",
+   "anchor": [
+    ".updateResume(",
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+   ],
+   "fingerprint": "aa3482096762f297",
+   "deep": "7d2fbbb07b56f2e5"
+  },
+  {
+   "label": "vie",
+   "rust": "src/internal/session_resume.rs::materialize_resume_session",
+   "module": "sdk.mjs",
+   "ts": "vie",
+   "anchor": [
+    "Options.continue with sessionStore requires store.listSessions to be implemented",
+    "WarmQuery.query() can only be called once"
+   ],
+   "fingerprint": "3af6f28856e60ba4",
+   "deep": "7dee8475f9c57776"
+  },
+  {
+   "label": "Vpt",
+   "rust": "src/internal/session_resume.rs::RESUME_SETTINGS_STRIPPED_KEYS",
+   "module": "sdk.mjs",
+   "ts": "Vpt",
+   "anchor": [
+    "[\"enabledPlugins\",\"extraKnownMarketplaces\",\"additionalMarketplaces\"]"
+   ],
+   "fingerprint": "0038b80471570dc9",
+   "deep": "dc4c6cd5526ed34f"
+  },
+  {
+   "label": "bie",
+   "rust": "src/internal/session_resume.rs::strip_settings_for_resume",
+   "module": "sdk.mjs",
+   "ts": "bie",
+   "anchor": [
+    {
+     "ref": "Vpt"
+    },
+    ".CLAUDE_CONFIG_DIR"
+   ],
+   "fingerprint": "2bc0771f11c3469e",
+   "deep": "7ff603f8d9542916"
+  },
+  {
+   "label": "Ypt",
+   "rust": "src/internal/session_resume.rs::redact_credentials",
+   "module": "sdk.mjs",
+   "ts": "Ypt",
+   "anchor": [
+    "chatHistoryOauth",
+    ".binding.cloud"
+   ],
+   "fingerprint": "dff3f028b1dd03b0",
+   "deep": "52509cfd6fda65a2"
+  },
+  {
+   "label": "Cu",
+   "rust": "src/internal/session_resume.rs::copy_if_present",
+   "module": "sdk.mjs",
+   "ts": "Cu",
+   "anchor": [
+    "sessionStore resume: skipping ",
+    "{mode:384});else await "
+   ],
+   "fingerprint": "d98d3c3ec7d7d8c2",
+   "deep": "1907960c2b7e37fc"
+  },
+  {
+   "label": "sft",
+   "rust": "src/internal/session_resume.rs::RETRIED_REMOVE_ERRORS",
+   "module": "sdk.mjs",
+   "ts": "sft",
+   "anchor": [
+    "\"EBUSY\",\"EMFILE\",\"ENFILE\",\"ENOTEMPTY\",\"EPERM\""
+   ],
+   "fingerprint": "1f481b9cef747bcc",
+   "deep": "9e227fdaccfa991d"
+  },
+  {
+   "label": "cR",
+   "rust": "src/internal/session_resume.rs::MaterializedResume::cleanup",
+   "module": "sdk.mjs",
+   "ts": "cR",
+   "anchor": [
+    {
+     "ref": "sft"
+    },
+    "recursive:!0,force:!0"
+   ],
+   "fingerprint": "ac919d13c870844a",
+   "deep": "b2af2777619900c0"
+  },
+  {
+   "label": "qpt",
+   "rust": "src/internal/keychain.rs::read_credentials",
+   "module": "sdk.mjs",
+   "ts": "qpt",
+   "anchor": [
+    {
+     "ref": "hie"
+    },
+    {
+     "ref": "Cie"
+    }
+   ],
+   "fingerprint": "8c014b5198a9bdc6",
+   "deep": "518a878605a3cb73"
+  },
+  {
+   "label": "Cie",
+   "rust": "src/internal/keychain.rs::security",
+   "module": "sdk.mjs",
+   "ts": "Cie",
+   "anchor": [
+    "find-generic-password"
+   ],
+   "fingerprint": "d5b3b747bcf75661",
+   "deep": "cf5548c71edaad80"
+  },
+  {
+   "label": "gie",
+   "rust": "src/internal/keychain.rs::service_name",
+   "module": "sdk.mjs",
+   "ts": "gie",
+   "anchor": [
+    "Claude Code",
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+   ],
+   "fingerprint": "611b99806f1f1e9f",
+   "deep": "a00409e0b6e17eda"
+  },
+  {
+   "label": "mie",
+   "rust": "src/internal/keychain.rs::keychain_account",
+   "module": "sdk.mjs",
+   "ts": "mie",
+   "anchor": [
+    "claude-code-user"
+   ],
+   "fingerprint": "fe3993790e524e47",
+   "deep": "8f788dcfe7dfb7fd"
+  },
+  {
+   "label": "hie",
+   "rust": "src/internal/keychain.rs::merge_item",
+   "module": "sdk.mjs",
+   "ts": "hie",
+   "anchor": [
+    "isPartial",
+    ".slotInUse.key"
+   ],
+   "fingerprint": "e5e575b51bb67f6e",
+   "deep": "b6cf1f2eb1f1219b"
+  },
+  {
+   "label": "pie",
+   "rust": "src/internal/keychain.rs::merge_sections",
+   "module": "sdk.mjs",
+   "ts": "pie",
+   "anchor": [
+    "===\"pluginSecrets\""
+   ],
+   "fingerprint": "887f4d47e4dbccf2",
+   "deep": "30d15d478d5049c9"
+  },
+  {
+   "label": "cie",
+   "rust": "src/internal/keychain.rs::decrypt",
+   "module": "sdk.mjs",
+   "ts": "cie",
+   "anchor": [
+    "setAuthTag"
+   ],
+   "fingerprint": "79f6e6804e241fbb",
+   "deep": "69dcbcf92c1f2efd"
+  },
+  {
+   "label": "bU",
+   "rust": "src/internal/keychain.rs::section_kind",
+   "module": "sdk.mjs",
+   "ts": "bU",
+   "anchor": [
+    "startsWith(\"trusted\")"
+   ],
+   "fingerprint": "0b3f0c44f77fc489",
+   "deep": "cdb02d3d6fbe8cea"
+  },
+  {
+   "label": "Cpt",
+   "rust": "src/internal/keychain.rs::section_kind",
+   "module": "sdk.mjs",
+   "ts": "Cpt",
+   "anchor": [
+    "organizationMoves"
+   ],
+   "fingerprint": "e4ebbbf4bf7f662b",
+   "deep": "49521452ee024e96"
+  },
+  {
+   "label": "iie",
+   "rust": "src/internal/keychain.rs::member_digest",
+   "module": "sdk.mjs",
+   "ts": "iie",
+   "anchor": [
+    "\"organizationStays\").map("
+   ],
+   "fingerprint": "a9560e3a658e0967",
+   "deep": "6514aeafc8e54e9b"
+  },
+  {
+   "label": "aR",
+   "rust": "src/internal/keychain.rs::overflow_pointer",
+   "module": "sdk.mjs",
+   "ts": "aR",
+   "anchor": [
+    "?.keychainOverflow;return "
+   ],
+   "fingerprint": "f932d44db36348fa",
+   "deep": "371630a4801398ec"
+  },
+  {
+   "label": "lR",
+   "rust": "src/internal/keychain.rs::without_pointer",
+   "module": "sdk.mjs",
+   "ts": "lR",
+   "anchor": [
+    "keychainOlderVersionAt:"
+   ],
+   "fingerprint": "5777c43dc95f42d9",
+   "deep": "757246bdc700d5bf"
+  },
+  {
+   "label": "zn",
+   "rust": "src/session_store.rs::store_project_key",
+   "module": "sdk.mjs",
+   "ts": "zn",
+   "anchor": [
+    ".CLAUDE_CONFIG_DIR?",
+    ".CLAUDE_CODE_PROJECT_DIR_NAME):void 0)??"
+   ],
+   "fingerprint": "226f07703f27b1c3",
+   "deep": "9ec2cfcfa305425b"
+  },
+  {
+   "label": "dT",
+   "rust": "src/internal/transcript_mirror.rs::TranscriptMirrorBatcher",
+   "module": "sdk.mjs",
+   "ts": "dT",
+   "anchor": [
+    "[TranscriptMirrorBatcher] onError callback threw"
+   ],
+   "fingerprint": "1aebc83658ee4f71",
+   "deep": "0044f4bdc11217f4"
+  },
+  {
+   "label": "AU",
+   "rust": "src/session_store.rs::file_path_to_session_key",
+   "module": "sdk.mjs",
+   "ts": "AU",
+   "anchor": [
+    "===\"..\"",
+    "length>=4",
+    ".replace(/\\.jsonl$/,\"\")"
+   ],
+   "fingerprint": "3109e703f5cb2093",
+   "deep": "6300cf4002bd8e00"
+  },
+  {
+   "label": "fP",
+   "rust": "src/session_store.rs::InMemorySessionStore",
+   "module": "sdk.mjs",
+   "ts": "fP",
+   "anchor": [
+    "Math.max(Date.now(),this.lastMtime+1)"
+   ],
+   "fingerprint": "46d5c414723a140d",
+   "deep": "380286ba8d772d99"
+  },
+  {
+   "label": "pse",
+   "rust": "src/internal/session_store_validation.rs::validate_session_store_options",
+   "module": "sdk.mjs",
+   "ts": "pse",
+   "anchor": [
+    "supportedDialogKinds requires an onUserDialog callback"
+   ],
+   "fingerprint": "c37874916a7ca827",
+   "deep": "ff26fae746eb4483"
   }
  ]
 }

@@ -374,6 +374,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name that cannot be read, or a managed folder on a share leaves the file
   unverified, so it is held. Before, the link was resolved with `realpath`
   alone.
+- Session-store resume follows TS `kie` / `lft` (it followed the Python SDK).
+  **Breaking:** `continue_conversation` resumes the newest listed session as
+  is (a sidechain is no longer skipped). The temp tree is
+  `<tmpdir>/claude-resume-<uuid>/.claude/claude-resume-<8 hex>` (new
+  `MaterializedResume::root`, removed with TS's retries); the CLI also gets
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR`, and the project key honours
+  `CLAUDE_CODE_PROJECT_DIR_NAME` (TS `zn`). Store errors pass through and
+  timeouts use TS's text (`SessionStore.load() timed out after <ms>ms for
+  session <id>`). An unreadable credentials file, or a failed write of it,
+  now fails the resume. Redaction also drops the refresh token of
+  `hybridOauth` and of a cloud-bound `hybridGatewayIdp`, and the whole
+  `chatHistoryOauth`; a falsy `refreshToken` stays. The resume also copies
+  `.config.json`, `.claude-<env>-oauth.json` and `state/hybrid-settings*.json`;
+  `.claude.json` keeps its mode; `additionalMarketplaces` is stripped from
+  settings. A subagent subpath is checked as TS `Zpt` does (lexically: `.`
+  segments pass). Files are written with `JSON.stringify` output. On macOS the
+  Keychain read uses TS's service name (`gie`), account (`mie`) and merges an
+  encrypted overflow item (`hie`/`pie`/`cie`; new `aes-gcm` dependency).
+- The transcript mirror follows TS `dT`: its byte threshold counts UTF-16 units
+  of `JSON.stringify(entries)`, an empty frame is still appended, a timeout is
+  reported as `SessionStore.append() timed out after <ms>ms for <filePath>`
+  and not retried, and the projects folder is not NFC-normalized (TS `vU`).
+  A session store with a custom transport logs TS's warning.
+- `file_path_to_session_key` strips one `.jsonl` suffix, not every one (TS
+  `AU`).
+- `InMemorySessionStore` lists in insertion order, keys summaries as TS does,
+  and keeps mtimes rising across `clear()` (TS `fP`).
+- **Breaking:** option-validation errors use TS's messages and order (TS
+  `pse`); an empty `resume` no longer satisfies the `continue` check.
 
 ## [0.5.1] - 2026-11-26
 
