@@ -306,6 +306,37 @@ pub fn project_key_for_directory(directory: Option<&Path>) -> String {
     ))
 }
 
+/// TS `zn`: the store project key for `directory` (already absolute):
+/// `CLAUDE_CODE_PROJECT_DIR_NAME` when a config dir is set and the name is
+/// valid (TS `fO`), else the sanitized real path. `env` (an explicit
+/// `options.env`) replaces the process environment.
+pub(crate) fn store_project_key(directory: &Path, env: Option<&HashMap<String, String>>) -> String {
+    let var = |name: &str| match env {
+        Some(env) => env.get(name).cloned(),
+        None => std::env::var(name).ok(),
+    };
+    let fixed = var("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .and_then(|_| var("CLAUDE_CODE_PROJECT_DIR_NAME"))
+        .filter(|name| {
+            let lower = name.to_ascii_lowercase();
+            let device = ["con", "prn", "aux", "nul"].contains(&lower.as_str())
+                || (lower.len() == 4
+                    && (lower.starts_with("com") || lower.starts_with("lpt"))
+                    && lower.as_bytes()[3].is_ascii_digit());
+            (1..=64).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                && !device
+        });
+    fixed.unwrap_or_else(|| {
+        sanitize_path(&crate::sessions::paths::canonicalize_path(
+            &directory.to_string_lossy(),
+        ))
+    })
+}
+
 /// Derive a [`SessionKey`] from a transcript file path.
 ///
 /// Main transcripts: `<projects_dir>/<project_key>/<session_id>.jsonl`;

@@ -73,6 +73,7 @@ pub mod internal {
     pub mod client_app;
     pub mod control;
     pub(crate) mod delivery;
+    mod keychain;
     pub mod message_parser;
     pub mod parser;
     pub mod protocol;

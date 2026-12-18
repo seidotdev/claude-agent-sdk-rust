@@ -31,6 +31,7 @@ futures = "0.3"
 regex = "1"
 regress = "0.12"
 sha2 = "0.10"
+aes-gcm = "0.10"
 url = "2"
 dirs = "5"
 opentelemetry = { version = "0.32", optional = true }

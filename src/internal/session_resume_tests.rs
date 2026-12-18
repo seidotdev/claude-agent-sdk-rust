@@ -1,6 +1,6 @@
 use super::session_resume::{
     apply_materialized_options, copy_auth_files, is_safe_subpath, materialize_resume_session,
-    redact_refresh_token, strip_settings_for_resume,
+    redact_credentials, strip_settings_for_resume,
 };
 use crate::session_store::{
     project_key_for_directory, InMemorySessionStore, SessionKey, SessionListSubkeysKey,
@@ -102,6 +102,16 @@ async fn resume_temp_dir_is_private_and_subkeys_keep_extension_suffix() {
         .to_string_lossy()
         .to_string();
     assert!(name.starts_with("claude-resume-"), "{name}");
+    // TS `kie`: `<tmpdir>/claude-resume-<uuid>/.claude/claude-resume-<uuid[..8]>`.
+    let root_name = materialized.root.file_name().unwrap().to_string_lossy();
+    assert_eq!(root_name.len(), "claude-resume-".len() + 36, "{root_name}");
+    assert_eq!(
+        materialized.config_dir,
+        materialized.root.join(".claude").join(format!(
+            "claude-resume-{}",
+            &root_name["claude-resume-".len()..][..8]
+        ))
+    );
     let project_dir = materialized.config_dir.join("projects").join(&project_key);
     let main = project_dir.join(format!("{session_id}.jsonl"));
     // Standard JSON: non-ASCII is written as raw UTF-8.
@@ -127,6 +137,7 @@ async fn resume_temp_dir_is_private_and_subkeys_keep_extension_suffix() {
     }
 
     materialized.cleanup().await;
+    assert!(!materialized.root.exists());
     let _ = tokio::fs::remove_dir_all(cwd).await;
 }
 
@@ -162,13 +173,9 @@ async fn list_subkeys_errors_abort_resume_and_unsupported_stores_skip_it() {
             .build();
         let result = materialize_resume_session(&options).await;
         if supports {
+            // TS `Zpt` lets the store's own error through.
             let err = result.unwrap_err().to_string();
-            assert!(
-                err.contains(&format!(
-                    "SessionStore.list_subkeys() for session {session_id} failed"
-                )),
-                "{err}"
-            );
+            assert!(err.contains("subkeys down"), "{err}");
         } else {
             result.unwrap().expect("materialized").cleanup().await;
         }
@@ -178,20 +185,26 @@ async fn list_subkeys_errors_abort_resume_and_unsupported_stores_skip_it() {
 
 #[tokio::test]
 async fn copy_auth_files_seeds_credentials_claude_json_and_stripped_settings() {
+    // Expected files follow TS `kie`: `Ypt` for credentials, `Cu` (a
+    // `copyFile`, which keeps the source mode) for the rest, `bie` for the
+    // settings.
     let root = std::env::temp_dir().join(format!("claude-rust-auth-{}", uuid::Uuid::new_v4()));
     let source = root.join("source");
     let dest = root.join("dest");
-    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(source.join("state")).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
     std::fs::write(
         source.join(".credentials.json"),
-        r#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"}}"#,
+        r#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"},"chatHistoryOauth":{"x":1}}"#,
     )
     .unwrap();
     std::fs::write(source.join(".claude.json"), "{\"x\": 1}").unwrap();
+    std::fs::write(source.join(".claude-custom-oauth.json"), "custom").unwrap();
+    std::fs::write(source.join(".config.json"), "config").unwrap();
+    std::fs::write(source.join("state/hybrid-settings.json"), "hybrid").unwrap();
     std::fs::write(
         source.join("settings.json"),
-        r#"{"apiKeyHelper":"helper","enabledPlugins":{"p":true},"env":{"CLAUDE_CONFIG_DIR":"/x","A":"b"}}"#,
+        r#"{"apiKeyHelper":"helper","enabledPlugins":{"p":true},"additionalMarketplaces":{},"env":{"CLAUDE_CONFIG_DIR":"/x","A":"b"}}"#,
     )
     .unwrap();
     std::fs::write(source.join("cowork_settings.json"), "{ \"keep\": true }").unwrap();
@@ -201,33 +214,33 @@ async fn copy_auth_files_seeds_credentials_claude_json_and_stripped_settings() {
         source.to_string_lossy().to_string(),
     );
 
-    copy_auth_files(&dest, Some(&env)).await;
+    copy_auth_files(&dest, Some(&env)).await.unwrap();
 
+    let read = |name: &str| std::fs::read_to_string(dest.join(name)).unwrap();
     assert_eq!(
-        std::fs::read_to_string(dest.join(".credentials.json")).unwrap(),
+        read(".credentials.json"),
         r#"{"claudeAiOauth":{"accessToken":"a"}}"#
     );
+    assert_eq!(read(".claude.json"), "{\"x\": 1}");
+    assert_eq!(read(".claude-custom-oauth.json"), "custom");
+    assert_eq!(read(".config.json"), "config");
+    assert_eq!(read("state/hybrid-settings.json"), "hybrid");
     assert_eq!(
-        std::fs::read_to_string(dest.join(".claude.json")).unwrap(),
-        "{\"x\": 1}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(dest.join("settings.json")).unwrap(),
+        read("settings.json"),
         r#"{"apiKeyHelper":"helper","env":{"A":"b"}}"#
     );
     // Nothing stripped: original bytes are kept.
-    assert_eq!(
-        std::fs::read_to_string(dest.join("cowork_settings.json")).unwrap(),
-        "{ \"keep\": true }"
-    );
+    assert_eq!(read("cowork_settings.json"), "{ \"keep\": true }");
     #[cfg(unix)]
-    for name in [
-        ".credentials.json",
-        ".claude.json",
-        "settings.json",
-        "cowork_settings.json",
-    ] {
-        assert_eq!(mode(&dest.join(name)), 0o600, "{name}");
+    {
+        for name in [".credentials.json", "settings.json", "cowork_settings.json"] {
+            assert_eq!(mode(&dest.join(name)), 0o600, "{name}");
+        }
+        assert_eq!(
+            mode(&dest.join(".claude.json")),
+            mode(&source.join(".claude.json"))
+        );
+        assert_eq!(mode(&dest.join("state")), 0o700);
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -235,20 +248,35 @@ async fn copy_auth_files_seeds_credentials_claude_json_and_stripped_settings() {
 #[test]
 fn settings_strip_and_credential_redaction() {
     // BOM-prefixed settings parse; non-object / invalid content is untouched.
-    let bom = b"\xef\xbb\xbf{\"extraKnownMarketplaces\":{},\"a\":1}";
-    assert_eq!(strip_settings_for_resume(bom), b"{\"a\":1}".to_vec());
+    let bom = b"\xef\xbb\xbf{\"extraKnownMarketplaces\":{},\"b\":1,\"2\":0}";
+    // `JSON.stringify` puts integer keys first.
+    assert_eq!(
+        strip_settings_for_resume(bom),
+        b"{\"2\":0,\"b\":1}".to_vec()
+    );
     assert_eq!(strip_settings_for_resume(b"[1]"), b"[1]".to_vec());
     assert_eq!(strip_settings_for_resume(b"{bad"), b"{bad".to_vec());
     assert_eq!(
         strip_settings_for_resume(b"{\"env\": \"not-an-object\"}"),
         b"{\"env\": \"not-an-object\"}".to_vec()
     );
-    // Only rewritten when a refreshToken is present.
+    // TS `Ypt`: rewritten only when something is removed; a falsy
+    // refreshToken stays; a gateway IdP loses its token only when bound to
+    // the cloud.
+    for unchanged in [
+        r#"{"claudeAiOauth":{"accessToken":"a"}}"#,
+        r#"{"claudeAiOauth":{"refreshToken":""}}"#,
+        r#"{"hybridGatewayIdp":{"refreshToken":"r","binding":{"cloud":false}}}"#,
+        "not json",
+    ] {
+        assert_eq!(redact_credentials(unchanged), unchanged);
+    }
     assert_eq!(
-        redact_refresh_token(r#"{"claudeAiOauth":{"accessToken":"a"}}"#),
-        None
+        redact_credentials(
+            r#"{"hybridOauth":{"refreshToken":"r"},"hybridGatewayIdp":{"refreshToken":"r","binding":{"cloud":"x"}}}"#
+        ),
+        r#"{"hybridOauth":{},"hybridGatewayIdp":{"binding":{"cloud":"x"}}}"#
     );
-    assert_eq!(redact_refresh_token("not json"), None);
 }
 
 fn entry(content: &str) -> SessionStoreEntry {
@@ -288,10 +316,14 @@ impl SessionStore for HangingSubkeyStore {
         let dir = std::fs::read_dir(std::env::temp_dir())
             .unwrap()
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .find(|path| {
-                path.file_name()
+            .find(|root| {
+                root.file_name()
                     .is_some_and(|name| name.to_string_lossy().starts_with("claude-resume-"))
-                    && path.join(&self.transcript).exists()
+                    && std::fs::read_dir(root.join(".claude")).is_ok_and(|mut dirs| {
+                        dirs.any(|dir| {
+                            dir.is_ok_and(|dir| dir.path().join(&self.transcript).exists())
+                        })
+                    })
             });
         *self.found.lock().unwrap() = dir;
         futures::future::pending::<()>().await;
@@ -371,6 +403,7 @@ async fn materializes_explicit_resume_to_temp_config_dir() {
         .unwrap();
     let options = ClaudeAgentOptions::builder()
         .cwd(cwd.to_string_lossy().to_string())
+        .env_var("CLAUDE_CONFIG_DIR", "/caller/config")
         .session_store(store)
         .resume(session_id.clone())
         .build();
@@ -394,22 +427,26 @@ async fn materializes_explicit_resume_to_temp_config_dir() {
     let applied = apply_materialized_options(&options, &materialized);
     assert_eq!(applied.resume.as_deref(), Some(session_id.as_str()));
     assert!(!applied.continue_conversation);
+    let env = applied.env.as_ref().unwrap();
     assert_eq!(
-        applied
-            .env
-            .as_ref()
-            .and_then(|env| env.get("CLAUDE_CONFIG_DIR"))
-            .map(String::as_str),
+        env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
         Some(materialized.config_dir.to_string_lossy().as_ref())
+    );
+    // TS `lft`: the caller's config dir keeps naming the Keychain item.
+    assert_eq!(
+        env.get("CLAUDE_SECURESTORAGE_CONFIG_DIR")
+            .map(String::as_str),
+        Some("/caller/config")
     );
 
     materialized.cleanup().await;
-    assert!(!materialized.config_dir.exists());
+    assert!(!materialized.root.exists());
     let _ = tokio::fs::remove_dir_all(cwd).await;
 }
 
 #[tokio::test]
-async fn materializes_continue_from_newest_non_sidechain_session() {
+async fn continue_resumes_the_newest_session_even_a_sidechain() {
+    // TS `lft` takes the newest listed session as is.
     let cwd =
         std::env::temp_dir().join(format!("claude-rust-continue-cwd-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&cwd).await.unwrap();
@@ -434,7 +471,7 @@ async fn materializes_continue_from_newest_non_sidechain_session() {
         .append(
             SessionKey {
                 project_key,
-                session_id: sidechain_id,
+                session_id: sidechain_id.clone(),
                 subpath: None,
             },
             vec![sidechain],
@@ -443,6 +480,11 @@ async fn materializes_continue_from_newest_non_sidechain_session() {
         .unwrap();
     let options = ClaudeAgentOptions::builder()
         .cwd(cwd.to_string_lossy().to_string())
+        // Keeps the real ~/.claude and Keychain out of the test.
+        .env_var(
+            "CLAUDE_CONFIG_DIR",
+            cwd.join("no-such-config").to_string_lossy().to_string(),
+        )
         .session_store(store)
         .continue_conversation(true)
         .build();
@@ -452,7 +494,7 @@ async fn materializes_continue_from_newest_non_sidechain_session() {
         .unwrap()
         .expect("materialized");
 
-    assert_eq!(materialized.resume_session_id, main_id);
+    assert_eq!(materialized.resume_session_id, sidechain_id);
     materialized.cleanup().await;
     let _ = tokio::fs::remove_dir_all(cwd).await;
 }
@@ -494,6 +536,11 @@ async fn materializes_safe_subkeys_and_metadata_sidecars() {
         .unwrap();
     let options = ClaudeAgentOptions::builder()
         .cwd(cwd.to_string_lossy().to_string())
+        // Keeps the real ~/.claude and Keychain out of the test.
+        .env_var(
+            "CLAUDE_CONFIG_DIR",
+            cwd.join("no-such-config").to_string_lossy().to_string(),
+        )
         .session_store(store)
         .resume(session_id.clone())
         .build();
@@ -537,20 +584,29 @@ async fn rejects_invalid_resume_id_without_materializing() {
 
 #[test]
 fn validates_subpaths() {
+    // TS `Zpt`: relative, no `..` segment, and `<subpath>.jsonl` under the
+    // session dir; `.` segments, a NUL or a drive prefix pass on POSIX.
     let session_dir =
         std::env::temp_dir().join(format!("claude-rust-subpath-{}", uuid::Uuid::new_v4()));
-    assert!(is_safe_subpath("subagents/agent-1", &session_dir));
-    assert!(is_safe_subpath(
+    for safe in [
+        "subagents/agent-1",
         "subagents/workflows/run-1/agent-a.b",
-        &session_dir
-    ));
-    assert!(!is_safe_subpath("", &session_dir));
-    assert!(!is_safe_subpath("../escape", &session_dir));
-    assert!(!is_safe_subpath("subagents/./agent-1", &session_dir));
-    assert!(!is_safe_subpath("subagents\\..\\escape", &session_dir));
-    assert!(!is_safe_subpath("/absolute", &session_dir));
-    assert!(!is_safe_subpath("\\absolute", &session_dir));
-    assert!(!is_safe_subpath("C:\\escape", &session_dir));
-    assert!(!is_safe_subpath("C:escape", &session_dir));
-    assert!(!is_safe_subpath("sub\0agents", &session_dir));
+        "subagents/./agent-1",
+        ".",
+    ] {
+        assert!(is_safe_subpath(safe, &session_dir), "{safe}");
+    }
+    for unsafe_path in [
+        "",
+        "../escape",
+        "subagents\\..\\escape",
+        "/absolute",
+        "a/..",
+    ] {
+        assert!(!is_safe_subpath(unsafe_path, &session_dir), "{unsafe_path}");
+    }
+    #[cfg(unix)]
+    for posix_safe in ["\\absolute", "C:\\escape", "C:escape", "sub\0agents"] {
+        assert!(is_safe_subpath(posix_safe, &session_dir), "{posix_safe:?}");
+    }
 }
