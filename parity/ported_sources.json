@@ -3754,7 +3754,7 @@
   },
   {
    "label": "Ce (sessions)",
-   "rust": "src/sessions/chain.rs::env_flag",
+   "rust": "src/sessions/chain.rs::env_flag, src/internal/transport.rs::env_flag",
    "module": "sdk.mjs",
    "ts": "Ce",
    "anchor": [
@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -4814,6 +4814,177 @@
    ],
    "fingerprint": "3128ccac3efd7d5c",
    "deep": "89deae6157982bba"
+  },
+  {
+   "label": "nU",
+   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args",
+   "module": "sdk.mjs",
+   "ts": "nU",
+   "anchor": [
+    "[ProcessTransport] Dropping write to ended stdin stream"
+   ],
+   "fingerprint": "69cac8d36100fca7",
+   "deep": "0138dba567175ec2"
+  },
+  {
+   "label": "vU",
+   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options",
+   "module": "sdk.mjs",
+   "ts": "vU",
+   "anchor": [
+    "CLAUDE_CODE_SDK_READS_STARTUP_MARKS"
+   ],
+   "fingerprint": "7b210ded3e25b539",
+   "deep": "6bcba4ed15c5f17f"
+  },
+  {
+   "label": "ydt",
+   "rust": "src/internal/cli_args.rs::validate_skill_name",
+   "module": "sdk.mjs",
+   "ts": "ydt",
+   "anchor": [
+    "Skill names must be non-empty strings."
+   ],
+   "fingerprint": "5a3a976989e54246",
+   "deep": "64451c21ad291496"
+  },
+  {
+   "label": "tR",
+   "rust": "src/internal/cli_args.rs::flag_value",
+   "module": "sdk.mjs",
+   "ts": "tR",
+   "anchor": [
+    ".length>1&&",
+    ".startsWith(\"-\"))return["
+   ],
+   "fingerprint": "0b0e8ffe570ec08b",
+   "deep": "767d9a7783ceac83"
+  },
+  {
+   "label": "eR (sandbox)",
+   "rust": "src/internal/cli_args.rs::sandbox_settings",
+   "module": "sdk.mjs",
+   "ts": "eR",
+   "anchor": [
+    "Cannot use both a settings file path and the sandbox option"
+   ],
+   "fingerprint": "ed4e842a407cfd2d",
+   "deep": "2f74a98563bb9e60"
+  },
+  {
+   "label": "idt",
+   "rust": "src/internal/cli_args.rs::SANDBOX_CONCAT_PATHS",
+   "module": "sdk.mjs",
+   "ts": "idt",
+   "anchor": [
+    "\"filesystem.denyRead\",\"filesystem.denyWrite\""
+   ],
+   "fingerprint": "876038f304098fb7",
+   "deep": "9acb9a878d3c447d"
+  },
+  {
+   "label": "ese",
+   "rust": "src/internal/cli_args.rs::overlay_sandbox",
+   "module": "sdk.mjs",
+   "ts": "ese",
+   "anchor": [
+    {
+     "ref": "idt"
+    }
+   ],
+   "fingerprint": "5343f7dbbdf506f3",
+   "deep": "b9ebf806ba9a9b77"
+  },
+  {
+   "label": "Xoe",
+   "rust": "src/internal/cli_args.rs::sandbox_path_forms",
+   "module": "sdk.mjs",
+   "ts": "Xoe",
+   "anchor": [
+    "/^~(?=$|[\\\\/])/"
+   ],
+   "fingerprint": "0db806b10578ab0c",
+   "deep": "7e450291153f5dc6"
+  },
+  {
+   "label": "Joe",
+   "rust": "src/internal/cli_args.rs::path_within",
+   "module": "sdk.mjs",
+   "ts": "Joe",
+   "anchor": [
+    "!==\"..\"&&!",
+    ".startsWith(`..${",
+    "}`)&&!"
+   ],
+   "fingerprint": "4a39b95b49b57553",
+   "deep": "1fa9a2bab3d098b9"
+  },
+  {
+   "label": "JM",
+   "rust": "src/internal/stdout_decoder.rs::StdoutDecoder",
+   "module": "sdk.mjs",
+   "ts": "JM",
+   "anchor": [
+    "because they didn't end with a newline"
+   ],
+   "fingerprint": "8d9b3fb87874e1ef",
+   "deep": "902973fef86c4cf7"
+  },
+  {
+   "label": "Cdt",
+   "rust": "src/internal/transport.rs::spawn_error",
+   "module": "sdk.mjs",
+   "ts": "Cdt",
+   "anchor": [
+    "because its working directory does not exist: "
+   ],
+   "fingerprint": "89ef3d66dcd921c3",
+   "deep": "64f0b749f480ad1d"
+  },
+  {
+   "label": "sse",
+   "rust": "src/internal/transport.rs::SubprocessCLITransport::process_exit_error",
+   "module": "sdk.mjs",
+   "ts": "sse",
+   "anchor": [
+    ". stderr: "
+   ],
+   "fingerprint": "d959bf98385f09d6",
+   "deep": "75b5442bd2711292"
+  },
+  {
+   "label": "i_",
+   "rust": "src/internal/transport.rs::js_tail",
+   "module": "sdk.mjs",
+   "ts": "i_",
+   "anchor": [
+    "<=57343?"
+   ],
+   "fingerprint": "55a4882107fd2832",
+   "deep": "8c1046ddddf429ff"
+  },
+  {
+   "label": "qu",
+   "rust": "src/internal/redact.rs::redact_secrets",
+   "module": "sdk.mjs",
+   "ts": "qu",
+   "anchor": [
+    ".bearer,",
+    ".reduce("
+   ],
+   "fingerprint": "d6f7e560ace5ad5c",
+   "deep": "7b7fa12f7dc31f5b"
+  },
+  {
+   "label": "$A",
+   "rust": "src/internal/redact.rs::PATTERNS",
+   "module": "sdk.mjs",
+   "ts": "$A",
+   "anchor": [
+    "hooks.slack.com/<redacted>"
+   ],
+   "fingerprint": "6c175c14863c6e42",
+   "deep": "73dd8b0e1aa6fd9a"
   }
  ]
 }

@@ -428,6 +428,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Result<Option<Value>, String>`; removed `answer_mcp_message`,
   `MISSING_SERVER_OR_MESSAGE` and `REQUEST_CANCELLED`.
 - Removed the dead `internal::protocol` and `internal::message_parser` modules.
+- **Breaking:** argv matches TS 0.3.352 `nU.initialize`: TS order,
+  `--flag=value` tokens, `tR` splitting (a value joins with `=` only when it
+  starts with `-` and has two or more characters), JS number formatting, and
+  `JSON.stringify` for `--json-schema`, `--managed-settings` and
+  `--mcp-config`. `extra_args` behave as a JS object and `settings` follows
+  them. `continue_conversation` with a `session_store` no longer sends
+  `--continue`. Skill names are checked as TS `ydt`; a duplicate skill gives a
+  duplicate rule. Plugin type is checked only on the argv path. Removed the
+  non-TS Windows metacharacter rejection.
+- **Breaking:** every system prompt except `system_prompt_file` goes in
+  initialize (`systemPrompt` / `appendSystemPrompt`, `[""]` when unset), never
+  as `--system-prompt` or `--append-system-prompt`.
+- **Breaking:** `sandbox` merges into `settings` as TS `eR` does. A settings
+  file path with `sandbox` is an error ("Cannot use both a settings file path
+  and the sandbox option…"), and invalid inline JSON gives "Invalid JSON
+  provided to the settings option.".
+- The "MCP servers not loaded" warning fires only on the first initialize.
+- **Breaking:** the subprocess transport follows TS `nU`. The `stderr` callback
+  gets raw chunks, not lines, and stderr is always piped. `ProcessError`
+  messages are TS's (`Claude Code process exited with code N. stderr: …`,
+  `terminated by signal SIGTERM` with `exit_code: None`) with a redacted
+  stderr tail, and `Display` is the message alone.
+- **Breaking:** removed the Python-era `user` and `max_buffer_size` options.
+- Stdout lines that do not parse as JSON are skipped instead of ending the
+  stream; any JSON value is a frame; an unterminated last line is dropped.
+- The CLI environment follows TS: `CLAUDECODE` and an inherited entrypoint pass
+  through, no `PWD`, `NODE_OPTIONS` removed, `DEBUG` from
+  `DEBUG_CLAUDE_AGENT_SDK`, `BUN_ENABLE_CRASH_REPORTING=0`, an empty
+  entrypoint or version replaced, OTel fields injected without a span.
+- `close()` gives the CLI 2 s to exit on EOF only after input was sent, then
+  SIGTERM, then SIGKILL 5 s later. Writes after `close_input` are dropped.
+  Spawn failures use TS's texts; a missing `cwd` is reported by the failed
+  spawn.
 
 ## [0.5.1] - 2026-11-26
 
