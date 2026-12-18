@@ -683,9 +683,8 @@ impl Shared {
             return Ok(false);
         }
         if kind.is_some_and(|kind| CONTROL_ITEM_TYPES.contains(&kind)) {
-            return Err(ClaudeSDKError::Other(
-                "A prompt stream may not carry control messages. Send SDKUserMessage items."
-                    .to_string(),
+            return Err(ClaudeSDKError::type_error(
+                "A prompt stream may not carry control messages. Send SDKUserMessage items.",
             ));
         }
         Ok(true)
@@ -1316,6 +1315,7 @@ async fn router_loop(
     let refusal = lock(&shared.refusal).take();
     match (refusal, outcome) {
         (Some(refusal), _) => {
+            let refusal = state.tracker.mark_resume_failed(refusal);
             shared.fail_pending(Some(&refusal));
             let _ = messages.send(StreamItem::Fatal(refusal));
         }
@@ -1634,6 +1634,13 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
             message: message.clone(),
             error_code: error_code.clone(),
             refusal_cause: refusal_cause.clone(),
+        },
+        ClaudeSDKError::TypeError {
+            message,
+            resume_failed,
+        } => ClaudeSDKError::TypeError {
+            message: message.clone(),
+            resume_failed: *resume_failed,
         },
         ClaudeSDKError::Other(m) => ClaudeSDKError::Other(m.clone()),
     }

@@ -57,6 +57,16 @@ pub enum ClaudeSDKError {
         refusal_cause: Option<String>,
     },
 
+    /// A JS `TypeError` TS throws (a result's malformed `errors`, a
+    /// control item in a prompt stream). `resume_failed` is TS's
+    /// `resumeFailed`, which `setError` puts on the error that ends a
+    /// session after a `result` with `resume_failed: true`.
+    #[error("{message}")]
+    TypeError {
+        message: String,
+        resume_failed: bool,
+    },
+
     #[error("{0}")]
     Other(String),
 }
@@ -86,6 +96,25 @@ impl ClaudeSDKError {
     /// catches both.
     pub fn is_process_error(&self) -> bool {
         matches!(self, ClaudeSDKError::Process(_) | ClaudeSDKError::Result(_))
+    }
+
+    /// TS `resumeFailed` of the error that ended a session: carried by
+    /// process, result and `TypeError` errors.
+    pub fn resume_failed(&self) -> bool {
+        match self {
+            ClaudeSDKError::Process(err) => err.resume_failed,
+            ClaudeSDKError::Result(err) => err.resume_failed,
+            ClaudeSDKError::TypeError { resume_failed, .. } => *resume_failed,
+            _ => false,
+        }
+    }
+
+    /// TS `TypeError(message)`.
+    pub(crate) fn type_error(message: impl Into<String>) -> Self {
+        ClaudeSDKError::TypeError {
+            message: message.into(),
+            resume_failed: false,
+        }
     }
 
     /// The CLI exit code carried by a process or result error.
@@ -492,7 +521,7 @@ impl ErrorResultTracker {
                 return Ok(());
             };
             let is_error = truthy(message.get("is_error"));
-            let text = ts_error_result_text(frame).map_err(ClaudeSDKError::Other)?;
+            let text = ts_error_result_text(frame).map_err(ClaudeSDKError::type_error)?;
             self.last_error_result = text.map(|text| RecordedErrorResult {
                 text,
                 frame: frame.clone(),
@@ -544,15 +573,15 @@ impl ErrorResultTracker {
 
     /// TS `ph.readMessages`' catch and `setError`: with a recorded error
     /// result (the last one, or the one before model-less turns), any error
-    /// becomes a [`ClaudeSDKError::Result`]; otherwise a
-    /// [`ClaudeSDKError::Process`] gets `resume_failed`.
+    /// becomes a [`ClaudeSDKError::Result`]; then the error gets
+    /// `resume_failed`.
     pub(crate) fn replace(&self, error: ClaudeSDKError) -> ClaudeSDKError {
         let recorded = self.last_error_result.as_ref().or(self
             .error_before_model_less_turns
             .as_ref()
             .filter(|_| self.model_less_turn_ended));
-        match (recorded, error) {
-            (Some(recorded), error) => {
+        let error = match recorded {
+            Some(recorded) => {
                 let mut result = ResultError::new(
                     format!("Claude Code returned an error result: {}", recorded.text),
                     recorded.frame.clone(),
@@ -560,15 +589,26 @@ impl ErrorResultTracker {
                 );
                 result.startup_failure_reason = self.startup_failure_reason.clone();
                 result.startup_failure_label_length = self.startup_failure_label_length.clone();
-                result.resume_failed = self.resume_failed;
+                result.resume_failed = false;
                 result.into()
             }
-            (None, ClaudeSDKError::Process(mut process)) => {
-                process.resume_failed = self.resume_failed;
-                ClaudeSDKError::Process(process)
+            None => error,
+        };
+        self.mark_resume_failed(error)
+    }
+
+    /// TS `setError`'s `Object.assign(e, { resumeFailed: true })`, on the
+    /// error shapes that carry it.
+    pub(crate) fn mark_resume_failed(&self, mut error: ClaudeSDKError) -> ClaudeSDKError {
+        if self.resume_failed {
+            match &mut error {
+                ClaudeSDKError::Process(err) => err.resume_failed = true,
+                ClaudeSDKError::Result(err) => err.resume_failed = true,
+                ClaudeSDKError::TypeError { resume_failed, .. } => *resume_failed = true,
+                _ => {}
             }
-            (None, error) => error,
         }
+        error
     }
 }
 
@@ -804,9 +844,16 @@ mod tests {
             let malformed = json!({"type": "result", "subtype": "error_max_turns",
                 "is_error": true, "errors": errors});
             match ended(std::slice::from_ref(&malformed), exit_1()) {
-                ClaudeSDKError::Other(message) => assert_eq!(message, thrown),
+                ClaudeSDKError::TypeError { message, .. } => assert_eq!(message, thrown),
                 other => panic!("expected the TypeError, got {other:?}"),
             }
+            // TS `setError` marks it after a `resume_failed` result; the
+            // malformed result throws before its own flag is read.
+            let resumed = json!({"type": "result", "subtype": "success",
+                "is_error": false, "num_turns": 1, "result": "ok", "resume_failed": true});
+            let mut flagged = malformed.clone();
+            flagged["resume_failed"] = json!(false);
+            assert!(ended(&[resumed, flagged], exit_1()).resume_failed());
             // An error result recorded before it still replaces the error.
             let earlier = json!({"type": "result", "subtype": "error_max_turns",
                 "is_error": true, "errors": ["first"]});
