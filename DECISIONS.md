@@ -353,3 +353,13 @@
 **Justification:** Full `sdk.d.ts` parity; Python is not a reference (Q3). Node runs of the copied TS functions agree with Rust on 430,244 values, 0 mismatches.
 **Outcome:** applied
 **Ref:** 6acc1ac
+
+## Q36 — sdk/09-sessions — parity
+
+**Question:** How far do the message chain, project-folder lookup, import spread, `Date.parse` and error texts follow TS?
+**Options considered:** keep Python-era behavior / port TS 0.3.352
+**Chosen:** Port TS `F2`/`P2`/`U2`/`L2`/`BY`/`aD`/`egt` (chain), `Hr`/`A2e`/`rw` (folders), JS object spread for string sidecars, V8 14.6 `DateParser` with its legacy fallback, and TS error texts. Breaking: `SessionMessage.extra` holds fields TS returns beyond `sdk.d.ts`, and malformed chains error where TS throws. `include_fired_prompts` and `include_command_rows` are exposed because TS reads them at runtime though `sdk.d.ts` does not declare them. On import, a line that parses to a non-object is skipped (a store entry must be an object). `fork_session` no longer requires a UUID `up_to_message_id`. The `forkSession` and `deleteSession` rows were wrongly `done` and are now `partial`.
+**Decided-by:** advisor
+**Justification:** Node runs of the copied TS functions agree with Rust: 51,529 chain calls, 60 files of 5 to 11 MiB, 3,822 folder queries, and over 500,000 date strings, all 0 mismatches.
+**Outcome:** applied
+**Ref:** 5aacf40, ee76b66
