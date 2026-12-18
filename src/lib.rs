@@ -74,9 +74,7 @@ pub mod internal {
     pub mod control;
     pub(crate) mod delivery;
     mod keychain;
-    pub mod message_parser;
     pub mod parser;
-    pub mod protocol;
     pub mod runtime;
     pub mod sdk_mcp;
     pub mod session_resume;
