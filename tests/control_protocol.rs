@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use sei_claude_agent_sdk::internal::control::{
-    control_request_payload, initialize_request, send_control_request_with_callbacks,
-    ControlCallbacks,
+    control_request_payload, control_request_response, initialize_request,
+    send_control_request_with_callbacks, ControlCallbacks,
 };
 use sei_claude_agent_sdk::internal::transport::Transport;
 use sei_claude_agent_sdk::mcp::{MCPContent, MCPTool, SimpleMCPServer};
@@ -262,6 +262,100 @@ async fn can_use_tool_control_request_can_allow() {
             .get("updatedInput")
             .is_none());
     }
+}
+
+/// The context `can_use_tool` gets for `request`.
+async fn permission_context(
+    request: serde_json::Value,
+) -> sei_claude_agent_sdk::ToolPermissionContext {
+    let seen = Arc::new(Mutex::new(None));
+    let seen_in = seen.clone();
+    let callbacks = ControlCallbacks {
+        can_use_tool: Some(sei_claude_agent_sdk::CanUseToolCallback::new(
+            move |_, _, context| {
+                *seen_in.lock().unwrap() = Some(context);
+                async { Ok(PermissionResult::allow()) }
+            },
+        )),
+        ..ControlCallbacks::default()
+    };
+    let frame = serde_json::json!({"request_id": "permission_1", "request": request});
+    control_request_response(&callbacks, &frame, Default::default()).await;
+    let context = seen.lock().unwrap().take();
+    context.unwrap()
+}
+
+#[tokio::test]
+async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
+    let typed = permission_context(serde_json::json!({
+        "subtype": "can_use_tool", "tool_name": "Bash", "input": {},
+        "decision_reason_type": "rule", "decision_reason_code": "c1",
+        "server_policy_ask_only": true, "plan_floor_ask_only": false,
+        "checked_call_ask_only": true, "ask_only_false_cause": "why",
+        "turn_in_own_words": true, "non_blocking": true, "managed_rules_only": true,
+        "no_sandbox": true, "protected_file": "/etc/x", "command_reason": "cr",
+        "link_outside": {"path": "/a", "landing": "/b", "kind": "symlink"},
+        "ask_rule_source": "userSettings", "tool_warning": "careful", "plugin": "p@m",
+        "requires_user_interaction": false, "server_prompt": "sp",
+        "computer_folder": {"path": "/w", "computer_name": "mac", "other": 1}
+    }))
+    .await;
+    assert_eq!(typed.decision_reason_type.as_deref(), Some("rule"));
+    assert_eq!(typed.decision_reason_code.as_deref(), Some("c1"));
+    assert_eq!(typed.server_policy_ask_only, Some(true));
+    assert_eq!(typed.plan_floor_ask_only, Some(false));
+    assert_eq!(typed.checked_call_ask_only, Some(true));
+    assert_eq!(typed.ask_only_false_cause.as_deref(), Some("why"));
+    assert!(typed.turn_in_own_words && typed.non_blocking);
+    assert!(typed.managed_rules_only && typed.no_sandbox);
+    assert_eq!(typed.protected_file.as_deref(), Some("/etc/x"));
+    assert_eq!(typed.command_reason.as_deref(), Some("cr"));
+    // TS passes `link_outside` whole, `computer_folder` as its two keys.
+    assert_eq!(
+        serde_json::to_value(typed.link_outside.unwrap()).unwrap(),
+        serde_json::json!({"path": "/a", "landing": "/b", "kind": "symlink"})
+    );
+    assert_eq!(typed.ask_rule_source.as_deref(), Some("userSettings"));
+    assert_eq!(typed.tool_warning.as_deref(), Some("careful"));
+    assert_eq!(typed.plugin.as_deref(), Some("p@m"));
+    assert_eq!(typed.requires_user_interaction, Some(false));
+    assert_eq!(typed.server_prompt.as_deref(), Some("sp"));
+    assert_eq!(
+        serde_json::to_value(typed.computer_folder.unwrap()).unwrap(),
+        serde_json::json!({"path": "/w", "computer_name": "mac"})
+    );
+
+    // Each value fails TS's type check, so each field stays unset.
+    let untyped = permission_context(serde_json::json!({
+        "subtype": "can_use_tool", "tool_name": "Bash", "input": {},
+        "decision_reason_type": 1, "decision_reason_code": null,
+        "server_policy_ask_only": "true", "plan_floor_ask_only": 0,
+        "checked_call_ask_only": null, "ask_only_false_cause": false,
+        "turn_in_own_words": true, "non_blocking": "true", "managed_rules_only": 1,
+        "no_sandbox": false, "protected_file": ["/etc/x"], "command_reason": {},
+        "link_outside": {"path": "/a"}, "ask_rule_source": 2, "tool_warning": true,
+        "plugin": null, "requires_user_interaction": "no", "server_prompt": 0,
+        "computer_folder": {"path": "/w", "computer_name": 1}
+    }))
+    .await;
+    assert_eq!(untyped.decision_reason_type, None);
+    assert_eq!(untyped.decision_reason_code, None);
+    assert_eq!(untyped.server_policy_ask_only, None);
+    assert_eq!(untyped.plan_floor_ask_only, None);
+    assert_eq!(untyped.checked_call_ask_only, None);
+    assert_eq!(untyped.ask_only_false_cause, None);
+    // `turn_in_own_words` needs `server_policy_ask_only: true` too.
+    assert!(!untyped.turn_in_own_words && !untyped.non_blocking);
+    assert!(!untyped.managed_rules_only && !untyped.no_sandbox);
+    assert_eq!(untyped.protected_file, None);
+    assert_eq!(untyped.command_reason, None);
+    assert_eq!(untyped.link_outside, None);
+    assert_eq!(untyped.ask_rule_source, None);
+    assert_eq!(untyped.tool_warning, None);
+    assert_eq!(untyped.plugin, None);
+    assert_eq!(untyped.requires_user_interaction, None);
+    assert_eq!(untyped.server_prompt, None);
+    assert_eq!(untyped.computer_folder, None);
 }
 
 #[tokio::test]
@@ -566,6 +660,7 @@ async fn incomplete_permission_update_is_sent_as_given() {
         Ok(PermissionResult::Allow {
             updated_input: None,
             updated_permissions: Some(vec![sei_claude_agent_sdk::PermissionUpdate {
+                extra: Default::default(),
                 r#type: "setMode".into(),
                 rules: None,
                 behavior: None,

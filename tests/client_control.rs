@@ -655,6 +655,40 @@ async fn control_handler_errors_send_error_text() {
 }
 
 #[tokio::test]
+async fn allowed_control_requests_refuses_the_other_subtypes() {
+    let transport = MockTransport::new();
+    let options = ClaudeAgentOptions::builder()
+        .can_use_tool(|_, _, _| async { Ok(PermissionResult::allow()) })
+        .allowed_control_requests(vec!["can_use_tool".to_string()])
+        .build();
+    let mut client = make_client(options, &transport);
+    client.connect().await.unwrap();
+    transport.push(serde_json::json!({
+        "type": "control_request", "request_id": "hook",
+        "request": {"subtype": "hook_callback", "callback_id": "hook_0", "input": {}}
+    }));
+    transport.push(can_use_tool_request("permission", "Bash"));
+    transport
+        .wait_until("both responses", |s| {
+            s.writes_of("control_response").len() == 2
+        })
+        .await;
+    let state = transport.lock();
+    assert_eq!(
+        state.response_for("hook").unwrap()["response"],
+        serde_json::json!({
+            "subtype": "error",
+            "request_id": "hook",
+            "error": "Control request not allowed by this host"
+        })
+    );
+    assert_eq!(
+        state.response_for("permission").unwrap()["response"]["response"]["behavior"],
+        "allow"
+    );
+}
+
+#[tokio::test]
 async fn client_stream_message_returns_before_the_turn_ends() {
     let transport = MockTransport::new();
     let mut client = make_client(ClaudeAgentOptions::default(), &transport);

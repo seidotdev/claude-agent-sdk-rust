@@ -576,9 +576,10 @@ impl<'de> Deserialize<'de> for PermissionUpdateMode {
 
 /// The `permission_suggestions` of a `can_use_tool` request, as the
 /// callback's `suggestions`. TS (`processControlRequest`) hands the raw array
-/// to the callback and never fails the request over it; here an entry that
-/// does not decode as a [`PermissionUpdate`](super::PermissionUpdate) is
-/// skipped.
+/// to the callback and never fails the request over it. A
+/// [`PermissionUpdate`](super::PermissionUpdate) keeps what its typed fields
+/// do not hold, so an entry round-trips; one that is not an object with a
+/// string `type` is skipped.
 pub(crate) fn permission_suggestions_from_values(
     values: &[serde_json::Value],
 ) -> Vec<super::PermissionUpdate> {

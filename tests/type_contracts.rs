@@ -9,6 +9,7 @@ use sei_claude_agent_sdk::{
 #[test]
 fn permission_update_round_trips_wire_shapes() {
     let add_rules = PermissionUpdate {
+        extra: Default::default(),
         r#type: "addRules".into(),
         destination: Some("localSettings".into()),
         behavior: Some("allow".into()),
@@ -16,10 +17,12 @@ fn permission_update_round_trips_wire_shapes() {
             PermissionRuleValue {
                 tool_name: "Bash".to_string(),
                 rule_content: Some("npm *".to_string()),
+                extra: Default::default(),
             },
             PermissionRuleValue {
                 tool_name: "Read".to_string(),
                 rule_content: None,
+                extra: Default::default(),
             },
         ]),
         mode: None,
@@ -655,6 +658,23 @@ fn permission_update_fields_are_typed_and_keep_unknown_values() {
         Some(PermissionUpdateMode::Other("superAuto".into()))
     );
     assert_eq!(serde_json::to_value(&parsed).unwrap(), future);
+
+    // So do keys, `null`s and shapes the typed fields do not hold, as TS
+    // passes a suggestion through untouched.
+    let odd = serde_json::json!({
+        "type": "addRules",
+        "rules": [{"toolName": "Bash", "ruleContent": null, "note": 1}],
+        "behavior": "allow",
+        "destination": null,
+        "mode": 7,
+        "hint": {"a": [1]}
+    });
+    let parsed: PermissionUpdate = serde_json::from_value(odd.clone()).unwrap();
+    assert_eq!(parsed.rules.as_ref().unwrap()[0].tool_name, "Bash");
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), odd);
+    let unlisted = serde_json::json!({"type": "removeRules", "rules": "all"});
+    let parsed: PermissionUpdate = serde_json::from_value(unlisted.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), unlisted);
 
     let known = PermissionUpdate {
         mode: Some(PermissionMode::Plan.into()),

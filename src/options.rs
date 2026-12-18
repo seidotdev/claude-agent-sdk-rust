@@ -284,6 +284,13 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
+    /// The control request subtypes this host answers (TS
+    /// `allowedControlRequests`).
+    pub fn allowed_control_requests(mut self, subtypes: Vec<String>) -> Self {
+        self.options.allowed_control_requests = Some(subtypes);
+        self
+    }
+
     pub fn hook(mut self, event: impl Into<String>, matcher: HookMatcher) -> Self {
         self.options
             .hooks

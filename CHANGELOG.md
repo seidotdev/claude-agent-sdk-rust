@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `PermissionUpdate` and `PermissionRuleValue` have a flattened `extra` that keeps
+  unknown keys, `null`s and values of another shape, so `can_use_tool` suggestions returned as
+  `updated_permissions` reach the CLI as they came, as TS sends them.
+- **Breaking:** `ToolPermissionContext` has the fields TS passes at runtime (`decision_reason_type`,
+  `decision_reason_code`, `server_policy_ask_only`, `plan_floor_ask_only`,
+  `checked_call_ask_only`, `ask_only_false_cause`, `turn_in_own_words`, `non_blocking`,
+  `managed_rules_only`, `no_sandbox`, `protected_file`, `link_outside` (`LinkOutside`),
+  `command_reason`, `ask_rule_source`, `tool_warning`, `plugin`, `requires_user_interaction`,
+  `server_prompt`, `computer_folder` (`ComputerFolder`)), each behind TS's type check. The
+  response's `toolUseID` is the request's value as given. `ControlCallbacks` gains
+  `allowed_control_requests`.
+- A control request delivered again while its first delivery is in flight (a `reinitialize`
+  replay) is skipped, as TS `handleControlRequest` does (the first response was written twice);
+  one that arrives after close is skipped. A replayed `can_use_tool` request drops the keys TS
+  clears (`server_policy_ask_only`, `plan_floor_ask_only`, `org_ceiling_ask_only`,
+  `checked_call_ask_only`, `ask_only_false_cause`, `no_sandbox`, `turn_in_own_words`,
+  `call_token`).
 - **Breaking:** `ClaudeAgentClient::connect` returns once `initialize` is written, as TS
   `query()`. It waits for and checks the answer only when initialize holds the prompt (a hook set
   to block, or settings or MCP servers sent in initialize); an error answer no longer ends the
@@ -182,6 +199,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ClaudeAgentOptions::allowed_control_requests` (TS `allowedControlRequests`): any other control
+  request subtype gets "Control request not allowed by this host".
+- `ClaudeAgentClient::set_mcp_servers_with_options` with
+  `SetMcpServersOptions::connect_in_background` (TS `setMcpServers(servers,
+  {connectInBackground})`).
 - `SimpleMCPServer::with_tool_policies` (TS `McpSdkServerConfig.tools`, normalized as TS
   `Kdt`/`Dse`), sent in initialize `sdkMcpServerConfigs` and `mcp_set_servers`;
   `set_mcp_servers` replaces the policy of a registered server and keeps its timeout.
