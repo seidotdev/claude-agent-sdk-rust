@@ -47,7 +47,8 @@ fn make_day(year: i32, month: i32, day: i32) -> Option<i64> {
 /// times at the transition on, so a gap is read with the offset before it and
 /// an overlap as its earlier instant.
 ///
-/// Zone rules come from the OS tz database. TS has no single answer here:
+/// Zone rules come from the OS tz database (approved, DECISIONS Q38). TS
+/// has no single answer here:
 /// its result follows the tz data of whatever runtime loads `sdk.mjs`. With
 /// `TZ=America/Sao_Paulo`, `Date.parse("1965-03-31T00:30:00")` is
 /// -150064200000 in node v26.15.0 (bundled tz 2026e) and -150067800000 in

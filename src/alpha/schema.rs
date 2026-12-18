@@ -704,8 +704,9 @@ fn transform(node: &Value, input: Option<Value>, out: Option<&Value>) -> Parsed 
             ),
             other => other,
         }),
-        // shortcut: a function the extractor could not name accepts the value
-        // unchanged; the extractor exits 2 so a sync ports it first.
+        // Approved exception (DECISIONS Q32): a function the extractor could
+        // not name accepts the value unchanged; the extractor exits 2 so a
+        // sync ports it first. Unreachable on the pinned build.
         _ if name.starts_with("unported:") => value,
         _ => return Err(()),
     })

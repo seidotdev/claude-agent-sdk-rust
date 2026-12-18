@@ -144,7 +144,8 @@ async fn append_jsonl_file_in_batches(
 /// The `.meta.json` sidecar as `{type: "agent_metadata", ...meta}`, as TS:
 /// an unreadable or unparseable sidecar is skipped. The spread copies an
 /// object's keys (its own `type` wins), an array's items and a string's
-/// UTF-16 units (a lone surrogate as U+FFFD) by index, and nothing of other
+/// UTF-16 units by index (a lone surrogate as U+FFFD, the `json_parse`
+/// form of a string a Rust caller receives), and nothing of other
 /// values; index keys come first, as in any JS object.
 fn read_meta_sidecar(file_path: &Path) -> Option<SessionStoreEntry> {
     let bytes = std::fs::read(agent_metadata_sidecar_path(file_path)).ok()?;

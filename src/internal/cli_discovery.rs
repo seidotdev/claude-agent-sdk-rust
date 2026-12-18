@@ -13,6 +13,10 @@ const UNIX_NOT_FOUND_MESSAGE: &str = "Claude Code not found. Install with:\n  np
 
 const WINDOWS_NOT_FOUND_MESSAGE: &str = "Claude Code not found. Install the native claude.exe with (PowerShell):\n  irm https://claude.ai/install.ps1 | iex\n\nOr provide the path to a claude.exe via ClaudeAgentOptions:\n  ClaudeAgentOptions::builder().cli_path(\"C:\\\\path\\\\to\\\\claude.exe\")\n\n(npm install -g @anthropic-ai/claude-code produces a claude.cmd shim, which this SDK refuses to run on Windows.)";
 
+/// The CLI to run: `explicit`, else a bundled binary, else the usual
+/// install places and `PATH`. A Rust extension approved in DECISIONS Q37
+/// (TS runs the binary bundled with its package); the version warnings
+/// below exist for the same reason.
 pub(crate) fn find_cli_path(explicit: Option<&str>) -> Result<String> {
     if let Some(path) = explicit {
         return Ok(resolve_bare_cli_name(
