@@ -280,12 +280,10 @@ impl QuerySession {
         validate_session_store_options(&options)?;
         warn_if_can_use_tool_shadowed(&options);
         let custom_transport = transport.is_some();
-        let mut options = options;
-        let (cli_version, materialized) = if custom_transport {
-            (None, None)
+        let materialized = if custom_transport {
+            None
         } else {
-            let cli_version = crate::internal::delivery::resolve_deliveries(&mut options).await?;
-            (cli_version, materialize_resume_session(&options).await?)
+            materialize_resume_session(&options).await?
         };
         let mut session = QuerySession {
             runtime: None,
@@ -308,7 +306,7 @@ impl QuerySession {
         }
         let (runtime, init) = Runtime::start(
             transport,
-            RuntimeConfig::from_options(&options, !custom_transport, cli_version),
+            RuntimeConfig::from_options(&options, !custom_transport),
         );
         let runtime = session.runtime.insert(runtime);
         let initialized = runtime

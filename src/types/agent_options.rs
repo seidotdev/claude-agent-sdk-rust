@@ -192,16 +192,12 @@ pub struct ClaudeAgentOptions {
 /// How an option reaches the CLI: on its command line or in the
 /// `initialize` request over stdin (TS `*Delivery`).
 ///
-/// `Auto` (the default for `mcp_servers_delivery`) uses `Initialize` when `claude --version` reports a
-/// version that reads the option from initialize, and `Argv` when it is
-/// older, cannot be read, or `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` is set.
-/// An explicit `Initialize` fails before spawn when the CLI is known to be
-/// too old. With a custom transport no version is known: `Auto` means
-/// `Argv`.
+/// As TS, no CLI version is probed: `mcp_servers_delivery` defaults to
+/// `Initialize` (Claude Code 2.1.326 or newer), `settings_delivery` and
+/// `plugin_delivery` to `Argv`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Delivery {
     #[default]
-    Auto,
     Argv,
     Initialize,
 }
@@ -275,7 +271,7 @@ impl Default for ClaudeAgentOptions {
             permission_prompts: None,
             managed_settings: None,
             tool_config: None,
-            mcp_servers_delivery: Delivery::Auto,
+            mcp_servers_delivery: Delivery::Initialize,
             settings_delivery: Delivery::Argv,
             plugin_delivery: Delivery::Argv,
             title: None,

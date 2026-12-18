@@ -219,12 +219,10 @@ async fn can_use_tool_control_request_can_allow() {
             assert!(!context.signal.is_aborted());
             Ok(PermissionResult::allow())
         });
-    // Old or unknown CLIs need `updatedInput`; 2.1.207+ runs the original
-    // input when it is left out, as TS leaves it out.
-    for (allow_without_updated_input, sent) in [(false, Some("pwd")), (true, None)] {
+    // TS sends the callback's result as is: no `updatedInput` is added.
+    {
         let callbacks = ControlCallbacks {
             can_use_tool: Some(callback.clone()),
-            allow_without_updated_input,
             ..ControlCallbacks::default()
         };
         let mut transport = MockTransport::with_reads(vec![serde_json::json!({
@@ -260,12 +258,9 @@ async fn can_use_tool_control_request_can_allow() {
         assert_eq!(response["response"]["response"]["toolUseID"], "toolu_1");
         assert_eq!(response["response"]["request_id"], "permission_1");
         assert_eq!(response["response"]["response"]["behavior"], "allow");
-        assert_eq!(
-            response["response"]["response"]
-                .get("updatedInput")
-                .map(|input| input["command"].as_str().unwrap()),
-            sent
-        );
+        assert!(response["response"]["response"]
+            .get("updatedInput")
+            .is_none());
     }
 }
 
@@ -601,7 +596,7 @@ async fn incomplete_permission_update_is_sent_as_given() {
         serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
     assert_eq!(
         response["response"]["response"],
-        serde_json::json!({"behavior": "allow", "updatedInput": {}, "updatedPermissions": [{"type": "setMode"}]})
+        serde_json::json!({"behavior": "allow", "updatedPermissions": [{"type": "setMode"}]})
     );
 }
 

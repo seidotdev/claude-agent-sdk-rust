@@ -450,7 +450,7 @@ async fn control_requests_are_answered_while_the_caller_is_not_reading() {
             "response": {
                 "subtype": "success",
                 "request_id": "permission_1",
-                "response": {"behavior": "allow", "updatedInput": {"command": "pwd"}, "toolUseID": "toolu_1"}
+                "response": {"behavior": "allow", "toolUseID": "toolu_1"}
             }
         })
     );

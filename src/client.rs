@@ -261,9 +261,7 @@ impl ClaudeAgentClient {
 
     async fn connect_inner(&mut self) -> Result<()> {
         let mut options = self.options.clone();
-        let mut cli_version = None;
         if !self.custom_transport {
-            cli_version = crate::internal::delivery::resolve_deliveries(&mut options).await?;
             // A directory left by a connect that was cancelled midway.
             if let Some(stale) = self.materialized_resume.take() {
                 stale.spawn_cleanup_after_exit(self.cli_exit.take());
@@ -285,7 +283,7 @@ impl ClaudeAgentClient {
             return Err(error);
         }
 
-        let mut config = RuntimeConfig::from_options(&options, !self.custom_transport, cli_version);
+        let mut config = RuntimeConfig::from_options(&options, !self.custom_transport);
         // Only this connect: a later reconnect has the usual timeout.
         config.startup_hooks = self.startup_hooks.take();
         // As TS `query()`: no limit unless initialize holds the prompt.

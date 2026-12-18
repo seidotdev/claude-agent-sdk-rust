@@ -111,12 +111,7 @@ pub(crate) struct RuntimeConfig {
 impl RuntimeConfig {
     /// `default_transport` enables the version check the subprocess
     /// transport performs (it does not apply to custom transports).
-    /// `cli_version`: from [`resolve_deliveries`](crate::internal::delivery::resolve_deliveries).
-    pub(crate) fn from_options(
-        options: &ClaudeAgentOptions,
-        default_transport: bool,
-        cli_version: Option<crate::internal::delivery::Version>,
-    ) -> Self {
+    pub(crate) fn from_options(options: &ClaudeAgentOptions, default_transport: bool) -> Self {
         // TS `vU` warns for `sessionStore` with `spawnClaudeCodeProcess`.
         if !default_transport && options.session_store.is_some() {
             tracing::warn!(
@@ -125,9 +120,7 @@ impl RuntimeConfig {
                  transcript_mirror frames will be dropped."
             );
         }
-        let mut callbacks = ControlCallbacks::from_options(options);
-        callbacks.allow_without_updated_input = cli_version
-            .is_some_and(|v| v >= crate::internal::delivery::ALLOW_WITHOUT_UPDATED_INPUT_MIN);
+        let callbacks = ControlCallbacks::from_options(options);
         Self {
             callbacks,
             transcript_mirror: TranscriptMirrorBatcher::from_options(options),

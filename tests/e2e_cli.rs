@@ -170,7 +170,7 @@ async fn real_claude_cli_reads_initialize_deliveries() {
         .title("sei live delivery test")
         .settings(r#"{"env":{"SEI_LIVE_SETTING":"1"}}"#)
         // Settings default to argv (DECISIONS Q13).
-        .settings_delivery(sei_claude_agent_sdk::Delivery::Auto)
+        .settings_delivery(sei_claude_agent_sdk::Delivery::Initialize)
         .mcp_server(
             "unused",
             MCPServerConfig::Stdio {
