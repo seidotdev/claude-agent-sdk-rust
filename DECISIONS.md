@@ -414,3 +414,13 @@
 **Outcome:** applied
 **Ref:** d2c4380
 
+
+## Q42 — sdk/12-verification — evidence
+
+**Question:** Q41 gates `required_by_organization` plugins at 2.1.326 on string evidence only, and Q38 sorts recovered calls with ICU root collation while TS `localeCompare` uses the runtime's default locale. Do either change real behavior?
+**Options considered:** keep the string evidence and the open doubt / verify both live
+**Chosen:** Keep the 2.1.326 cutoff and root collation; both are now verified. Cutoff: each CLI got an initialize naming a required plugin `dup` (from dir A) plus an unmarked `dup` on `--plugin-dir` (dir B), with an empty `CLAUDE_CONFIG_DIR`. 2.1.325 loaded both copies (`dup:whichA`, `dup:whichB` in `system/init`) and has no `requiredByOrganization` string in its binary, so it ignores the key; 2.1.326 loaded only A (its schema: `requiredByOrganization: T(!0).optional().catch(void 0)`, "an unmarked copy of its name does not load beside it"). `localeCompare`: its only caller (`sessions/chain.rs`) compares transcript `timestamp` strings. All 1,056,404 timestamps in this host's 7,343 transcripts have the CLI's `toISOString` shape, and on 20,002 such pairs node v26.15.0 gives code-unit order in all 16 locales tried (default, `und`, `en-US`, `tr`, `da`, `sv`, `lt`, `ja`, `zh`, `de-u-co-phonebk`, `ar`, `th`, `hi`, `fr-CA`, `en-u-kn`, `en-u-kf-upper`), so the default locale cannot change the order of CLI-written input. Only a custom session store holding non-ISO timestamps could see a locale difference.
+**Decided-by:** advisor
+**Justification:** The advisor asked to verify the cutoff beyond string presence where practical and to settle the Q38 locale doubt for supported inputs. Both are now backed by behavior, not by reading strings.
+**Outcome:** applied
+**Ref:** f0693c1
