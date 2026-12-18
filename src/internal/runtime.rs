@@ -703,7 +703,8 @@ impl Shared {
             first,
             &value,
         )?;
-        crate::internal::delivery::Delivered::of(&self.callbacks.initialize_fields).check(&value)
+        crate::internal::delivery::Delivered::of(&self.callbacks.initialize_fields)
+            .check(&value, first)
     }
 
     /// The initialize request this session sends.

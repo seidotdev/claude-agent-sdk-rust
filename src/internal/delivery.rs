@@ -94,14 +94,14 @@ pub(crate) fn external_mcp_servers(
 fn inline_settings(
     options: &TransportOptions,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
-    if let Some(settings) = &options.settings {
-        let trimmed = settings.trim();
+    if let Some(settings) = options.settings.as_deref().filter(|s| !s.is_empty()) {
+        let trimmed = crate::sessions::prompt::js_trim(settings);
         if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
             return None;
         }
     }
     let value = crate::internal::cli_args::build_settings_value(options).ok()??;
-    match serde_json::from_str(&value).ok()? {
+    match crate::sessions::js::json_parse(&value)? {
         serde_json::Value::Object(map) => Some(map),
         _ => None,
     }
@@ -124,10 +124,11 @@ impl Delivered {
         }
     }
 
-    /// Check the initialize response as TS does: unconfirmed settings or a
-    /// CLI too old to report `mcp_servers_applied` end the session; servers
-    /// or plugins it did not load only warn.
-    pub(crate) fn check(&self, response: &serde_json::Value) -> Result<()> {
+    /// Check the initialize response as TS `ph.initialize` does: unconfirmed
+    /// settings or a CLI too old to report `mcp_servers_applied` end the
+    /// session; servers it did not load warn on the `first` initialize only,
+    /// unconfirmed plugins on every one.
+    pub(crate) fn check(&self, response: &serde_json::Value, first: bool) -> Result<()> {
         let applied = |key: &str| response.get(key).and_then(serde_json::Value::as_bool);
         if self.settings && applied("settings_applied") != Some(true) {
             return Err(CLIConnectionError::new(
@@ -144,10 +145,10 @@ impl Delivered {
                     ))
                     .into());
                 }
-                Some(false) => tracing::warn!(
+                Some(false) if first => tracing::warn!(
                     "Claude Code reported that it did not load the MCP servers sent in the initialize request, so this session may be running without them; check that no wrapper removes --await-initialize from the launch."
                 ),
-                Some(true) => {}
+                Some(_) => {}
             }
         }
         if self.plugins && applied("plugins_applied") != Some(true) {
@@ -268,19 +269,21 @@ mod tests {
             )
         };
         let response = serde_json::json!({});
-        assert!(sent(&[]).check(&response).is_ok());
-        let err = sent(&["settings"]).check(&response).unwrap_err();
+        assert!(sent(&[]).check(&response, true).is_ok());
+        let err = sent(&["settings"]).check(&response, true).unwrap_err();
         assert!(
             err.to_string().contains("did not confirm the settings"),
             "{err}"
         );
-        let err = sent(&["mcpServers"]).check(&response).unwrap_err();
+        let err = sent(&["mcpServers"]).check(&response, true).unwrap_err();
         assert!(err.to_string().contains("2.1.326 or newer"), "{err}");
         // Not loaded or unconfirmed plugins only warn.
         let response = serde_json::json!({"mcp_servers_applied": false});
-        assert!(sent(&["mcpServers", "plugins"]).check(&response).is_ok());
+        assert!(sent(&["mcpServers", "plugins"])
+            .check(&response, true)
+            .is_ok());
         let response = serde_json::json!({"settings_applied": true});
-        assert!(sent(&["settings"]).check(&response).is_ok());
+        assert!(sent(&["settings"]).check(&response, true).is_ok());
     }
 
     #[test]
