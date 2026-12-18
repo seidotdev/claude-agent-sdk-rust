@@ -80,9 +80,12 @@ async fn real_claude_cli_fable_5_query_smoke() {
         return;
     }
 
+    // No user/project/local settings: the host's plugins and hooks (which can
+    // append text to every reply) must not reach this exact-reply check.
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_FABLE_5_MODEL)
         .max_turns(1)
+        .setting_sources(vec![])
         .build();
     let result = query("Reply with exactly: fable-pong", Some(options))
         .await

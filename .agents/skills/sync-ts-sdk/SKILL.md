@@ -24,11 +24,15 @@ code, comments, docs, commit messages, PR text.
 git status --porcelain   # must print nothing before anything else touches the tree
 git checkout main && git pull --ff-only
 gh repo set-default seidotdev/claude-agent-sdk-rust   # a fork: gh would otherwise target the parent
+.agents/skills/sync-ts-sdk/scripts/main_ci.sh "$(git rev-parse HEAD)"   # CI on main as found
 .agents/skills/sync-ts-sdk/scripts/check_drift.sh
 gh pr list --state open --search "head:sync/"
 ```
 
 - A dirty tree (the first command printed anything): stop and report it, before checkout or pull.
+- `main_ci.sh` printed anything but `GREEN`: main was already broken before this run. Note the
+  line; the report is `NEEDS-REVIEW` (section 6) whatever else happens. Keep going: a sync is still
+  useful, and its own PR CI shows whether it is affected.
 - `UP-TO-DATE`: stop. The run is done, with no branch, commit or PR.
 - An open PR whose head branch starts with `sync/`: comment on it with the new versions and stop,
   so syncs never stack.
@@ -165,12 +169,35 @@ body lists each ported change, each test added and each needs-review item.
   for _ in $(seq 40); do gh pr checks "$pr" 2>&1 | grep -q 'no checks reported' || break; sleep 15; done
   gh pr checks "$pr" --watch --fail-fast &&
     gh pr merge "$pr" --squash --delete-branch --match-head-commit "$head"
+  merged=$(gh pr view "$pr" --json mergeCommit --jq .mergeCommit.oid)
+  .agents/skills/sync-ts-sdk/scripts/main_ci.sh "$merged"   # CI on the squash commit on main
   ```
+
+  Green PR CI does not prove main: the squash commit is a new SHA with its own CI run. Anything but
+  `GREEN` from `main_ci.sh` (`RED failure`, `RED cancelled`, `MISSING`, `TIMEOUT`) makes the run
+  `FAILED` (section 6). Do not revert or force-push: report it and leave main to a person.
 
   `--match-head-commit` refuses the merge when the PR head is not the commit step 4 validated. A
   commit added after validation (a fix, a rebase onto a newer `main`) means step 4 again on the new
   head. A red CI check makes the PR needs-review.
 - Otherwise: prefix the title with `[needs-review]` and leave the PR open.
 
-The run is done when the PR is merged, or open with `[needs-review]` and a body that names every
-open item.
+The run is done when the PR is merged and main's CI on the squash commit is `GREEN`, or the PR is
+open with `[needs-review]` and a body that names every open item.
+
+## 6. Report
+
+Your final message is the Paseo task report. A schedule run shows as succeeded whenever the agent
+finishes, so the outcome lives in the report's first line, exactly one of:
+
+- `RESULT: FAILED — main CI <RED …|MISSING|TIMEOUT> on <merged sha>: <run url>`: the merge
+  landed but main's CI on that commit is not green.
+- `RESULT: NEEDS-REVIEW — <reason>`: a `[needs-review]` PR is open (give its URL), any step stopped
+  the run early (a dirty tree, a failed check), or main was not green at the start
+  (`main CI <RED …|MISSING|TIMEOUT> on <sha> before this run: <run url>`), even when nothing else
+  changed. List every reason that applies.
+- `RESULT: SUCCESS — <PR url> merged as <sha>, main CI green: <run url>`.
+- `RESULT: UP-TO-DATE — main CI green on <sha>: <run url>`.
+
+`FAILED` wins over `NEEDS-REVIEW`, which wins over the others. Never report `SUCCESS` from PR CI
+alone. The details follow the first line.
