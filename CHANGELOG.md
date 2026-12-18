@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MSRV is 1.89. Removed the unused `tokio-util` dependency.
 - A string prompt to `query`, `stream_query`, `SpareProcess::claim` and `WarmQuery::query` is now sent as one text block (`content: [{type: "text", text}]`), as TS 0.3.352 writes it. `ClaudeAgentClient::query` (Rust-only) still sends a plain string.
 - **Breaking:** output messages now use the `claude-codes` crate's wire types
-  (pinned `=2.1.351`, re-exported as `sei_claude_agent_sdk::claude_codes`).
+  (pinned `=2.1.352`, re-exported as `sei_claude_agent_sdk::claude_codes`).
   `Message` is now `#[non_exhaustive] enum Message { Output(ClaudeOutput),
   Unknown(serde_json::Value) }`. The fork's own output types are gone
   (`AssistantMsg`/`ResultMsg`/... variants, `ContentBlock`, `AssistantContent`,
@@ -82,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `claude-codes` 2.1.352: `ToolResultMeta::parts` (`ToolResultPart`, `ToolResultPartKind`), the
+  segments of an AskUserQuestion, Grep, Glob or agent result's text (CLI 2.1.352+).
 - `SandboxSettings` has every TS key: `failIfUnavailable`, `filesystem`
   (`SandboxFilesystemConfig`), `credentials` (`SandboxCredentialsConfig`),
   `allowNestedUserNamespaces`, `allowNewRepositories`, `enableWeakerNetworkIsolation`,
@@ -317,6 +319,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An inherited `CLAUDE_AGENT_SDK_VERSION` (set by an outer SDK session) no longer reaches the
+  CLI: the CLI gets this crate's version, as TS does. An explicit `env`/`env_var` value still wins.
 - `thinking` `enabled` without a budget now sends `--thinking adaptive` (it sent
   nothing), and `max_thinking_tokens = 0` sends `--thinking disabled` (it sent
   `--max-thinking-tokens 0`), as TS does.
