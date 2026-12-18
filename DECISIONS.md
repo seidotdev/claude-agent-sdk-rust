@@ -341,5 +341,5 @@
 **Decided-by:** advisor
 **Justification:** Own fingerprints alone miss callees no Rust comment cites. With `deep`, tampering one uncited callee (`Tn`) exits 3 and names it. One release step (0.3.351 to 0.3.352) flags 10 entries by their own code and 45 by callees, so a release that touches this area is needs-review either way.
 **Outcome:** applied
-**Ref:** d795beb, (pending)
+**Ref:** d795beb, 6a5dacc
 
