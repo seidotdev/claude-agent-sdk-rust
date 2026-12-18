@@ -850,8 +850,10 @@ impl ClaudeAgentClient {
     /// As TS, the in-process table changes before the request is sent and
     /// stays changed if the request fails: a name missing from `sdk_servers`
     /// is removed, a new name is added, and a name already registered keeps
-    /// its current server (remove it in one call and add it in the next to
-    /// swap it). A tool call that is already running finishes on the server
+    /// its current server and timeout (remove it in one call and add it in
+    /// the next to swap it) but takes the new per-tool policy when one is
+    /// given (TS `setMcpServers`). Each in-process entry is sent as
+    /// `{type: "sdk", name, timeout?, tools?}`. A tool call that is already running finishes on the server
     /// it started on. See TS `setMcpServers` for which CLI-side servers an
     /// omitted name leaves running.
     pub async fn set_mcp_servers(
@@ -871,14 +873,20 @@ impl ClaudeAgentClient {
                 .unwrap_or_else(|e| e.into_inner());
             table.retain(|name, _| sdk_servers.contains_key(name));
             for (name, server) in sdk_servers {
-                let server = table
-                    .entry(name.clone())
-                    .or_insert_with(|| Arc::new(server));
-                let mut entry = serde_json::json!({"type": "sdk", "name": name});
-                if let Some(timeout) = server.timeout {
-                    entry["timeout"] = timeout.into();
-                }
-                wire.insert(name, entry);
+                let server = match table.entry(name.clone()) {
+                    std::collections::hash_map::Entry::Occupied(registered) => {
+                        registered.get().update_from(&server);
+                        registered.into_mut()
+                    }
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        slot.insert(Arc::new(server))
+                    }
+                };
+                let mut entry = serde_json::Map::new();
+                entry.insert("type".to_string(), "sdk".into());
+                entry.insert("name".to_string(), name.clone().into());
+                entry.extend(server.wire_settings());
+                wire.insert(name, serde_json::Value::Object(entry));
             }
         }
         self.control_as(serde_json::json!({

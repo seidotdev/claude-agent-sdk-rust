@@ -206,9 +206,9 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
     let configs: serde_json::Map<_, _> = names
         .iter()
         .filter_map(|name| {
-            // TS `aU`/`Qy`: only a positive integer timeout is sent.
-            let timeout = servers[*name].timeout.filter(|timeout| *timeout > 0)?;
-            Some((name.to_string(), serde_json::json!({"timeout": timeout})))
+            // TS `aU`: a server's non-empty settings (`timeout`, `tools`).
+            let settings = servers[*name].wire_settings();
+            (!settings.is_empty()).then(|| (name.to_string(), serde_json::Value::Object(settings)))
         })
         .collect();
     if !configs.is_empty() {

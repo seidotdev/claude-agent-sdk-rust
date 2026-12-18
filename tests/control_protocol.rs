@@ -884,14 +884,34 @@ fn initialize_names_sdk_servers_and_sends_their_timeout() {
             "zero",
             create_sdk_mcp_server("zero", vec![]).with_timeout(0),
         )
+        // TS `Kdt`: `org_max_permission` is dropped, an unknown policy reads
+        // as always_ask.
+        .sdk_mcp_server(
+            "policy",
+            create_sdk_mcp_server("policy", vec![]).with_tool_policies(
+                serde_json::from_value(serde_json::json!([
+                    {"name": "a", "permission_policy": "always_deny", "org_max_permission": "blocked"},
+                    {"name": "b", "permission_policy": "bogus"},
+                    {"name": "c"}
+                ]))
+                .unwrap(),
+            ),
+        )
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
     assert_eq!(
         request["sdkMcpServers"],
-        serde_json::json!(["fast", "slow", "zero"])
+        serde_json::json!(["fast", "policy", "slow", "zero"])
     );
     assert_eq!(
         request["sdkMcpServerConfigs"],
-        serde_json::json!({"slow": {"timeout": 30_000}})
+        serde_json::json!({
+            "slow": {"timeout": 30_000},
+            "policy": {"tools": [
+                {"name": "a", "permission_policy": "always_deny"},
+                {"name": "b", "permission_policy": "always_ask"},
+                {"name": "c"}
+            ]}
+        })
     );
 }

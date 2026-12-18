@@ -581,6 +581,54 @@ pub struct SimpleMCPServer {
     pub(crate) instructions: Option<String>,
     pub(crate) always_load: bool,
     pub(crate) timeout: Option<u64>,
+    /// TS `McpSdkServerConfig.tools`, normalized as TS `Kdt`; replaced in
+    /// place by `set_mcp_servers` while the server stays registered.
+    pub(crate) tool_policies: std::sync::RwLock<Option<Vec<SdkToolPolicy>>>,
+}
+
+/// One normalized per-tool policy entry (TS `Dse`'s `policy`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SdkToolPolicy {
+    name: String,
+    permission_policy: Option<crate::types::McpToolPermissionPolicy>,
+}
+
+impl SdkToolPolicy {
+    fn to_value(&self) -> Value {
+        let mut entry = serde_json::Map::new();
+        entry.insert("name".to_string(), Value::String(self.name.clone()));
+        if let Some(policy) = &self.permission_policy {
+            entry.insert(
+                "permission_policy".to_string(),
+                Value::String(policy.as_str().to_string()),
+            );
+        }
+        Value::Object(entry)
+    }
+}
+
+/// TS `Kdt` over `Dse`: keep each entry's `name` and `permission_policy`
+/// (`org_max_permission` is dropped), reading an unknown policy as
+/// `always_ask`. Returns the entries and how many were rewritten.
+fn normalize_tool_policies(
+    policies: Vec<crate::types::McpServerToolPolicy>,
+) -> (Vec<SdkToolPolicy>, usize) {
+    use crate::types::McpToolPermissionPolicy as Policy;
+    let mut rewritten = 0;
+    let entries = policies
+        .into_iter()
+        .map(|entry| SdkToolPolicy {
+            name: entry.name,
+            permission_policy: entry.permission_policy.map(|policy| match policy {
+                Policy::Other(_) => {
+                    rewritten += 1;
+                    Policy::AlwaysAsk
+                }
+                known => known,
+            }),
+        })
+        .collect();
+    (entries, rewritten)
 }
 
 impl Clone for SimpleMCPServer {
@@ -594,6 +642,7 @@ impl Clone for SimpleMCPServer {
             instructions: self.instructions.clone(),
             always_load: self.always_load,
             timeout: self.timeout,
+            tool_policies: std::sync::RwLock::new(self.tool_policies()),
         }
     }
 }
@@ -633,6 +682,7 @@ impl SimpleMCPServer {
             instructions: None,
             always_load: false,
             timeout: None,
+            tool_policies: std::sync::RwLock::new(None),
         }
     }
 
@@ -658,6 +708,95 @@ impl SimpleMCPServer {
     pub fn with_timeout(mut self, timeout_ms: u64) -> Self {
         self.timeout = (timeout_ms > 0).then_some(timeout_ms);
         self
+    }
+
+    /// The host's per-tool permission policy for this server's tools (TS
+    /// `McpSdkServerConfig.tools`), sent to the CLI in initialize
+    /// `sdkMcpServerConfigs` and in `set_mcp_servers`. On SDK servers only
+    /// `always_ask` and `always_deny` take effect; an unknown policy is read
+    /// as `always_ask` (with a warning) and `org_max_permission` is not sent,
+    /// as TS `aU` does.
+    pub fn with_tool_policies(self, policies: Vec<crate::types::McpServerToolPolicy>) -> Self {
+        let (entries, rewritten) = normalize_tool_policies(policies);
+        if rewritten > 0 {
+            // TS `Mse` / `Pse`.
+            tracing::warn!(
+                "[Query] MCP server '{}': read {rewritten} tools[] {} with an invalid \
+                 permission_policy as always_ask; kept {}",
+                self.name,
+                if rewritten == 1 { "entry" } else { "entries" },
+                entries.len()
+            );
+        }
+        *self
+            .tool_policies
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Some(entries);
+        self
+    }
+
+    pub(crate) fn tool_policies(&self) -> Option<Vec<SdkToolPolicy>> {
+        self.tool_policies
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// TS `aU`'s `settings` for this server: `timeout` and `tools`, as sent
+    /// in initialize `sdkMcpServerConfigs` and `mcp_set_servers`.
+    pub(crate) fn wire_settings(&self) -> serde_json::Map<String, Value> {
+        let mut settings = serde_json::Map::new();
+        if let Some(timeout) = self.timeout.filter(|timeout| *timeout > 0) {
+            settings.insert("timeout".to_string(), timeout.into());
+        }
+        if let Some(policies) = self.tool_policies() {
+            settings.insert(
+                "tools".to_string(),
+                Value::Array(policies.iter().map(SdkToolPolicy::to_value).collect()),
+            );
+        }
+        settings
+    }
+
+    /// TS `setMcpServers` for a name already registered: the new per-tool
+    /// policy replaces the old one; a different `timeout` is ignored.
+    pub(crate) fn update_from(&self, new: &SimpleMCPServer) {
+        // TS compares the `Qy`-normalized timeouts: only a positive one counts.
+        if new.timeout.filter(|t| *t > 0) != self.timeout.filter(|t| *t > 0) {
+            tracing::warn!(
+                "[Query.setMcpServers] MCP server '{}' is already registered, so the different \
+                 timeout, disableAutoBackground or connectorId passed to setMcpServers is \
+                 ignored; remove and re-add the server to change it",
+                self.name
+            );
+        }
+        let Some(policies) = new.tool_policies() else {
+            return;
+        };
+        if self.tool_policies().as_ref() == Some(&policies) {
+            return;
+        }
+        if policies.is_empty() {
+            tracing::warn!(
+                "[Query.setMcpServers] MCP server '{}': per-tool policy cleared",
+                self.name
+            );
+        } else {
+            tracing::warn!(
+                "[Query.setMcpServers] MCP server '{}': per-tool policy replaced ({} {})",
+                self.name,
+                policies.len(),
+                if policies.len() == 1 {
+                    "entry"
+                } else {
+                    "entries"
+                }
+            );
+        }
+        *self
+            .tool_policies
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Some(policies);
     }
 
     /// Serve a user-supplied [`SdkMcpServer`] under `name`. Every message the

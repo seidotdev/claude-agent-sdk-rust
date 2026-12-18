@@ -800,6 +800,45 @@ async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
 }
 
 #[tokio::test]
+async fn set_mcp_servers_replaces_a_registered_servers_tool_policy_but_not_its_timeout() {
+    use sei_claude_agent_sdk::mcp::create_sdk_mcp_server;
+    let policy = |value: Value| serde_json::from_value(value).unwrap();
+    let options = ClaudeAgentOptions::builder()
+        .sdk_mcp_server(
+            "a",
+            create_sdk_mcp_server("a", vec![])
+                .with_timeout(5000)
+                .with_tool_policies(policy(
+                    json!([{"name": "x", "permission_policy": "always_deny"}]),
+                )),
+        )
+        .build();
+    let transport = MockTransport::new();
+    answer(
+        &transport,
+        "mcp_set_servers",
+        json!({"added": [], "removed": [], "errors": {}}),
+    );
+    transport.lock().auto_control_responses = true;
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+
+    let again = create_sdk_mcp_server("a", vec![])
+        .with_timeout(9000)
+        .with_tool_policies(Vec::new());
+    client
+        .set_mcp_servers(Default::default(), [("a".to_string(), again)].into())
+        .await
+        .unwrap();
+    assert_eq!(
+        last_request(&transport),
+        json!({"subtype": "mcp_set_servers", "servers": {
+            "a": {"type": "sdk", "name": "a", "timeout": 5000, "tools": []}
+        }})
+    );
+}
+
+#[tokio::test]
 async fn set_mcp_servers_failure_keeps_the_table_usable() {
     use sei_claude_agent_sdk::mcp::create_sdk_mcp_server;
     let options = ClaudeAgentOptions::builder()

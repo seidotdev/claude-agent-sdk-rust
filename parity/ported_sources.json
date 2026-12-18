@@ -4751,7 +4751,7 @@
   },
   {
    "label": "aU",
-   "rust": "src/internal/control.rs::initialize_request",
+   "rust": "src/internal/control.rs::initialize_request, src/mcp.rs::SimpleMCPServer::wire_settings",
    "module": "sdk.mjs",
    "ts": "aU",
    "anchor": [
@@ -4759,6 +4759,43 @@
    ],
    "fingerprint": "7b62186315f1f716",
    "deep": "e968ec9e7d8a91ab"
+  },
+  {
+   "label": "Dse",
+   "rust": "src/mcp.rs::normalize_tool_policies",
+   "module": "sdk.mjs",
+   "ts": "Dse",
+   "anchor": [
+    "always_ask",
+    "{policy:"
+   ],
+   "fingerprint": "44a101e7729f4995",
+   "deep": "8e31598092a8b682"
+  },
+  {
+   "label": "Kdt",
+   "rust": "src/mcp.rs::normalize_tool_policies",
+   "module": "sdk.mjs",
+   "ts": "Kdt",
+   "anchor": [
+    {
+     "ref": "Dse"
+    },
+    ".policy)"
+   ],
+   "fingerprint": "30f59718c8040869",
+   "deep": "f11f0bd9704f281c"
+  },
+  {
+   "label": "Pse",
+   "rust": "src/mcp.rs::SimpleMCPServer::with_tool_policies",
+   "module": "sdk.mjs",
+   "ts": "Pse",
+   "anchor": [
+    "tools[] is not a list; no per-tool policy taken"
+   ],
+   "fingerprint": "6384366b820c771c",
+   "deep": "26536c3545d38081"
   },
   {
    "label": "k8e (createSdkMcpServer)",
