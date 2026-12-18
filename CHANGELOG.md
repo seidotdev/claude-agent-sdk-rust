@@ -296,6 +296,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Without the `u` flag the check also reads the pattern as UTF-16 code units
   and applies the Annex B rules: `[😀-😁]`, `[\u{1F600}-\u{1F601}]`,
   `\u{2}{3}` and a quantified `\b` or `\B` now fail, as in JS.
+- Alpha `resolve_settings` now follows the pinned CLI in five places it
+  approximated: a managed document's `hooks` survive a fatal hook entry when
+  the rest passes the schema; a marketplace git URL's wildcard is checked on
+  the normalized URL; MDM documents carry the plist or registry-key name that
+  seeds repaired AWS pair names; a plist `plutil` rejects ends the walk unless
+  it lints; and a cloud session decides which managed files the account
+  could change by mode bits, links and a walk from `/` (not by `access(2)`
+  alone).
 
 ## [0.5.1] - 2026-11-26
 
