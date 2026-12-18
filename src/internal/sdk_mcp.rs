@@ -311,6 +311,160 @@ async fn answer_control(
     ))
 }
 
+/// TS `Nse`: how long the manifest capture may hold the first initialize.
+const MANIFEST_CAPTURE_MS: u64 = 250;
+
+/// TS `ph.initialize` / `captureSdkMcpServerManifests`: before the first
+/// initialize, hand each in-process server `initialize`,
+/// `notifications/initialized` and, when it declares tools, `tools/list`,
+/// and return their results (initialize `sdkMcpServerManifests`) so the CLI
+/// skips those round trips. Servers that answer with an error, or not
+/// within 250 ms, are left to the CLI. `None`: no server, nothing
+/// captured, or `CLAUDE_AGENT_SDK_DISABLE_MCP_MANIFESTS` set in this
+/// process.
+pub(crate) async fn capture_manifests(servers: &SdkMcpTable) -> Option<Map<String, Value>> {
+    use futures::stream::{FuturesUnordered, StreamExt};
+    if crate::internal::transport::env_flag(
+        std::env::var("CLAUDE_AGENT_SDK_DISABLE_MCP_MANIFESTS")
+            .ok()
+            .as_ref(),
+    ) {
+        return None;
+    }
+    let mut servers: Vec<(String, Arc<SimpleMCPServer>)> = servers
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(name, server)| (name.clone(), Arc::clone(server)))
+        .collect();
+    if servers.is_empty() {
+        return None;
+    }
+    servers.sort_by(|a, b| a.0.cmp(&b.0));
+    let started = std::time::Instant::now();
+    let total = servers.len();
+    let mut pending: FuturesUnordered<_> = servers
+        .iter()
+        .map(|(name, server)| async move { (name, capture_manifest(name, server).await) })
+        .collect();
+    let mut manifests = Map::new();
+    let deadline = tokio::time::sleep(std::time::Duration::from_millis(MANIFEST_CAPTURE_MS));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            next = pending.next() => match next {
+                Some((name, Some(manifest))) => {
+                    manifests.insert(name.clone(), manifest);
+                }
+                Some((_, None)) => {}
+                None => break,
+            },
+            () = &mut deadline => {
+                tracing::warn!(
+                    "[Query.captureSdkMcpServerManifests] {}/{total} in-process MCP servers captured within {MANIFEST_CAPTURE_MS} ms; the rest will handshake over the control channel",
+                    manifests.len()
+                );
+                break;
+            }
+        }
+    }
+    if manifests.is_empty() {
+        return None;
+    }
+    tracing::debug!(
+        "[Query.captureSdkMcpServerManifests] manifests for [{}] captured in {} ms",
+        manifests.keys().cloned().collect::<Vec<_>>().join(", "),
+        started.elapsed().as_millis()
+    );
+    Some(manifests)
+}
+
+/// One server's handshake for [`capture_manifests`] (TS `r` in
+/// `captureSdkMcpServerManifests`).
+async fn capture_manifest(name: &str, server: &SimpleMCPServer) -> Option<Value> {
+    let ask = |id: &str, method: &str, params: Option<Value>| {
+        let mut message = json!({
+            "jsonrpc": "2.0",
+            "id": format!("{MANIFEST_CAPTURE_PREFIX}{id}"),
+            "method": method,
+        });
+        if let Some(params) = params {
+            message["params"] = params;
+        }
+        async move {
+            match handle_message(server, &message).await {
+                Some(answer) => answer,
+                // TS waits for an answer that never comes: the deadline ends it.
+                None => std::future::pending().await,
+            }
+        }
+    };
+    let leave = |step: &str, answer: &Value| {
+        tracing::warn!(
+            "[Query.captureSdkMcpServerManifests] '{name}' answered {step} with an error; leaving it to the CLI: {}",
+            crate::sessions::js::json_stringify(answer)
+        );
+    };
+    let null_result = || {
+        tracing::warn!(
+            "[Query.captureSdkMcpServerManifests] '{name}': TypeError: Cannot read properties of null (reading 'capabilities'); the CLI will handshake it over the control channel"
+        );
+    };
+    let initialize = ask(
+        "initialize",
+        "initialize",
+        Some(json!({
+            "protocolVersion": LATEST_PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {
+                "name": "claude-code",
+                "title": "Claude Code",
+                "description": "Anthropic's agentic coding tool",
+                "websiteUrl": "https://claude.com/claude-code",
+                "version": crate::TS_SDK_PARITY_VERSION,
+            },
+        })),
+    )
+    .await;
+    let Some(initialize_result) = initialize.get("result").cloned() else {
+        leave("initialize", &initialize);
+        return None;
+    };
+    handle_message(
+        server,
+        &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    )
+    .await;
+    if initialize_result.is_null() {
+        null_result();
+        return None;
+    }
+    let lists_tools = initialize_result
+        .get("capabilities")
+        .and_then(Value::as_object)
+        .and_then(|capabilities| capabilities.get("tools"))
+        .is_some_and(|tools| !tools.is_null());
+    let mut manifest = json!({"initializeResult": initialize_result});
+    if lists_tools {
+        let listed = ask("tools-list", "tools/list", None).await;
+        let Some(tools_result) = listed.get("result") else {
+            leave("tools/list", &listed);
+            return None;
+        };
+        if tools_result.is_null() {
+            tracing::warn!(
+                "[Query.captureSdkMcpServerManifests] '{name}': TypeError: Cannot read properties of null (reading 'nextCursor'); the CLI will handshake it over the control channel"
+            );
+            return None;
+        }
+        // A paginated listing is left to the CLI.
+        if tools_result.get("nextCursor").is_none() {
+            manifest["toolsListResult"] = tools_result.clone();
+        }
+    }
+    Some(manifest)
+}
+
 /// JS `String(value)` for a JSON value (`undefined` when absent).
 fn js_string(value: Option<&Value>) -> String {
     match value {

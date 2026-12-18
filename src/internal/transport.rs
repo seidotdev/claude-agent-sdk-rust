@@ -191,6 +191,18 @@ pub struct TransportOptions {
     /// ask the CLI for the `startup_mark` of its `keep_alive` frames, which
     /// an `initialize_timeout` reports.
     pub reads_startup_marks: bool,
+    pub disallowed_tools_delivery: crate::types::Delivery,
+    pub additional_directories_delivery: crate::types::Delivery,
+    pub managed_settings_delivery: crate::types::Delivery,
+    pub workload: Option<String>,
+    pub args_in_environment: bool,
+    pub host_spawn: Option<crate::types::HostSpawnCallback>,
+    pub on_process_spawned: Option<crate::types::ProcessSpawnedCallback>,
+    pub on_process_exit: Option<crate::types::ProcessExitCallback>,
+    /// `get_oauth_token` is set (`CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH`).
+    pub oauth_refresh: bool,
+    /// `get_host_auth_token` is set (`CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH`).
+    pub host_auth_refresh: bool,
 }
 
 impl From<&ClaudeAgentOptions> for TransportOptions {
@@ -261,6 +273,16 @@ impl From<&ClaudeAgentOptions> for TransportOptions {
             settings_delivery: opts.settings_delivery,
             plugin_delivery: opts.plugin_delivery,
             reads_startup_marks: false,
+            disallowed_tools_delivery: opts.disallowed_tools_delivery,
+            additional_directories_delivery: opts.additional_directories_delivery,
+            managed_settings_delivery: opts.managed_settings_delivery,
+            workload: opts.workload.clone(),
+            args_in_environment: opts.args_in_environment,
+            host_spawn: opts.host_spawn.clone(),
+            on_process_spawned: opts.on_process_spawned.clone(),
+            on_process_exit: opts.on_process_exit.clone(),
+            oauth_refresh: opts.get_oauth_token.is_some(),
+            host_auth_refresh: opts.get_host_auth_token.is_some(),
         }
     }
 }
@@ -326,7 +348,9 @@ impl SubprocessCLITransport {
             return Ok(None);
         };
         let status = child.wait().await?;
-        self.exited.send_replace(true);
+        if !self.exited.send_replace(true) {
+            notify_exit(self.options.on_process_exit.as_ref(), status);
+        }
         self.ready = false;
         // The handle is polled in place (cancel-safe: a dropped read leaves
         // it in `self`) and cleared once it has completed, as a JoinHandle
@@ -677,7 +701,7 @@ fn spawn_error(cli_path: &str, cwd: Option<&str>, error: &std::io::Error) -> Cla
 }
 
 /// TS `Ce`: whether an environment value turns a flag on.
-fn env_flag(value: Option<&String>) -> bool {
+pub(crate) fn env_flag(value: Option<&String>) -> bool {
     value.is_some_and(|value| matches!(js_trim(&value.to_lowercase()), "1" | "true" | "yes" | "on"))
 }
 
@@ -768,8 +792,10 @@ async fn drain_stderr<R>(
     tail.lock().await.push(&decoder.end());
 }
 
-/// Variables for options TS does not expose; TS drops inherited values so
-/// they cannot turn the options on behind the caller's back.
+/// Variables TS sets only from options (`toolConfig.askUserQuestion`'s
+/// `extendedQuestions` and `optionalDescriptions`, and agent progress
+/// summaries, which no option turns on); TS drops inherited values so they
+/// cannot turn the options on behind the caller's back.
 const HIDDEN_OPTION_ENVS: [&str; 3] = [
     "CLAUDE_CODE_QUESTION_EXTENDED",
     "CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS",
@@ -841,21 +867,47 @@ where
     {
         env.insert(SDK_READS_STARTUP_MARKS_ENV.into(), "1".into());
     }
-    if let Some(format) = options
+    for (on, key) in [
+        (options.oauth_refresh, "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH"),
+        (
+            options.host_auth_refresh,
+            "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+        ),
+    ] {
+        if on {
+            env.insert(key.into(), "1".into());
+        }
+    }
+    let question = options
         .tool_config
         .as_ref()
-        .and_then(|config| config.ask_user_question.as_ref())
-        .and_then(|question| question.preview_format)
-    {
+        .and_then(|config| config.ask_user_question.as_ref());
+    if let Some(format) = question.and_then(|question| question.preview_format) {
         env.insert(
             "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT".into(),
             format.as_env().into(),
         );
     }
-    // None of these options is exposed, so each is off: an inherited value
-    // is dropped, an explicit `env` is the caller's.
-    if explicit.is_none() {
-        env.retain(|key, _| !HIDDEN_OPTION_ENVS.iter().any(|name| names(key, name)));
+    // An option that is on sets its variable; one that is off drops an
+    // inherited value, while an explicit `env` is the caller's.
+    let on = |flag: Option<bool>| flag == Some(true);
+    for (on, name) in [
+        (
+            on(question.and_then(|q| q.extended_questions)),
+            HIDDEN_OPTION_ENVS[0],
+        ),
+        (
+            on(question.and_then(|q| q.optional_descriptions)),
+            HIDDEN_OPTION_ENVS[1],
+        ),
+        // TS has no option for it: always off.
+        (false, HIDDEN_OPTION_ENVS[2]),
+    ] {
+        if on {
+            env.insert(name.into(), "1".into());
+        } else if explicit.is_none() {
+            env.retain(|key, _| !names(key, name));
+        }
     }
 
     apply_otel_trace_context(
@@ -948,8 +1000,11 @@ impl Transport for SubprocessCLITransport {
         // Validate the resolved CLI before spawning it.
         crate::internal::cli_discovery::reject_windows_batch_cli(&cli_path, cfg!(windows))?;
 
-        let args = self.build_args()?;
-        let env = self.build_env();
+        let mut args = self.build_args()?;
+        let mut env = self.build_env();
+        if self.options.args_in_environment {
+            args = args_from_env(args, &mut env);
+        }
         let debug = env_flag(env.get("DEBUG_CLAUDE_AGENT_SDK"));
 
         let mut cmd = Command::new(&cli_path);
@@ -971,12 +1026,22 @@ impl Transport for SubprocessCLITransport {
         // Retry briefly on ETXTBSY ("Text file busy"): on Linux a concurrent
         // fork elsewhere in the process can transiently hold a write handle to
         // a freshly written CLI script, making exec fail until it execs/exits.
-        let mut spawn_result = cmd.spawn();
+        // TS `hostSpawn ?? spawn`, timed for `onProcessSpawned`.
+        let host_spawn = self.options.host_spawn.clone();
+        let spawn = |cmd: &mut Command| {
+            let started = std::time::Instant::now();
+            let child = match &host_spawn {
+                Some(spawn) => spawn.call(cmd),
+                None => cmd.spawn(),
+            };
+            (child, started.elapsed().as_secs_f64() * 1000.0)
+        };
+        let (mut spawn_result, mut spawn_ms) = spawn(&mut cmd);
         for attempt in 1..=5u64 {
             match &spawn_result {
                 Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
                     tokio::time::sleep(std::time::Duration::from_millis(10 * attempt)).await;
-                    spawn_result = cmd.spawn();
+                    (spawn_result, spawn_ms) = spawn(&mut cmd);
                 }
                 _ => break,
             }
@@ -985,6 +1050,16 @@ impl Transport for SubprocessCLITransport {
             Ok(child) => child,
             Err(e) => return Err(spawn_error(&cli_path, self.options.cwd.as_deref(), &e)),
         };
+        if let (Some(pid), Some(callback)) = (child.id(), &self.options.on_process_spawned) {
+            let info = crate::types::ProcessSpawnInfo {
+                spawn_sync_ms: spawn_ms,
+            };
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback.call(pid, info)))
+                .is_err()
+            {
+                tracing::debug!("onProcessSpawned threw");
+            }
+        }
 
         let missing = |what: &str| {
             CLIConnectionError::new(format!("Failed to spawn Claude Code process: no {what}"))
@@ -1113,11 +1188,17 @@ impl SubprocessCLITransport {
         let exited = Arc::clone(&self.exited);
         let quick = now || !self.wrote_to_child;
         let kill_after = self.kill_after;
+        let on_exit = self.options.on_process_exit.clone();
         tokio::spawn(async move {
-            if let Some(mut child) = child {
-                end_child(&mut child, quick, kill_after).await;
+            let status = match child {
+                Some(mut child) => end_child(&mut child, quick, kill_after).await,
+                None => None,
+            };
+            if !exited.send_replace(true) {
+                if let Some(status) = status {
+                    notify_exit(on_exit.as_ref(), status);
+                }
             }
-            exited.send_replace(true);
             // Once the CLI is gone a pending write fails at once; don't wait
             // on a grandchild that still holds the pipe open.
             if let Some(mut task) = stdin_task {
@@ -1153,22 +1234,55 @@ pub(crate) async fn cli_exited(mut exit: tokio::sync::watch::Receiver<bool>) {
 }
 
 /// TS `shutDown`'s timers (`setImmediate`/`setTimeout(_dt)` then `d`), run
-/// to the end: the child is reaped here.
-async fn end_child(child: &mut Child, quick: bool, kill_after: Duration) {
+/// to the end: the child is reaped here, and its exit status returned.
+async fn end_child(
+    child: &mut Child,
+    quick: bool,
+    kill_after: Duration,
+) -> Option<std::process::ExitStatus> {
     let grace = if quick { Duration::ZERO } else { CLOSE_GRACE };
-    if !matches!(child.try_wait(), Ok(None))
-        || tokio::time::timeout(grace, child.wait()).await.is_ok()
-    {
-        return;
+    match child.try_wait() {
+        Ok(None) => {}
+        done => return done.ok().flatten(),
+    }
+    if let Ok(status) = tokio::time::timeout(grace, child.wait()).await {
+        return status.ok();
     }
     terminate(child);
-    if tokio::time::timeout(kill_after, child.wait())
-        .await
-        .is_err()
-    {
-        let _ = child.start_kill();
-        let _ = child.wait().await;
+    if let Ok(status) = tokio::time::timeout(kill_after, child.wait()).await {
+        return status.ok();
     }
+    let _ = child.start_kill();
+    child.wait().await.ok()
+}
+
+/// TS `onProcessExit`: the exit code (`None` for a signal); a panic is
+/// contained, as TS catches a throw.
+fn notify_exit(
+    callback: Option<&crate::types::ProcessExitCallback>,
+    status: std::process::ExitStatus,
+) {
+    if let Some(callback) = callback {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            callback.call(status.code())
+        }))
+        .is_err()
+        {
+            tracing::debug!("onProcessExit threw");
+        }
+    }
+}
+
+/// TS `Zoe` (`argsInEnvironment`): the flags as a JSON list in
+/// `CLAUDE_CODE_ARGS_FROM_ENV` and `--args-from-env` on argv, unless the
+/// JSON is over 120000 bytes or a flag holds a NUL.
+fn args_from_env(args: Vec<String>, env: &mut HashMap<String, String>) -> Vec<String> {
+    let json = crate::sessions::js::json_stringify(&serde_json::json!(args));
+    if json.len() > 120_000 || args.iter().any(|arg| arg.contains('\0')) {
+        return args;
+    }
+    env.insert("CLAUDE_CODE_ARGS_FROM_ENV".into(), json);
+    vec!["--args-from-env".to_string()]
 }
 
 #[cfg(test)]
@@ -1237,21 +1351,67 @@ mod tests {
         assert!(!env.contains_key("CLAUDECODE"));
     }
 
+    /// TS `vU`: `toolConfig.askUserQuestion` and the auth token callbacks
+    /// set variables; an option that is off drops an inherited one.
     #[test]
-    fn tool_config_preview_format_goes_in_env() {
-        let options = crate::types::ClaudeAgentOptions::builder()
+    fn tool_config_and_auth_callbacks_go_in_env() {
+        use crate::types::{GetHostAuthTokenCallback, GetOAuthTokenCallback};
+        let mut options = crate::types::ClaudeAgentOptions::builder()
             .tool_config(crate::types::ToolConfig {
                 ask_user_question: Some(crate::types::AskUserQuestionConfig {
                     preview_format: Some(crate::types::QuestionPreviewFormat::Html),
+                    extended_questions: Some(true),
+                    optional_descriptions: Some(false),
                 }),
             })
             .build();
-        let env = build_process_env(Vec::new(), &TransportOptions::from(&options));
+        options.get_oauth_token = Some(GetOAuthTokenCallback::new(|_| async {
+            Ok(crate::types::OAuthTokenAnswer::NoToken)
+        }));
+        options.get_host_auth_token = Some(GetHostAuthTokenCallback::new(|_| async {
+            Ok(crate::types::HostAuthTokenAnswer::NoToken)
+        }));
+        let inherited = [(
+            "claude_code_question_optional_descriptions".to_string(),
+            "1".to_string(),
+        )];
+        let env = build_process_env(inherited, &TransportOptions::from(&options));
+        let mut set: Vec<_> = env
+            .iter()
+            .filter(|(key, _)| key.to_uppercase().contains("QUESTION") || key.contains("_REFRESH"))
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        set.sort();
         assert_eq!(
-            env.get("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT")
-                .map(String::as_str),
-            Some("html")
+            set,
+            [
+                ("CLAUDE_CODE_QUESTION_EXTENDED", "1"),
+                ("CLAUDE_CODE_QUESTION_PREVIEW_FORMAT", "html"),
+                ("CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH", "1"),
+                ("CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH", "1"),
+            ]
         );
+    }
+
+    /// TS `Zoe`: the flags move to `CLAUDE_CODE_ARGS_FROM_ENV` unless the
+    /// JSON is over 120000 bytes or a flag holds a NUL.
+    #[test]
+    fn args_in_environment_moves_flags_to_env() {
+        let run = |args: Vec<String>| {
+            let mut env = HashMap::new();
+            (args_from_env(args, &mut env), env)
+        };
+        let (args, env) = run(vec!["--model".into(), "é".into()]);
+        assert_eq!(args, ["--args-from-env"]);
+        assert_eq!(env["CLAUDE_CODE_ARGS_FROM_ENV"], r#"["--model","é"]"#);
+        // `["…"]` is the flag plus 4 bytes: 120000 bytes still fit.
+        let (args, env) = run(vec!["x".repeat(119_996)]);
+        assert_eq!((args.len(), env.len()), (1, 1));
+        for flag in ["x".repeat(119_997), "a\0b".to_string()] {
+            let (args, env) = run(vec![flag.clone()]);
+            assert_eq!(args, [flag]);
+            assert!(env.is_empty());
+        }
     }
 
     #[test]

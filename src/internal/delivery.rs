@@ -1,5 +1,7 @@
 //! Which options reach the CLI in the `initialize` request instead of argv
-//! (TS `mcpServersDelivery`, `settingsDelivery`, `pluginDelivery`).
+//! (TS `mcpServersDelivery`, `settingsDelivery`, `pluginDelivery`,
+//! `managedSettingsDelivery`, `disallowedToolsDelivery`,
+//! `additionalDirectoriesDelivery`, and plugins `requiredByOrganization`).
 
 use std::collections::BTreeMap;
 
@@ -21,18 +23,59 @@ pub(crate) struct InitDeliveries {
     pub sdk_mcp_servers: Option<Vec<String>>,
     /// Inline settings merged with `sandbox` (initialize `settings`).
     pub settings: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Initialize `plugins`: all of them with `plugin_delivery` `Initialize`
+    /// (TS `Jd`), else those `required_by_organization` (TS `bR`), which
+    /// also stay on argv.
     pub plugins: Option<Vec<SDKPluginConfig>>,
+    /// TS `Jd`: the plugins go in initialize only, not as `--plugin-dir`.
+    pub plugins_via_initialize: bool,
+    /// Initialize `managedSettings` (TS `hR`).
+    pub managed_settings: Option<serde_json::Value>,
+    /// Initialize `disallowedTools` (TS `BU`).
+    pub disallowed_tools: Option<Vec<String>>,
+    /// Initialize `additionalDirectories` (TS `zU`).
+    pub additional_directories: Option<Vec<String>>,
 }
 
 impl InitDeliveries {
     /// The CLI must read initialize at launch (`--await-initialize`).
     pub(crate) fn await_initialize(&self) -> bool {
-        self.mcp_servers.is_some() || self.settings.is_some() || self.plugins.is_some()
+        self.mcp_servers.is_some()
+            || self.settings.is_some()
+            || self.plugins.is_some()
+            || self.managed_settings.is_some()
+            || self.disallowed_tools.is_some()
+            || self.additional_directories.is_some()
     }
+
+    /// `--initialize-fields`, in TS order.
+    pub(crate) fn initialize_fields(&self) -> Vec<&'static str> {
+        [
+            (self.settings.is_some(), "settings"),
+            (self.disallowed_tools.is_some(), "disallowedTools"),
+            (
+                self.additional_directories.is_some(),
+                "additionalDirectories",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(sent, name)| sent.then_some(name))
+        .collect()
+    }
+}
+
+/// TS `Qd`: `extra_args` point the CLI at a remote session (`sdk-url`),
+/// which reads no launch fields from initialize.
+fn sdk_url(options: &TransportOptions) -> bool {
+    options
+        .extra_args
+        .iter()
+        .any(|(flag, _)| flag == "sdk-url" || flag.starts_with("sdk-url="))
 }
 
 pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
     let mut out = InitDeliveries::default();
+    let sdk_url = sdk_url(options);
 
     // As TS: in-process server names go in initialize whatever the
     // delivery, and never on `--mcp-config`.
@@ -41,7 +84,9 @@ pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
     out.sdk_mcp_servers = (!sdk_names.is_empty()).then_some(sdk_names);
 
     // A raw `mcp_servers_config` stays on argv and replaces these.
-    if options.mcp_servers_delivery == Delivery::Initialize && options.mcp_servers_config.is_none()
+    if options.mcp_servers_delivery == Delivery::Initialize
+        && options.mcp_servers_config.is_none()
+        && !sdk_url
     {
         let external: serde_json::Map<_, _> = external_mcp_servers(options)
             .filter_map(|(name, config)| Some((name.clone(), serde_json::to_value(config).ok()?)))
@@ -49,12 +94,39 @@ pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
         out.mcp_servers = (!external.is_empty()).then_some(external);
     }
 
-    if options.settings_delivery == Delivery::Initialize {
+    if options.settings_delivery == Delivery::Initialize && !sdk_url {
         out.settings = inline_settings(options);
     }
 
-    if options.plugin_delivery == Delivery::Initialize && !options.plugins.is_empty() {
+    out.plugins_via_initialize =
+        options.plugin_delivery == Delivery::Initialize && !options.plugins.is_empty();
+    let required: Vec<SDKPluginConfig> = options
+        .plugins
+        .iter()
+        .filter(|plugin| !sdk_url && plugin.required_by_organization == Some(true))
+        .cloned()
+        .collect();
+    if out.plugins_via_initialize {
         out.plugins = Some(options.plugins.clone());
+    } else if !required.is_empty() {
+        out.plugins = Some(required);
+    }
+
+    if options.managed_settings_delivery == Delivery::Initialize {
+        out.managed_settings = options
+            .managed_settings
+            .clone()
+            .filter(|settings| crate::sessions::js::truthy(Some(settings)));
+    }
+    if options.disallowed_tools_delivery == Delivery::Initialize
+        && !options.disallowed_tools.is_empty()
+    {
+        out.disallowed_tools = Some(options.disallowed_tools.clone());
+    }
+    if options.additional_directories_delivery == Delivery::Initialize
+        && !options.add_dirs.is_empty()
+    {
+        out.additional_directories = Some(options.add_dirs.clone());
     }
 
     out
@@ -95,7 +167,11 @@ fn inline_settings(
 pub(crate) struct Delivered {
     mcp_servers: bool,
     settings: bool,
-    plugins: bool,
+    /// How many plugins it named.
+    plugins: usize,
+    managed_settings: bool,
+    disallowed_tools: bool,
+    additional_directories: bool,
 }
 
 impl Delivered {
@@ -103,20 +179,66 @@ impl Delivered {
         Self {
             mcp_servers: fields.contains_key("mcpServers"),
             settings: fields.contains_key("settings"),
-            plugins: fields.contains_key("plugins"),
+            plugins: fields
+                .get("plugins")
+                .and_then(serde_json::Value::as_array)
+                .map_or(0, Vec::len),
+            managed_settings: fields.contains_key("managedSettings"),
+            disallowed_tools: fields.contains_key("disallowedTools"),
+            additional_directories: fields.contains_key("additionalDirectories"),
         }
     }
 
+    /// Whether the prompt waits for the initialize answer (TS
+    /// `sendsLaunchFields`).
+    pub(crate) fn launch_fields(&self) -> bool {
+        self.managed_settings
+            || self.settings
+            || self.disallowed_tools
+            || self.additional_directories
+            || self.mcp_servers
+    }
+
     /// Check the initialize response as TS `ph.initialize` does: unconfirmed
-    /// settings or a CLI too old to report `mcp_servers_applied` end the
-    /// session; servers it did not load warn on the `first` initialize only,
-    /// unconfirmed plugins on every one.
+    /// managed settings, settings, disallowed tools or additional
+    /// directories, or a CLI too old to report `mcp_servers_applied`, end
+    /// the session; servers it did not load warn on the `first` initialize
+    /// only, unconfirmed plugins on every one.
     pub(crate) fn check(&self, response: &serde_json::Value, first: bool) -> Result<()> {
         let applied = |key: &str| response.get(key).and_then(serde_json::Value::as_bool);
-        if self.settings && applied("settings_applied") != Some(true) {
+        if self.managed_settings && applied("managed_settings_applied") != Some(true) {
             return Err(CLIConnectionError::new(
-                "Claude Code did not confirm the settings sent in the initialize request, so the session was ended and no further prompt was sent. For a cloud session, set settingsDelivery to 'argv', because a cloud session does not read them from that request. Otherwise update Claude Code if it is older than this Agent SDK, and check that no wrapper changes the launch flags or the initialize request.",
+                "Claude Code did not confirm the managed settings sent with managedSettingsDelivery 'initialize', so the session was ended and no further prompt was sent. For a cloud session, use 'argv', because it does not read this delivery. Otherwise check that no wrapper changes the launch flags or the initialize request.",
             )
+            .into());
+        }
+        let unconfirmed: Vec<&str> = [
+            (self.settings, "settings_applied", "settings"),
+            (
+                self.disallowed_tools,
+                "disallowed_tools_applied",
+                "disallowedTools",
+            ),
+            (
+                self.additional_directories,
+                "additional_directories_applied",
+                "additionalDirectories",
+            ),
+        ]
+        .into_iter()
+        .filter(|(sent, key, _)| *sent && applied(key) != Some(true))
+        .map(|(_, _, name)| name)
+        .collect();
+        if !unconfirmed.is_empty() {
+            let deliveries: Vec<String> = unconfirmed
+                .iter()
+                .map(|name| format!("{name}Delivery"))
+                .collect();
+            return Err(CLIConnectionError::new(format!(
+                "Claude Code did not confirm the {} sent in the initialize request, so the session was ended and no further prompt was sent. For a cloud session, set {} to 'argv', because a cloud session does not read them from that request. Otherwise update Claude Code if it is older than this Agent SDK, and check that no wrapper changes the launch flags or the initialize request.",
+                unconfirmed.join(" and "),
+                deliveries.join(" and ")
+            ))
             .into());
         }
         if self.mcp_servers {
@@ -149,9 +271,11 @@ impl Delivered {
                 Some(_) => {}
             }
         }
-        if self.plugins && applied("plugins_applied") != Some(true) {
+        if self.plugins > 0 && applied("plugins_applied") != Some(true) {
             tracing::warn!(
-                "Claude Code did not confirm the plugins sent in the initialize request; the session runs with the plugins it was launched with."
+                "[Query.initialize] Claude Code reported plugins_applied={} for {} plugins sent in the initialize request; the process is running with the plugins it was launched with.",
+                crate::sessions::js::to_string(response.get("plugins_applied")),
+                self.plugins
             );
         }
         Ok(())
@@ -188,5 +312,34 @@ mod tests {
             .is_ok());
         let response = serde_json::json!({"settings_applied": true});
         assert!(sent(&["settings"]).check(&response, true).is_ok());
+
+        // TS `ph.initialize`: managed settings first, then every other
+        // unconfirmed field in one message (`true` only confirms).
+        let response = serde_json::json!({"disallowed_tools_applied": true, "additional_directories_applied": 1});
+        let all = [
+            "managedSettings",
+            "settings",
+            "disallowedTools",
+            "additionalDirectories",
+        ];
+        let err = sent(&all).check(&response, true).unwrap_err().to_string();
+        assert!(
+            err.contains("managed settings sent with managedSettingsDelivery 'initialize'"),
+            "{err}"
+        );
+        let err = sent(&all[1..])
+            .check(&response, false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("did not confirm the settings and additionalDirectories sent in the initialize request")
+                && err.contains("set settingsDelivery and additionalDirectoriesDelivery to 'argv'"),
+            "{err}"
+        );
+        let response =
+            serde_json::json!({"managed_settings_applied": true, "disallowed_tools_applied": true});
+        assert!(sent(&["managedSettings", "disallowedTools"])
+            .check(&response, true)
+            .is_ok());
     }
 }

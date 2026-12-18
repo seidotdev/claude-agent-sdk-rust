@@ -636,6 +636,138 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
+    /// Text appended to every subagent's system prompt.
+    pub fn append_subagent_system_prompt(mut self, text: impl Into<String>) -> Self {
+        self.options.append_subagent_system_prompt = Some(text.into());
+        self
+    }
+
+    /// Declare `tools` of MCP server `server` as running code (adds to any
+    /// earlier declaration for the server).
+    pub fn code_running_mcp_tools(mut self, server: impl Into<String>, tools: Vec<String>) -> Self {
+        self.options
+            .code_running_mcp_tools
+            .get_or_insert_with(HashMap::new)
+            .entry(server.into())
+            .or_default()
+            .extend(tools);
+        self
+    }
+
+    pub fn web_search_isolation_exempt_mcp_servers(mut self, servers: Vec<String>) -> Self {
+        self.options.web_search_isolation_exempt_mcp_servers = Some(servers);
+        self
+    }
+
+    pub fn rapid_followup_preempt(mut self, enabled: bool) -> Self {
+        self.options.rapid_followup_preempt = enabled;
+        self
+    }
+
+    pub fn forward_nested_subagent_tool_calls(mut self, enabled: bool) -> Self {
+        self.options.forward_nested_subagent_tool_calls = enabled;
+        self
+    }
+
+    pub fn offers_bypass_switch_back(mut self, enabled: bool) -> Self {
+        self.options.offers_bypass_switch_back = enabled;
+        self
+    }
+
+    pub fn keeps_bypass_held(mut self, enabled: bool) -> Self {
+        self.options.keeps_bypass_held = enabled;
+        self
+    }
+
+    /// The host's workspace trust attestation (see
+    /// [`ClaudeAgentOptions::workspace_trust`]).
+    pub fn workspace_trust(mut self, trust: WorkspaceTrust) -> Self {
+        self.options.workspace_trust = Some(trust);
+        self
+    }
+
+    /// How `disallowed_tools` reach the CLI (see [`Delivery`]).
+    pub fn disallowed_tools_delivery(mut self, delivery: Delivery) -> Self {
+        self.options.disallowed_tools_delivery = delivery;
+        self
+    }
+
+    /// How `add_dirs` reach the CLI (see [`Delivery`]).
+    pub fn additional_directories_delivery(mut self, delivery: Delivery) -> Self {
+        self.options.additional_directories_delivery = delivery;
+        self
+    }
+
+    /// How `managed_settings` reach the CLI (see [`Delivery`]).
+    pub fn managed_settings_delivery(mut self, delivery: Delivery) -> Self {
+        self.options.managed_settings_delivery = delivery;
+        self
+    }
+
+    /// `--workload <tag>`.
+    pub fn workload(mut self, workload: impl Into<String>) -> Self {
+        self.options.workload = Some(workload.into());
+        self
+    }
+
+    /// Pass the CLI flags in `CLAUDE_CODE_ARGS_FROM_ENV`.
+    pub fn args_in_environment(mut self, enabled: bool) -> Self {
+        self.options.args_in_environment = enabled;
+        self
+    }
+
+    /// Spawn the CLI from the prepared command (TS `hostSpawn`).
+    pub fn host_spawn<F>(mut self, spawn: F) -> Self
+    where
+        F: Fn(&mut tokio::process::Command) -> std::io::Result<tokio::process::Child>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.options.host_spawn = Some(HostSpawnCallback::new(spawn));
+        self
+    }
+
+    /// Called with the CLI's process id once it is spawned.
+    pub fn on_process_spawned<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(u32, ProcessSpawnInfo) + Send + Sync + 'static,
+    {
+        self.options.on_process_spawned = Some(ProcessSpawnedCallback::new(callback));
+        self
+    }
+
+    /// Called with the CLI's exit code once it exits.
+    pub fn on_process_exit<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(Option<i32>) + Send + Sync + 'static,
+    {
+        self.options.on_process_exit = Some(ProcessExitCallback::new(callback));
+        self
+    }
+
+    /// Supply OAuth access tokens when the CLI asks (TS `getOAuthToken`).
+    pub fn get_oauth_token<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(OAuthTokenRequest) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = crate::error::Result<OAuthTokenAnswer>> + Send + 'static,
+    {
+        self.options.get_oauth_token = Some(GetOAuthTokenCallback::new(callback));
+        self
+    }
+
+    /// Supply host auth tokens when the CLI asks (TS `getHostAuthToken`).
+    pub fn get_host_auth_token<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(HostAuthTokenRequest) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = crate::error::Result<HostAuthTokenAnswer>>
+            + Send
+            + 'static,
+    {
+        self.options.get_host_auth_token = Some(GetHostAuthTokenCallback::new(callback));
+        self
+    }
+
     pub fn build(self) -> ClaudeAgentOptions {
         self.options
     }

@@ -8,7 +8,7 @@ use sei_claude_agent_sdk::mcp::{MCPContent, MCPTool, SimpleMCPServer};
 use sei_claude_agent_sdk::{
     AgentDefinition, ElicitationAction, ElicitationResult, HookCallback, HookMatcher,
     PermissionDecisionClassification, PermissionMode, PermissionResult, Result, SettingSource,
-    SkillsConfig, SystemPromptPreset, UserDialogResult,
+    SkillsConfig, SystemPromptPreset, UserDialogResult, WorkspaceTrust,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -706,9 +706,37 @@ fn initialize_request_carries_initialize_only_options() {
         .ask_when_auto_mode_cannot_check(true)
         .output_format(output_format)
         .system_prompt_config(SystemPrompt::Blocks(blocks.clone()))
+        // Read by TS at runtime, not declared in sdk.d.ts.
+        .append_subagent_system_prompt("Be brief.")
+        .code_running_mcp_tools("workspace", vec!["bash".into()])
+        .web_search_isolation_exempt_mcp_servers(vec!["docs".into()])
+        .rapid_followup_preempt(true)
+        .forward_nested_subagent_tool_calls(true)
+        .offers_bypass_switch_back(true)
+        .keeps_bypass_held(true)
+        .workspace_trust(WorkspaceTrust {
+            accepted: true,
+            directory: Some("C:\\work".into()),
+        })
+        .env_var("CLAUDE_CODE_ENTRYPOINT", "claude-desktop-3p")
+        .env_var("CLAUDE_AGENT_SDK_VERSION", "9.9.9")
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
 
+    assert_eq!(request["appendSubagentSystemPrompt"], "Be brief.");
+    assert_eq!(
+        request["codeRunningMcpTools"],
+        serde_json::json!({"workspace": ["bash"]})
+    );
+    assert_eq!(
+        request["webSearchIsolationExemptMcpServers"],
+        serde_json::json!(["docs"])
+    );
+    assert_eq!(
+        request["workspaceTrust"],
+        serde_json::json!({"accepted": true, "directory": "C:\\work"})
+    );
+    assert_eq!(request["agentSdkVersion"], "9.9.9");
     assert_eq!(request["title"], "Release bot");
     assert_eq!(request["planModeInstructions"], "Plan in three steps.");
     assert_eq!(
@@ -720,6 +748,10 @@ fn initialize_request_carries_initialize_only_options() {
         "agentProgressSummaries",
         "perTaskStopAffordance",
         "askWhenAutoModeCannotCheck",
+        "rapidFollowupPreempt",
+        "forwardNestedSubagentToolCalls",
+        "offersBypassSwitchBack",
+        "keepsBypassHeld",
     ] {
         assert_eq!(request[key], true, "{key}");
     }
@@ -739,11 +771,42 @@ fn initialize_request_carries_initialize_only_options() {
         "sdkMcpServers",
         "settings",
         "plugins",
+        "appendSubagentSystemPrompt",
+        "codeRunningMcpTools",
+        "rapidFollowupPreempt",
+        "workspaceTrust",
     ] {
         assert!(request.get(key).is_none(), "{key}");
     }
     // No system prompt is sent as `[""]`, as TS `vU` does.
     assert_eq!(request["systemPrompt"], serde_json::json!([""]));
+
+    // TS `xie`: accepted trust needs an absolute directory; TS `vU`: the
+    // version goes only to Claude Desktop (any `claude-desktop*` entry).
+    let trust = |accepted: bool, directory: &str, entry: &str| {
+        let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .workspace_trust(WorkspaceTrust {
+                accepted,
+                directory: Some(directory.into()),
+            })
+            .env_var("CLAUDE_CODE_ENTRYPOINT", entry)
+            .build();
+        let request = initialize_request(&ControlCallbacks::from_options(&options));
+        (
+            request.get("workspaceTrust").cloned(),
+            request.get("agentSdkVersion").cloned(),
+        )
+    };
+    assert_eq!(trust(true, "work", "sdk-ts"), (None, None));
+    assert_eq!(
+        trust(false, "work", "claude-desktopx"),
+        (
+            Some(serde_json::json!({"accepted": false, "directory": "work"})),
+            Some(serde_json::json!(
+                sei_claude_agent_sdk::TS_SDK_PARITY_VERSION
+            ))
+        )
+    );
 }
 
 /// Feed one incoming control request through the inline responder and
@@ -937,6 +1000,91 @@ async fn request_user_dialog_answers_with_the_callback_or_stays_silent() {
             .build(),
     );
     assert!(answer_incoming(&out_of_band, request).await.is_empty());
+}
+
+/// TS `handleControlRequest`: the refresh requests go to the auth token
+/// callbacks with only the fields TS forwards, and the answers come back in
+/// TS's shape.
+#[tokio::test]
+async fn auth_token_callbacks_answer_as_ts() {
+    use sei_claude_agent_sdk::{HostAuthTokenAnswer, OAuthDeclineReason, OAuthTokenAnswer};
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    let callbacks = ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .get_oauth_token(move |request| {
+                let refused = request.token_state.as_deref() == Some("refused");
+                log.lock()
+                    .unwrap()
+                    .push((request.kind, request.token_state, request.refused_call));
+                async move {
+                    Ok(if refused {
+                        OAuthTokenAnswer::Declined(OAuthDeclineReason::SignedOut)
+                    } else {
+                        OAuthTokenAnswer::Token("tok".into())
+                    })
+                }
+            })
+            .get_host_auth_token(|request| async move {
+                Ok(if request.has_waited {
+                    let answer = serde_json::json!({"authToken": "h", "expiresAt": 1});
+                    HostAuthTokenAnswer::Response(answer.as_object().unwrap().clone())
+                } else {
+                    HostAuthTokenAnswer::Token("h".into())
+                })
+            })
+            .build(),
+    );
+    let answer = |request: serde_json::Value| {
+        let callbacks = &callbacks;
+        async move { answer_incoming(callbacks, request).await[0]["response"]["response"].clone() }
+    };
+    let oauth = |extra: serde_json::Value| {
+        let mut request = serde_json::json!({"subtype": "oauth_token_refresh"});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        request
+    };
+    assert_eq!(
+        answer(oauth(
+            serde_json::json!({"kind": "k", "token_state": "not_refused", "refused_call": "model"})
+        ))
+        .await,
+        serde_json::json!({"accessToken": "tok"})
+    );
+    assert_eq!(
+        answer(oauth(
+            serde_json::json!({"token_state": "refused", "refused_call": "model"})
+        ))
+        .await,
+        serde_json::json!({"accessToken": null, "reason": "signed_out"})
+    );
+    answer(oauth(
+        serde_json::json!({"token_state": "other", "refused_call": "bogus"}),
+    ))
+    .await;
+    let some = |s: &str| Some(s.to_string());
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (Some(serde_json::json!("k")), some("not_refused"), None),
+            (None, some("refused"), some("model")),
+            (None, None, None),
+        ]
+    );
+
+    // TS: any `has_waited` but absent or `false` counts, `null` included.
+    let host = |waited: serde_json::Value| serde_json::json!({"subtype": "host_auth_token_refresh", "has_waited": waited});
+    assert_eq!(
+        answer(host(serde_json::Value::Null)).await,
+        serde_json::json!({"authToken": "h", "expiresAt": 1})
+    );
+    assert_eq!(
+        answer(host(serde_json::json!(false))).await,
+        serde_json::json!({"authToken": "h"})
+    );
 }
 
 #[tokio::test]

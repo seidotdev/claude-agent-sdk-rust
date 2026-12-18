@@ -15,7 +15,8 @@
 #[cfg(unix)]
 use std::collections::HashSet;
 
-#[cfg(any(windows, test))]
+// `workspace_trust` checks `path.win32.isAbsolute` on every platform.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 pub(crate) mod win32;
 
 /// TS `wu`'s answer.

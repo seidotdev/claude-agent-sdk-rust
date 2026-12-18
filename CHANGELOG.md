@@ -219,6 +219,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Options TS reads at runtime but `sdk.d.ts` does not declare: `append_subagent_system_prompt`,
+  `code_running_mcp_tools`, `web_search_isolation_exempt_mcp_servers`, `rapid_followup_preempt`,
+  `forward_nested_subagent_tool_calls`, `offers_bypass_switch_back`, `keeps_bypass_held`,
+  `workspace_trust` (plus `alpha::ClaimOptions::workspace_trust`), `workload`,
+  `args_in_environment`, `disallowed_tools_delivery`, `additional_directories_delivery`,
+  `managed_settings_delivery`, `SDKPluginConfig::required_by_organization`, `host_spawn`,
+  `on_process_spawned`, `on_process_exit`, `get_oauth_token` and `get_host_auth_token` (with
+  `OAuthTokenRequest`, `OAuthTokenAnswer`, `OAuthDeclineReason`, `HostAuthTokenRequest`,
+  `HostAuthTokenAnswer`), and `AskUserQuestionConfig::{extended_questions,
+  optional_descriptions}`. Initialize carries `agentSdkVersion` for a Claude Desktop entrypoint
+  and `sdkMcpServerManifests` on the first request, as TS. An `sdk-url` extra arg keeps settings,
+  MCP servers and required plugins on argv, as TS.
 - `ErrorMetadata` and `ClaudeSDKError::telemetry_message()`, `error_class()`, `startup_mark()`,
   `startup_mark_age_ms()`, `startup_hooks_open()`: the runtime fields TS 0.3.352 sets on its
   errors (spawn failures, CLI exit, error result, failed control request, initialize timeout,

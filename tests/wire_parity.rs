@@ -636,6 +636,7 @@ mod delivery_gate {
                 r#type: "local".into(),
                 path: "/plug".into(),
                 skip_mcp_discovery: Some(true),
+                required_by_organization: None,
             })
     }
 
@@ -763,6 +764,65 @@ printf '%s\n' "$answer" > "$here/answer.json"
         let config: serde_json::Value = serde_json::from_str(mcp_config).unwrap();
         assert_eq!(config["mcpServers"]["ext"]["command"], "srv");
         assert!(config["mcpServers"].get("inproc").is_none(), "{config}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// TS `captureSdkMcpServerManifests`: the first initialize carries each
+    /// in-process server's own handshake; one whose `tools/list` fails (no
+    /// tools registered) is left to the CLI.
+    #[tokio::test]
+    async fn first_initialize_carries_in_process_server_manifests() {
+        use sei_claude_agent_sdk::{async_tool, create_sdk_mcp_server};
+        let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
+        let echo = async_tool("echo", "echoes", json!({"type": "object"}), |_| async {
+            sei_claude_agent_sdk::SdkMcpToolResult::text("ok")
+        });
+        let options = ClaudeAgentOptions::builder()
+            .cli_path(script.to_string_lossy().to_string())
+            .sdk_mcp_server("tools", create_sdk_mcp_server("tools", vec![echo]))
+            .sdk_mcp_server("bare", create_sdk_mcp_server("bare", vec![]))
+            .build();
+        let (_, request) = run(options, &dir).await;
+        let manifests = request["sdkMcpServerManifests"]
+            .as_object()
+            .expect("manifests");
+        assert_eq!(manifests.keys().collect::<Vec<_>>(), ["tools"]);
+        let tools = &manifests["tools"];
+        assert_eq!(tools["initializeResult"]["serverInfo"]["name"], "tools");
+        assert_eq!(tools["toolsListResult"]["tools"][0]["name"], "echo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// TS `spawnLocalProcess`: `hostSpawn` spawns the CLI,
+    /// `onProcessSpawned` gets its pid and `onProcessExit` its exit code.
+    #[tokio::test]
+    async fn process_callbacks_see_the_spawn_and_the_exit() {
+        use std::sync::{Arc, Mutex};
+        let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
+        let seen = Arc::new(Mutex::new((None, None, None)));
+        let (spawned, pid, exit) = (Arc::clone(&seen), Arc::clone(&seen), Arc::clone(&seen));
+        let options = ClaudeAgentOptions::builder()
+            .cli_path(script.to_string_lossy().to_string())
+            .host_spawn(move |command| {
+                let child = command.spawn()?;
+                spawned.lock().unwrap().0 = child.id();
+                Ok(child)
+            })
+            .on_process_spawned(move |id, _| pid.lock().unwrap().1 = Some(id))
+            .on_process_exit(move |code| exit.lock().unwrap().2 = Some(code))
+            .build();
+        query_messages("hi", Some(options)).await.expect("query");
+        // The exit is reaped after the stream ends.
+        for _ in 0..100 {
+            if seen.lock().unwrap().2.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let (spawned, pid, exit) = *seen.lock().unwrap();
+        assert!(spawned.is_some());
+        assert_eq!(pid, spawned);
+        assert_eq!(exit, Some(Some(0)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -99,13 +99,17 @@ pub(crate) struct RuntimeConfig {
     /// TS `allowsCredentialFrames`: `update_environment_variables` items of
     /// a prompt stream are written, not skipped.
     pub allows_credential_frames: bool,
-    /// SDK MCP servers, hooks or `can_use_tool` are configured: the CLI may
-    /// send control requests that need a reply, so stdin stays open until
-    /// the run ends.
+    /// SDK MCP servers, hooks, `can_use_tool`, `on_elicitation`,
+    /// `on_user_dialog` or an auth token callback are configured: the CLI
+    /// may send control requests that need a reply, so stdin stays open
+    /// until the run ends.
     pub bidirectional: bool,
     /// Fed the SessionStart/Setup hooks the CLI reports while it has a
     /// receiver (`startup`'s timeout accounting).
     pub startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
+    /// The first initialize's `sdkMcpServerManifests` (see
+    /// [`RuntimeConfig::capture_sdk_mcp_manifests`]).
+    pub sdk_mcp_server_manifests: Option<JsonMap>,
 }
 
 impl RuntimeConfig {
@@ -133,11 +137,24 @@ impl RuntimeConfig {
                 .as_ref()
                 .and_then(|env| env.get("CLAUDE_CODE_ENTRYPOINT"))
                 .is_some_and(|entry| entry == "claude-desktop" || entry == "claude-desktop-3p"),
+            // TS `hasBidirectionalNeeds`.
             bidirectional: !options.sdk_mcp_servers.is_empty()
                 || !options.hooks.is_empty()
-                || options.can_use_tool.is_some(),
+                || options.can_use_tool.is_some()
+                || options.on_elicitation.is_some()
+                || options.on_user_dialog.is_some()
+                || options.get_oauth_token.is_some()
+                || options.get_host_auth_token.is_some(),
             startup_hooks: None,
+            sdk_mcp_server_manifests: None,
         }
+    }
+
+    /// TS `ph.initialize({first: true})`: capture the in-process servers'
+    /// handshakes for the first initialize, as TS does before writing it.
+    pub(crate) async fn capture_sdk_mcp_manifests(&mut self) {
+        self.sdk_mcp_server_manifests =
+            crate::internal::sdk_mcp::capture_manifests(&self.callbacks.sdk_mcp_servers).await;
     }
 }
 
@@ -993,6 +1010,7 @@ impl Runtime {
             allows_credential_frames,
             bidirectional,
             startup_hooks,
+            sdk_mcp_server_manifests,
         } = config;
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (frame_tx, frame_rx) = mpsc::unbounded_channel();
@@ -1009,7 +1027,10 @@ impl Runtime {
                 }
             }));
         }
-        let init_request = initialize_request(&callbacks);
+        let mut init_request = initialize_request(&callbacks);
+        if let Some(manifests) = sdk_mcp_server_manifests {
+            init_request["sdkMcpServerManifests"] = Value::Object(manifests);
+        }
         let writes = cmd_tx.clone();
         callbacks.mcp_routing.set_writer(move |frame| {
             let mut data = serde_json::to_vec(&frame).expect("JSON values always serialize");

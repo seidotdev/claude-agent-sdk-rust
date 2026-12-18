@@ -297,17 +297,20 @@ impl ClaudeAgentClient {
         }
 
         let mut config = RuntimeConfig::from_options(&options, !self.custom_transport);
+        config.capture_sdk_mcp_manifests().await;
         // Only this connect: a later reconnect has the usual timeout.
         config.startup_hooks = self.startup_hooks.take();
         // As TS `query()`: no limit unless initialize holds the prompt.
+        let fields = &config.callbacks.initialize_fields;
         let deadline = config
             .startup_hooks
             .is_none()
-            .then(|| initialize_deadline(&options))
+            .then(|| initialize_deadline(&options, fields))
             .flatten();
+        let holds = initialize_holds_prompt(&options, fields);
         let (runtime, init) = Runtime::start(transport, config);
         // TS `promptHold`: only then does `connect` wait for the answer.
-        if !initialize_holds_prompt(&options) {
+        if !holds {
             runtime.spawn_initialize(init);
             self.runtime = Some(runtime);
             return Ok(());

@@ -37,6 +37,7 @@ fn plugin(r#type: &str, path: &str, skip_mcp_discovery: Option<bool>) -> SDKPlug
         r#type: r#type.to_string(),
         path: path.to_string(),
         skip_mcp_discovery,
+        required_by_organization: None,
     }
 }
 
@@ -633,4 +634,70 @@ fn external_mcp_server_with_same_name_replaces_sdk_server() {
     let configs = mcp_config_values(&args_for(options));
     let value: serde_json::Value = serde_json::from_str(&configs[0]).unwrap();
     assert_eq!(value["mcpServers"]["local"]["command"], "docs-server");
+}
+
+// TS `vU`/`nU`: launch fields delivered in initialize leave argv. Expected
+// values: the copied TS run in node on the same options.
+#[test]
+fn launch_fields_in_initialize_leave_argv() {
+    use serde_json::json;
+    let fields = |options: &ClaudeAgentOptions| {
+        super::control::ControlCallbacks::from_options(options).initialize_fields
+    };
+    let options = ClaudeAgentOptions::builder()
+        .disallowed_tools(vec!["Write".into(), "Edit".into()])
+        .disallowed_tools_delivery(Delivery::Initialize)
+        .add_dir("/a")
+        .additional_directories_delivery(Delivery::Initialize)
+        .managed_settings(json!({"b": 2}))
+        .managed_settings_delivery(Delivery::Initialize)
+        .build();
+    let sent = fields(&options);
+    assert_eq!(sent["managedSettings"], json!({"b": 2}));
+    assert_eq!(sent["disallowedTools"], json!(["Write", "Edit"]));
+    assert_eq!(sent["additionalDirectories"], json!(["/a"]));
+    assert_eq!(
+        flags_for(options),
+        [
+            "--await-initialize",
+            "--initialize-fields=disallowedTools,additionalDirectories",
+            "--managed-settings-in-initialize"
+        ]
+    );
+
+    // A plugin the organization requires also goes in initialize and stays
+    // on argv, except for a remote session (`sdk-url`).
+    let required = SDKPluginConfig {
+        required_by_organization: Some(true),
+        ..plugin("local", "/p", None)
+    };
+    let options = ClaudeAgentOptions::builder()
+        .plugin(required.clone())
+        .plugin(plugin("local", "/q", None))
+        .build();
+    assert_eq!(
+        fields(&options)["plugins"],
+        json!([{"type": "local", "path": "/p", "requiredByOrganization": true}])
+    );
+    assert_eq!(
+        flags_for(options),
+        ["--await-initialize", "--plugin-dir=/p", "--plugin-dir=/q"]
+    );
+    let options = ClaudeAgentOptions::builder()
+        .plugin(required)
+        .extra_arg("sdk-url", Some("wss://x".into()))
+        .build();
+    assert!(!fields(&options).contains_key("plugins"));
+    assert_eq!(
+        flags_for(options),
+        ["--plugin-dir=/p", "--sdk-url", "wss://x"]
+    );
+
+    // `workload` replaces an `extra_args` one in its place.
+    let options = ClaudeAgentOptions::builder()
+        .extra_arg("workload", Some("w0".into()))
+        .extra_arg("x", None)
+        .workload("batch")
+        .build();
+    assert_eq!(flags_for(options), ["--workload", "batch", "--x"]);
 }
