@@ -1,11 +1,11 @@
 //! Lite (head/tail) session metadata parsing shared by the local-disk and
 //! `SessionStore` paths: string scans over the first and last 64 KiB.
 
+use crate::sessions::js_date::js_date_parse;
 use crate::sessions::prompt::{
     find_from, is_js_space, js_trim, js_trim_end, prompt_text, PromptMode,
 };
 use crate::sessions::SDKSessionInfo;
-use chrono::TimeZone;
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -374,171 +374,6 @@ pub(crate) fn sidecar_title(transcript: &Path, session_id: &str) -> Option<Strin
     let value: Value = serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok()?;
     let title = value.as_object()?.get("customTitle")?.as_str()?;
     Some(sanitize_title(title)).filter(|title| !title.is_empty())
-}
-
-/// JS `Date.parse` (V8): the ES date-time string format, where a date alone
-/// is UTC and a date and time without an offset is local time.
-pub(crate) fn js_date_parse(text: &str) -> Option<i64> {
-    match es_date_time(text) {
-        Some(parsed) => parsed,
-        None => legacy_date_parse(text),
-    }
-}
-
-/// The ES format (`[+-YY]YYYY[-MM[-DD]][THH:mm[:ss[.s+]][Z|+HH:mm]]`):
-/// `None` when `text` is not of that shape, `Some(None)` when it is but
-/// names no time.
-fn es_date_time(text: &str) -> Option<Option<i64>> {
-    let bytes = text.as_bytes();
-    let mut pos = 0;
-    let digits = |pos: &mut usize, count: usize| -> Option<i64> {
-        let slice = bytes.get(*pos..*pos + count)?;
-        if !slice.iter().all(u8::is_ascii_digit) {
-            return None;
-        }
-        *pos += count;
-        Some(slice.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0')))
-    };
-    let year = match bytes.first()? {
-        b'+' | b'-' => {
-            pos = 1;
-            let year = digits(&mut pos, 6)?;
-            if bytes[0] == b'-' && year == 0 {
-                return Some(None);
-            }
-            if bytes[0] == b'-' {
-                -year
-            } else {
-                year
-            }
-        }
-        _ => digits(&mut pos, 4)?,
-    };
-    let (mut month, mut day) = (1, 1);
-    if bytes.get(pos) == Some(&b'-') {
-        pos += 1;
-        month = digits(&mut pos, 2)?;
-        if bytes.get(pos) == Some(&b'-') {
-            pos += 1;
-            day = digits(&mut pos, 2)?;
-        }
-    }
-    let (mut hour, mut minute, mut second, mut millis) = (0, 0, 0, 0);
-    let mut offset_min: Option<i64> = None;
-    let has_time = matches!(bytes.get(pos), Some(b'T' | b't'));
-    if has_time {
-        pos += 1;
-        hour = digits(&mut pos, 2)?;
-        if bytes.get(pos) != Some(&b':') {
-            return None;
-        }
-        pos += 1;
-        minute = digits(&mut pos, 2)?;
-        if bytes.get(pos) == Some(&b':') {
-            pos += 1;
-            second = digits(&mut pos, 2)?;
-            if bytes.get(pos) == Some(&b'.') {
-                pos += 1;
-                let start = pos;
-                while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
-                    pos += 1;
-                }
-                if pos == start {
-                    return None;
-                }
-                let fraction = &text[start..pos.min(start + 3)];
-                millis = format!("{fraction:0<3}").parse().ok()?;
-            }
-        }
-        match bytes.get(pos) {
-            Some(b'Z' | b'z') => {
-                pos += 1;
-                offset_min = Some(0);
-            }
-            Some(sign @ (b'+' | b'-')) => {
-                let sign = if *sign == b'-' { -1 } else { 1 };
-                pos += 1;
-                let hours = digits(&mut pos, 2)?;
-                if bytes.get(pos) != Some(&b':') {
-                    return None;
-                }
-                pos += 1;
-                let minutes = digits(&mut pos, 2)?;
-                if hours > 23 || minutes > 59 {
-                    return Some(None);
-                }
-                offset_min = Some(sign * (hours * 60 + minutes));
-            }
-            _ => {}
-        }
-    } else {
-        offset_min = Some(0);
-    }
-    if pos != bytes.len() {
-        return None;
-    }
-    let valid = (1..=12).contains(&month)
-        && (1..=31).contains(&day)
-        && (hour < 24 || (hour == 24 && minute == 0 && second == 0 && millis == 0))
-        && minute < 60
-        && second < 60;
-    if !valid {
-        return Some(None);
-    }
-    let month_start = chrono::NaiveDate::from_ymd_opt(i32::try_from(year).ok()?, month as u32, 1)?
-        .and_hms_opt(0, 0, 0)?
-        .and_utc()
-        .timestamp_millis();
-    let local_ms =
-        month_start + (((day - 1) * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + millis;
-    Some(Some(match offset_min {
-        Some(offset) => local_ms - offset * 60_000,
-        None => {
-            let naive = chrono::DateTime::from_timestamp_millis(local_ms)?.naive_utc();
-            chrono::Local
-                .from_local_datetime(&naive)
-                .earliest()?
-                .timestamp_millis()
-        }
-    }))
-}
-
-// shortcut: V8's legacy `Date.parse` fallback is approximated with chrono
-// (trimmed RFC 3339 and `T`- or space-separated date-times, offset-less ones
-// and bare dates in local time); port V8's legacy parser if a transcript
-// timestamp ever takes another form.
-fn legacy_date_parse(timestamp: &str) -> Option<i64> {
-    let timestamp = &timestamp.trim().replacen('T', " ", 1);
-    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(timestamp) {
-        return Some(parsed.timestamp_millis());
-    }
-    let normalized = match timestamp.strip_suffix('Z') {
-        Some(stripped) => format!("{stripped}+00:00"),
-        None => timestamp.to_string(),
-    };
-    const OFFSET_FORMATS: [&str; 4] = [
-        "%Y-%m-%d %H:%M:%S%.f%:z",
-        "%Y-%m-%d %H:%M:%S%.f%z",
-        "%Y-%m-%d %H:%M%:z",
-        "%Y-%m-%d %H:%M%z",
-    ];
-    for format in OFFSET_FORMATS {
-        if let Ok(parsed) = chrono::DateTime::parse_from_str(&normalized, format) {
-            return Some(parsed.timestamp_millis());
-        }
-    }
-    let naive = ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
-        .iter()
-        .find_map(|format| chrono::NaiveDateTime::parse_from_str(&normalized, format).ok())
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(&normalized, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)
-        })?;
-    chrono::Local
-        .from_local_datetime(&naive)
-        .earliest()
-        .map(|local| local.timestamp_millis())
 }
 
 fn non_empty(value: Option<String>) -> Option<String> {

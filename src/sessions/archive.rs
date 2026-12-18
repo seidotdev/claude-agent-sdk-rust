@@ -4,9 +4,8 @@
 //! The mark lives beside the transcript in `<project>/<session_id>/archived.json`
 //! as `{"archived":bool,"at":ISO,"by":"sdk"}`; the transcript is never touched.
 
-use crate::sessions::lite::{
-    first_string_field, js_date_parse, last_string_field, LiteSessionFile,
-};
+use crate::sessions::js_date::js_date_parse;
+use crate::sessions::lite::{first_string_field, last_string_field, LiteSessionFile};
 use crate::sessions::prompt::{js_trim_start, prompt_text, PromptMode};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};

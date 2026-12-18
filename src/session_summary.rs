@@ -2,7 +2,7 @@
 //! store listing (`WY`).
 
 use crate::session_store::{SessionKey, SessionStoreEntry, SessionSummaryEntry};
-use crate::sessions::lite::js_date_parse;
+use crate::sessions::js_date::js_date_parse;
 use crate::sessions::prompt::{prompt_text, PromptMode};
 use crate::sessions::SDKSessionInfo;
 use serde_json::{Map, Value};

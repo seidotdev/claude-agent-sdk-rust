@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod archive;
 pub(crate) mod chain;
 pub(crate) mod fork_core;
+pub(crate) mod js_date;
 pub(crate) mod lite;
 pub(crate) mod paths;
 pub(crate) mod prompt;
