@@ -260,8 +260,8 @@ async fn validates_uuid_and_reports_missing_session() {
 }
 
 #[tokio::test]
-async fn directory_none_keys_from_resolved_path_not_cwd() {
-    let (_lock, root, cwd, claude_dir, _guard) = setup("directory-none").await;
+async fn directory_none_keys_from_the_current_directory() {
+    let (_lock, root, _cwd, claude_dir, _guard) = setup("directory-none").await;
     write_jsonl(&claude_dir.join(format!("{SESSION_ID}.jsonl")), &[entry(0)]);
 
     let elsewhere = root.join("elsewhere");
@@ -275,8 +275,10 @@ async fn directory_none_keys_from_resolved_path_not_cwd() {
     std::env::set_current_dir(old_cwd).unwrap();
     result.unwrap();
 
+    // As TS (`zn(undefined)`): the current directory's key, not the folder
+    // the transcript was found in.
     let key = SessionKey {
-        project_key: project_key_for_directory(Some(&cwd)),
+        project_key: project_key_for_directory(Some(&elsewhere)),
         session_id: SESSION_ID.to_string(),
         subpath: None,
     };
@@ -284,11 +286,15 @@ async fn directory_none_keys_from_resolved_path_not_cwd() {
 }
 
 #[tokio::test]
-async fn import_sidecar_type_discriminator_wins_and_corrupt_sidecar_is_absent() {
+async fn import_spreads_the_sidecar_over_the_discriminator_and_skips_bad_lines() {
     let (_lock, _root, cwd, claude_dir, _guard) = setup("sidecar-type").await;
     write_jsonl(&claude_dir.join(format!("{SESSION_ID}.jsonl")), &[entry(0)]);
     let subagents = claude_dir.join(SESSION_ID).join("subagents");
     write_jsonl(&subagents.join("agent-a.jsonl"), &[entry(1)]);
+    // A torn line is skipped, as TS.
+    let mut torn = std::fs::read_to_string(subagents.join("agent-a.jsonl")).unwrap();
+    torn.push_str("{\"type\":\"us\n");
+    std::fs::write(subagents.join("agent-a.jsonl"), torn).unwrap();
     std::fs::write(
         subagents.join("agent-a.meta.json"),
         r#"{"type":"stray","agentType":"coder"}"#,
@@ -317,14 +323,22 @@ async fn import_sidecar_type_discriminator_wins_and_corrupt_sidecar_is_absent() 
         session_id: SESSION_ID.to_string(),
         subpath: Some(format!("subagents/agent-{agent}")),
     };
-    let a = store.get_entries(key("a")).await;
-    assert_eq!(a.len(), 2);
-    assert_eq!(a[1]["type"], "agent_metadata");
-    assert_eq!(a[1]["agentType"], "coder");
-    // `{**meta, "type": ...}` keeps the key's original position.
-    assert_eq!(a[1].keys().next().map(String::as_str), Some("type"));
+    // Expected values from node: `{type: "agent_metadata", ...JSON.parse(sidecar)}`.
+    let json_entry = |text: &str| serde_json::from_str::<serde_json::Map<_, _>>(text).unwrap();
+    assert_eq!(
+        store.get_entries(key("a")).await,
+        vec![
+            entry(1),
+            json_entry(r#"{"type":"stray","agentType":"coder"}"#)
+        ]
+    );
     assert_eq!(store.get_entries(key("b")).await, vec![entry(2)]);
-    assert_eq!(store.get_entries(key("c")).await, vec![entry(3)]);
+    let c = store.get_entries(key("c")).await;
+    assert_eq!(c[1], json_entry(r#"{"0":1,"1":2,"type":"agent_metadata"}"#));
+    assert_eq!(
+        c[1].keys().map(String::as_str).collect::<Vec<_>>(),
+        ["0", "1", "type"]
+    );
 }
 
 #[tokio::test]

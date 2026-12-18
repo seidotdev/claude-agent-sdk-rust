@@ -2454,6 +2454,463 @@
    ],
    "fingerprint": "937aaab2b39bf359",
    "deep": "8f0d5f9dde3aea64"
+  },
+  {
+   "label": "Vs",
+   "rust": "src/sessions/prompt.rs::prompt_text",
+   "module": "sdk.mjs",
+   "ts": "Vs",
+   "anchor": [
+    "\"claude-vscode\"&&typeof"
+   ],
+   "fingerprint": "cab24e51a5d81af6",
+   "deep": "1e84c6a1efbeb3d2"
+  },
+  {
+   "label": "Uz",
+   "rust": "src/sessions/prompt.rs::unwrap_pasted",
+   "module": "sdk.mjs",
+   "ts": "Uz",
+   "anchor": [
+    ".body).join(\"\")"
+   ],
+   "fingerprint": "b45aa862e11ed7d1",
+   "deep": "30309c640c1db821"
+  },
+  {
+   "label": "PBe",
+   "rust": "src/sessions/prompt.rs::unwrap_pasted",
+   "module": "sdk.mjs",
+   "ts": "PBe",
+   "anchor": [
+    "<pasted_content id=\""
+   ],
+   "fingerprint": "f43a919dd2e9101e",
+   "deep": "01e329d724b47baa"
+  },
+  {
+   "label": "Fz",
+   "rust": "src/sessions/prompt.rs::truncate_prompt",
+   "module": "sdk.mjs",
+   "ts": "Fz",
+   "anchor": [
+    ".trim()+\"…\""
+   ],
+   "fingerprint": "7281dff41e4dd74a",
+   "deep": "e50df65d6bb186ce"
+  },
+  {
+   "label": "Ks",
+   "rust": "src/sessions/prompt.rs::truncate_prompt",
+   "module": "sdk.mjs",
+   "ts": "Ks",
+   "anchor": [
+    ".slice(0,-1):",
+    "<=56319?"
+   ],
+   "fingerprint": "6cea5c09106ea251",
+   "deep": "bb89e072a056b403"
+  },
+  {
+   "label": "xBe",
+   "rust": "src/sessions/prompt.rs::plugin_prompt_shown",
+   "module": "sdk.mjs",
+   "ts": "xBe",
+   "anchor": [
+    ".slice(4,-24)"
+   ],
+   "fingerprint": "40b58dda34f5036f",
+   "deep": "c814c8a2c9772d48"
+  },
+  {
+   "label": "yK",
+   "rust": "src/sessions/prompt.rs::first_prompt_in_entries",
+   "module": "sdk.mjs",
+   "ts": "yK",
+   "anchor": [
+    {
+     "ref": "Vs"
+    },
+    "={commandFallback:\"\"};for(let"
+   ],
+   "fingerprint": "28c16bbe8df32195",
+   "deep": "fe121a378478bf7e"
+  },
+  {
+   "label": "tS",
+   "rust": "src/sessions/lite.rs::first_prompt_from_head",
+   "module": "sdk.mjs",
+   "ts": "tS",
+   "anchor": [
+    {
+     "ref": "Vs"
+    },
+    "\"isCompactSummary\": true"
+   ],
+   "fingerprint": "c2b6571c1a8bfcce",
+   "deep": "c66d84a49339edd1"
+  },
+  {
+   "label": "Bl",
+   "rust": "src/sessions/lite.rs::parse_session_info_from_lite",
+   "module": "sdk.mjs",
+   "ts": "Bl",
+   "anchor": [
+    "\"Untitled\""
+   ],
+   "fingerprint": "4fc41a72db3d3329",
+   "deep": "f3873dba2562483b"
+  },
+  {
+   "label": "YT",
+   "rust": "src/sessions/lite.rs::unescape_json_string",
+   "module": "sdk.mjs",
+   "ts": "YT",
+   "anchor": [
+    ".includes(\"\\\\\"))return ",
+    "catch{return "
+   ],
+   "fingerprint": "7c55f636fefabb3c",
+   "deep": "8ea268c09003aa9f"
+  },
+  {
+   "label": "xl",
+   "rust": "src/sessions/lite.rs::first_string_field",
+   "module": "sdk.mjs",
+   "ts": "xl",
+   "anchor": [
+    "\"\\\\\"){",
+    "]==='\"')return"
+   ],
+   "fingerprint": "a7ea03e6e1b88489",
+   "deep": "ad1c86cb16549860"
+  },
+  {
+   "label": "X_",
+   "rust": "src/sessions/lite.rs::last_string_field",
+   "module": "sdk.mjs",
+   "ts": "X_",
+   "anchor": [
+    "]!==\"\\\\\"&&!"
+   ],
+   "fingerprint": "e41df161e2f08bde",
+   "deep": "2bcfc0c04c755298"
+  },
+  {
+   "label": "qT",
+   "rust": "src/sessions/lite.rs::last_line_value",
+   "module": "sdk.mjs",
+   "ts": "qT",
+   "anchor": [
+    "\":,[\""
+   ],
+   "fingerprint": "dac201fb90bc4cc5",
+   "deep": "c74d6d2a9fa2327a"
+  },
+  {
+   "label": "Er",
+   "rust": "src/sessions/lite.rs::last_entry_value",
+   "module": "sdk.mjs",
+   "ts": "Er",
+   "anchor": [
+    "\"older\""
+   ],
+   "fingerprint": "e263cad9a920d9c7",
+   "deep": "6459d86bd9422af6"
+  },
+  {
+   "label": "SK",
+   "rust": "src/sessions/lite.rs::attachment_summary",
+   "module": "sdk.mjs",
+   "ts": "SK",
+   "anchor": [
+    "\"Image\""
+   ],
+   "fingerprint": "c6c30ed7b4406adb",
+   "deep": "4299e7efeb289d31"
+  },
+  {
+   "label": "bze",
+   "rust": "src/sessions/lite.rs::cross_session_text",
+   "module": "sdk.mjs",
+   "ts": "bze",
+   "anchor": [
+    "<cross-session-message\\b"
+   ],
+   "fingerprint": "c48ba23ecf86684d",
+   "deep": "2e159ada0d812f00"
+  },
+  {
+   "label": "EK",
+   "rust": "src/sessions/lite.rs::cross_session_summary",
+   "module": "sdk.mjs",
+   "ts": "EK",
+   "anchor": [
+    {
+     "ref": "bze"
+    }
+   ],
+   "fingerprint": "7dbec5edbc053319",
+   "deep": "a37c121287a1ceda"
+  },
+  {
+   "label": "VBe",
+   "rust": "src/sessions/lite.rs::sanitize_title",
+   "module": "sdk.mjs",
+   "ts": "VBe",
+   "anchor": [
+    "([\\u200C\\u200D])"
+   ],
+   "fingerprint": "3d11dfbdc9c62221",
+   "deep": "0bcacdf18b1a4512"
+  },
+  {
+   "label": "z_",
+   "rust": "src/sessions/lite.rs::sanitize_title",
+   "module": "sdk.mjs",
+   "ts": "z_",
+   "anchor": [
+    {
+     "ref": "VBe"
+    }
+   ],
+   "fingerprint": "eabc20a705429634",
+   "deep": "abe60a8e9b378295"
+  },
+  {
+   "label": "i2e",
+   "rust": "src/sessions/lite.rs::sidecar_title",
+   "module": "sdk.mjs",
+   "ts": "i2e",
+   "anchor": [
+    ".data.customTitle);return "
+   ],
+   "fingerprint": "62af99cf49b40ef5",
+   "deep": "452a7f1f298917ee"
+  },
+  {
+   "label": "pft",
+   "rust": "src/sessions/lite.rs::mtime_from_jsonl_tail",
+   "module": "sdk.mjs",
+   "ts": "pft",
+   "anchor": [
+    "\"object\"",
+    "\"timestamp\"",
+    ".trimEnd()"
+   ],
+   "fingerprint": "2473f25a5dde0733",
+   "deep": "f1eac4c201d23718"
+  },
+  {
+   "label": "_K",
+   "rust": "src/sessions/archive.rs::is_programmatic",
+   "module": "sdk.mjs",
+   "ts": "_K",
+   "anchor": [
+    "\"sessionKind\""
+   ],
+   "fingerprint": "861d591aec5158c4",
+   "deep": "2784130207c3bf25"
+  },
+  {
+   "label": "QVe",
+   "rust": "src/sessions/archive.rs::human_prompt_ms",
+   "module": "sdk.mjs",
+   "ts": "QVe",
+   "anchor": [
+    {
+     "ref": "Vs"
+    },
+    ".trimStart():\"\""
+   ],
+   "fingerprint": "2550b7ea83f17b6b",
+   "deep": "dfe174e554174e50"
+  },
+  {
+   "label": "yE",
+   "rust": "src/session_summary.rs::fold_session_summary",
+   "module": "sdk.mjs",
+   "ts": "yE",
+   "anchor": [
+    ".relocatedCwd;if(typeof"
+   ],
+   "fingerprint": "ea2a65583e01d25e",
+   "deep": "258545db1a258ddb"
+  },
+  {
+   "label": "AYe",
+   "rust": "src/session_summary.rs::fold_first_prompt",
+   "module": "sdk.mjs",
+   "ts": "AYe",
+   "anchor": [
+    ".firstPromptLocked)return;"
+   ],
+   "fingerprint": "8941821f10ea334f",
+   "deep": "aacf8a8fb715085a"
+  },
+  {
+   "label": "WY",
+   "rust": "src/session_summary.rs::summary_entry_to_sdk_info",
+   "module": "sdk.mjs",
+   "ts": "WY",
+   "anchor": [
+    ".firstPromptLocked===!0?"
+   ],
+   "fingerprint": "ecec13974f9e34d7",
+   "deep": "10fef5a3d8afe66f"
+  },
+  {
+   "label": "Vgn",
+   "rust": "src/sessions/import.rs::import_session_to_store",
+   "module": "sdk.mjs",
+   "ts": "Vgn",
+   "anchor": [
+    "importSessionToStore: invalid sessionId (must be a UUID)"
+   ],
+   "fingerprint": "19b0d1cabed13834",
+   "deep": "947cfb710f1dfacf"
+  },
+  {
+   "label": "sae",
+   "rust": "src/sessions/import.rs::append_jsonl_file_in_batches",
+   "module": "sdk.mjs",
+   "ts": "sae",
+   "anchor": [
+    "importSessionToStore: skipping unparseable line in "
+   ],
+   "fingerprint": "9dbea56eb0b5a356",
+   "deep": "75bacf76c5df8f0c"
+  },
+  {
+   "label": "Zft",
+   "rust": "src/sessions/store.rs::list_sessions_from_store",
+   "module": "sdk.mjs",
+   "ts": "Zft",
+   "anchor": [
+    "listSessionSummaries without listSessions: gap-fill skipped"
+   ],
+   "fingerprint": "a7ec7497c3fc5c78",
+   "deep": "d7400019d177dbd1"
+  },
+  {
+   "label": "qft",
+   "rust": "src/sessions/store.rs::list_sessions_from_store",
+   "module": "sdk.mjs",
+   "ts": "qft",
+   "anchor": [
+    "sessionStore.listSessions is not implemented"
+   ],
+   "fingerprint": "0524c762c8bfe905",
+   "deep": "002534579f68033d"
+  },
+  {
+   "label": "fft",
+   "rust": "src/sessions/store.rs::get_session_info_from_store",
+   "module": "sdk.mjs",
+   "ts": "fft",
+   "anchor": [
+    {
+     "ref": "Bl"
+    },
+    {
+     "ref": "pft"
+    }
+   ],
+   "fingerprint": "e0d0cfc097af4205",
+   "deep": "011bd10c12338017"
+  },
+  {
+   "label": "sYe",
+   "rust": "src/sessions/fork_core.rs::derive_title_from_bytes",
+   "module": "sdk.mjs",
+   "ts": "sYe",
+   "anchor": [
+    "\"custom-title\"",
+    "\"utf-8\""
+   ],
+   "fingerprint": "53b10ccbe00bb3c6",
+   "deep": "74d8b4be69ea99b0"
+  },
+  {
+   "label": "iYe",
+   "rust": "src/sessions/fork_core.rs::derive_title_from_entries",
+   "module": "sdk.mjs",
+   "ts": "iYe",
+   "anchor": [
+    "\"shown\")||void 0"
+   ],
+   "fingerprint": "ff51fe2d5b65d3fb",
+   "deep": "164850a22444c567"
+  },
+  {
+   "label": "OU",
+   "rust": "src/sessions/paths.rs::canonicalize_path",
+   "module": "sdk.mjs",
+   "ts": "OU",
+   "anchor": [
+    "??\".\"),n;try{"
+   ],
+   "fingerprint": "8cd56b23c132938d",
+   "deep": "f147281263667ca7"
+  },
+  {
+   "label": "Rl",
+   "rust": "src/sessions/paths.rs::sanitize_path",
+   "module": "sdk.mjs",
+   "ts": "Rl",
+   "anchor": [
+    "/[^a-zA-Z0-9]/g,\"-\""
+   ],
+   "fingerprint": "126ffd46dbf2c066",
+   "deep": "1d8808d905df19cc"
+  },
+  {
+   "label": "ET",
+   "rust": "src/sessions/paths.rs::simple_hash",
+   "module": "sdk.mjs",
+   "ts": "ET",
+   "anchor": [
+    "<<5)-"
+   ],
+   "fingerprint": "941c5459fc83b4e3",
+   "deep": "95ba6576da94e45f"
+  },
+  {
+   "label": "Ol",
+   "rust": "src/sessions/paths.rs::sanitize_path, src/sessions/paths.rs::simple_hash",
+   "module": "sdk.mjs",
+   "ts": "Ol",
+   "anchor": [
+    {
+     "ref": "Rl"
+    },
+    ")}-${"
+   ],
+   "fingerprint": "180697e0badb897b",
+   "deep": "068006b283aeb091"
+  },
+  {
+   "label": "qs",
+   "rust": "src/sessions/paths.rs::get_worktree_paths",
+   "module": "sdk.mjs",
+   "ts": "qs",
+   "anchor": [
+    "core.fsmonitor=",
+    "\"worktree\",\"list\",\"--porcelain\""
+   ],
+   "fingerprint": "8965d394f559923f",
+   "deep": "a13fca548eb14733"
+  },
+  {
+   "label": "O2e",
+   "rust": "src/internal/sessions_fs.rs::apply_sort_limit_offset",
+   "module": "sdk.mjs",
+   "ts": "O2e",
+   "anchor": [
+    ".unnamed&&!"
+   ],
+   "fingerprint": "bc894102bc624f44",
+   "deep": "67cfe0718dcbe6d3"
   }
  ]
 }

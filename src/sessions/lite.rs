@@ -1,6 +1,9 @@
 //! Lite (head/tail) session metadata parsing shared by the local-disk and
 //! `SessionStore` paths: string scans over the first and last 64 KiB.
 
+use crate::sessions::prompt::{
+    find_from, is_js_space, js_trim, js_trim_end, prompt_text, PromptMode,
+};
 use crate::sessions::SDKSessionInfo;
 use chrono::TimeZone;
 use serde_json::Value;
@@ -62,7 +65,8 @@ pub(crate) fn read_session_lite(file_path: &Path) -> Option<LiteSessionFile> {
     })
 }
 
-/// Decode a raw JSON string body extracted as text.
+/// TS `YT`: a raw JSON string body, unescaped when it holds a backslash
+/// and parses, else as is.
 pub(crate) fn unescape_json_string(raw: &str) -> String {
     if !raw.contains('\\') {
         return raw.to_string();
@@ -91,8 +95,9 @@ fn field_patterns(key: &str) -> [String; 2] {
     [format!("\"{key}\":\""), format!("\"{key}\": \"")]
 }
 
-/// First `"key":"value"` (or `"key": "value"`).
-pub(crate) fn extract_json_string_field(text: &str, key: &str) -> Option<String> {
+/// TS `xl`: the value after the first `"key":"` (else the first
+/// `"key": "`).
+pub(crate) fn first_string_field(text: &str, key: &str) -> Option<String> {
     let bytes = text.as_bytes();
     for pattern in field_patterns(key) {
         let Some(idx) = text.find(&pattern) else {
@@ -106,101 +111,117 @@ pub(crate) fn extract_json_string_field(text: &str, key: &str) -> Option<String>
     None
 }
 
-/// Like [`extract_json_string_field`] but
-/// returns the LAST occurrence (the second pattern form wins when both match).
-pub(crate) fn extract_last_json_string_field(text: &str, key: &str) -> Option<String> {
+/// TS `X_`: the value of the last `"key":"` or `"key": "` in `text`. When
+/// the last 8 KiB hold a `","key":"`, the scan starts there (TS `Oze`).
+pub(crate) fn last_string_field(text: &str, key: &str) -> Option<String> {
+    const WINDOW: usize = 8192;
+    let patterns = field_patterns(key);
     let bytes = text.as_bytes();
-    let mut last_value = None;
-    for pattern in field_patterns(key) {
-        let mut search_from = 0;
-        while search_from <= text.len() {
-            let Some(found) = text[search_from..].find(&pattern) else {
-                break;
-            };
-            let value_start = search_from + found + pattern.len();
+    let near_end = find_from(
+        text,
+        &format!("\",{}", patterns[0]),
+        text.len().saturating_sub(WINDOW),
+    )
+    .filter(|&at| at > 0 && bytes[at - 1] != b'\\' && !text[..at + 1].ends_with(&patterns[0]));
+    near_end
+        .and_then(|at| last_value_from(text, &patterns, at + 2))
+        .or_else(|| last_value_from(text, &patterns, 0))
+        .map(unescape_json_string)
+}
+
+/// TS `aK`: of every complete value after `from`, the one whose pattern
+/// starts last.
+fn last_value_from<'a>(text: &'a str, patterns: &[String; 2], from: usize) -> Option<&'a str> {
+    let bytes = text.as_bytes();
+    let mut best: Option<(usize, &str)> = None;
+    for pattern in patterns {
+        let mut search = from;
+        while let Some(at) = find_from(text, pattern, search) {
+            let value_start = at + pattern.len();
             let (end, scanned) = scan_string_end(bytes, value_start);
             if let Some(end) = end {
-                last_value = Some(unescape_json_string(&text[value_start..end]));
+                if best.is_none_or(|(best_at, _)| at > best_at) {
+                    best = Some((at, &text[value_start..end]));
+                }
             }
-            search_from = scanned + 1;
-            while search_from < text.len() && !text.is_char_boundary(search_from) {
-                search_from += 1;
-            }
+            search = scanned + 1;
         }
     }
-    last_value
+    best.map(|(_, value)| value)
 }
 
-/// `_COMMAND_NAME_RE.search(text)` -> group 1.
-pub(crate) fn command_name(text: &str) -> Option<String> {
-    const OPEN: &str = "<command-name>";
-    const CLOSE: &str = "</command-name>";
-    let start = text.find(OPEN)? + OPEN.len();
-    let end = text[start..].find(CLOSE)? + start;
-    Some(text[start..end].to_string())
-}
-
-/// `_SKIP_FIRST_PROMPT_PATTERN.match(text)` for an already-stripped prompt.
-pub(crate) fn should_skip_first_prompt(text: &str) -> bool {
-    const PREFIXES: [&str; 4] = [
-        "<local-command-stdout>",
-        "<session-start-hook>",
-        "<tick>",
-        "<goal>",
-    ];
-    if PREFIXES.iter().any(|prefix| text.starts_with(prefix)) {
-        return true;
-    }
-    if let Some(rest) = text.strip_prefix("[Request interrupted by user") {
-        if rest.contains(']') {
-            return true;
-        }
-    }
-    let wrapped = |open: &str, close: &str| {
-        let trimmed = text.trim_start();
-        trimmed.starts_with(open) && trimmed.trim_end().ends_with(close)
+/// TS `qT`: scanning lines from the end, the string `key` of the first one
+/// that holds `"key":` (and, with `entry_type`, `"type":"<entry_type>"`)
+/// and parses as an object (of that type). `older` (TS `Er`) also takes
+/// the spaced `"type": "<entry_type>"`, and reads a line that does not
+/// parse from its last `{"type":"<entry_type>"` (an entry written after a
+/// torn line). The value may be empty.
+pub(crate) fn last_line_value(
+    text: &str,
+    key: &str,
+    entry_type: Option<&str>,
+    older: bool,
+) -> Option<String> {
+    let needle = format!("\"{key}\":");
+    let types: Vec<String> = match entry_type {
+        None => Vec::new(),
+        Some(ty) if older => vec![format!("\"type\":\"{ty}\""), format!("\"type\": \"{ty}\"")],
+        Some(ty) => vec![format!("\"type\":\"{ty}\"")],
     };
-    wrapped("<ide_opened_file>", "</ide_opened_file>")
-        || wrapped("<ide_selection>", "</ide_selection>")
-}
-
-/// First-prompt truncation: more than 200 code points -> first 200, rstrip,
-/// then U+2026.
-pub(crate) fn truncate_prompt(text: String) -> String {
-    if text.chars().count() <= 200 {
-        return text;
-    }
-    let mut truncated: String = text.chars().take(200).collect();
-    truncated.truncate(truncated.trim_end().len());
-    truncated.push('\u{2026}');
-    truncated
-}
-
-/// Text strings of a user entry's `message.content` (string or text blocks).
-pub(crate) fn entry_text_blocks(entry: &serde_json::Map<String, Value>) -> Vec<String> {
-    let Some(message) = entry.get("message").and_then(Value::as_object) else {
-        return Vec::new();
-    };
-    match message.get("content") {
-        Some(Value::String(text)) => vec![text.clone()],
-        Some(Value::Array(blocks)) => blocks
-            .iter()
-            .filter_map(Value::as_object)
-            .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
-            .filter_map(|block| block.get("text").and_then(Value::as_str))
-            .map(String::from)
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Returns `""` when nothing qualifies.
-pub(crate) fn extract_first_prompt_from_head(head: &str) -> String {
-    let mut command_fallback = String::new();
-    for line in head.split('\n') {
-        if !line.contains("\"type\":\"user\"") && !line.contains("\"type\": \"user\"") {
+    for line in text.rsplit('\n') {
+        if !line.contains(&needle) || !(types.is_empty() || types.iter().any(|t| line.contains(t)))
+        {
             continue;
         }
+        let mut value = line_value(line, key, entry_type);
+        if let (Err(()), true, Some(first)) = (&value, older, types.first()) {
+            value = match line.rfind(&format!("{{{first}")) {
+                Some(at) if at > 0 && !matches!(line.as_bytes()[at - 1], b':' | b',' | b'[') => {
+                    line_value(&line[at..], key, entry_type)
+                }
+                _ => Err(()),
+            };
+        }
+        if let Ok(Some(value)) = value {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// TS `lK`: `Err` when `line` does not parse, else its string `key` when it
+/// is an object (of `entry_type`).
+fn line_value(line: &str, key: &str, entry_type: Option<&str>) -> Result<Option<String>, ()> {
+    let value: Value = serde_json::from_str(line).map_err(|_| ())?;
+    let Some(entry) = value.as_object() else {
+        return Ok(None);
+    };
+    if entry_type.is_some_and(|ty| entry.get("type").and_then(Value::as_str) != Some(ty)) {
+        return Ok(None);
+    }
+    Ok(entry.get(key).and_then(Value::as_str).map(String::from))
+}
+
+/// TS `Er`: `key` of the last `custom-title`, `ai-title` or `tag` entry.
+pub(crate) fn last_entry_value(text: &str, entry_type: &str) -> Option<String> {
+    let key = match entry_type {
+        "custom-title" => "customTitle",
+        "ai-title" => "aiTitle",
+        _ => "tag",
+    };
+    last_line_value(text, key, Some(entry_type), true)
+}
+
+fn user_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n')
+        .filter(|line| line.contains("\"type\":\"user\"") || line.contains("\"type\": \"user\""))
+}
+
+/// TS `tS`: the prompt of the first user line of `head` that has one, else
+/// the first `<command-name>` seen, else `""`.
+pub(crate) fn first_prompt_from_head(head: &str, mode: PromptMode) -> String {
+    let mut command_fallback = String::new();
+    for line in user_lines(head) {
         if line.contains("\"tool_result\"")
             || line.contains("\"isMeta\":true")
             || line.contains("\"isMeta\": true")
@@ -212,32 +233,282 @@ pub(crate) fn extract_first_prompt_from_head(head: &str) -> String {
         let Ok(Value::Object(entry)) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        if entry.get("type").and_then(Value::as_str) != Some("user") {
-            continue;
-        }
-        for raw in entry_text_blocks(&entry) {
-            let result = raw.replace('\n', " ").trim().to_string();
-            if result.is_empty() {
-                continue;
-            }
-            if let Some(command) = command_name(&result) {
-                if command_fallback.is_empty() {
-                    command_fallback = command;
-                }
-                continue;
-            }
-            if should_skip_first_prompt(&result) {
-                continue;
-            }
-            return truncate_prompt(result);
+        if let Some(prompt) = prompt_text(&entry, &mut command_fallback, mode) {
+            return prompt;
         }
     }
     command_fallback
 }
 
-/// ISO 8601 timestamp (trailing `Z` accepted) -> epoch ms. Offset-less
-/// values are interpreted in local time.
-pub(crate) fn iso_to_epoch_ms(timestamp: &str) -> Option<i64> {
+/// TS `SK`: `"Image"` or `"Document"` for a session whose first such user
+/// line (no tool result, not meta) sends one, else `""`.
+fn attachment_summary(head: &str) -> &'static str {
+    for line in user_lines(head) {
+        if line.contains("\"tool_result\"")
+            || line.contains("\"isMeta\":true")
+            || line.contains("\"isMeta\": true")
+        {
+            continue;
+        }
+        if line.contains("\"type\":\"image\"") || line.contains("\"type\": \"image\"") {
+            return "Image";
+        }
+        if line.contains("\"type\":\"document\"") || line.contains("\"type\": \"document\"") {
+            return "Document";
+        }
+    }
+    ""
+}
+
+/// TS `EK`: the text of the first user line that relays another session's
+/// message (TS `bze`, `/<cross-session-message\b[^>]*>(?:\\n)+(?!<\/)((?:[^"\\]|\\[^n])+)/`
+/// on the raw line), sanitized as a title.
+fn cross_session_summary(head: &str) -> String {
+    for line in user_lines(head) {
+        if let Some(raw) = cross_session_text(line) {
+            if !line.contains("\"tool_result\"") {
+                return sanitize_title(&unescape_json_string(raw));
+            }
+        }
+    }
+    String::new()
+}
+
+fn cross_session_text(line: &str) -> Option<&str> {
+    const TAG: &str = "<cross-session-message";
+    let bytes = line.as_bytes();
+    let mut search = 0;
+    while let Some(at) = find_from(line, TAG, search) {
+        search = at + 1;
+        let after = at + TAG.len();
+        if bytes
+            .get(after)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            continue;
+        }
+        let Some(gt) = line[after..].find('>').map(|gt| after + gt + 1) else {
+            continue;
+        };
+        let mut pos = gt;
+        while line[pos..].starts_with("\\n") {
+            pos += 2;
+        }
+        if pos == gt || line[pos..].starts_with("</") {
+            continue;
+        }
+        let start = pos;
+        while let Some(&b) = bytes.get(pos) {
+            match b {
+                b'"' => break,
+                b'\\' => match line[pos + 1..].chars().next() {
+                    Some(next) if next != 'n' => pos += 1 + next.len_utf8(),
+                    _ => break,
+                },
+                _ => pos += 1,
+            }
+        }
+        if pos > start {
+            return Some(&line[start..pos]);
+        }
+    }
+    None
+}
+
+/// TS `z_`: a title as shown: trimmed, cut to 200 code points, each run of
+/// control or format characters and line or paragraph separators turned
+/// into a space (a run of format characters holding a zero-width joiner or
+/// non-joiner beside a non-ASCII, non-space character keeps its first one,
+/// TS `VBe`),
+/// trimmed again.
+pub(crate) fn sanitize_title(text: &str) -> String {
+    use unicode_general_category::{get_general_category, GeneralCategory};
+    let category = |c: char| get_general_category(c);
+    let is_hidden = |c: char| {
+        matches!(
+            category(c),
+            GeneralCategory::Control | GeneralCategory::Format
+        ) || matches!(c, '\u{2028}' | '\u{2029}')
+    };
+    let chars: Vec<char> = js_trim(text).chars().take(200).collect();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < chars.len() {
+        if !is_hidden(chars[at]) {
+            out.push(chars[at]);
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < chars.len() && is_hidden(chars[at]) {
+            at += 1;
+        }
+        let run = &chars[start..at];
+        let joiner = run
+            .iter()
+            .all(|&c| category(c) == GeneralCategory::Format)
+            .then(|| {
+                run.iter()
+                    .copied()
+                    .find(|c| matches!(c, '\u{200c}' | '\u{200d}'))
+            })
+            .flatten();
+        let letter = |c: Option<&char>| c.is_some_and(|&c| !c.is_ascii() && !is_js_space(c));
+        let beside_letter =
+            letter(start.checked_sub(1).and_then(|i| chars.get(i))) || letter(chars.get(at));
+        match joiner {
+            Some(joiner) if beside_letter => out.push(joiner),
+            _ => out.push(' '),
+        }
+    }
+    js_trim(&out).to_string()
+}
+
+/// TS `Tc` (`i2e`): the title in the `custom-title.json` beside a transcript, as
+/// shown ([`sanitize_title`]); `None` when absent, invalid or empty.
+pub(crate) fn sidecar_title(transcript: &Path, session_id: &str) -> Option<String> {
+    let path = transcript
+        .with_file_name(session_id)
+        .join("custom-title.json");
+    let bytes = std::fs::read(path).ok()?;
+    let value: Value = serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok()?;
+    let title = value.as_object()?.get("customTitle")?.as_str()?;
+    Some(sanitize_title(title)).filter(|title| !title.is_empty())
+}
+
+/// JS `Date.parse` (V8): the ES date-time string format, where a date alone
+/// is UTC and a date and time without an offset is local time.
+pub(crate) fn js_date_parse(text: &str) -> Option<i64> {
+    match es_date_time(text) {
+        Some(parsed) => parsed,
+        None => legacy_date_parse(text),
+    }
+}
+
+/// The ES format (`[+-YY]YYYY[-MM[-DD]][THH:mm[:ss[.s+]][Z|+HH:mm]]`):
+/// `None` when `text` is not of that shape, `Some(None)` when it is but
+/// names no time.
+fn es_date_time(text: &str) -> Option<Option<i64>> {
+    let bytes = text.as_bytes();
+    let mut pos = 0;
+    let digits = |pos: &mut usize, count: usize| -> Option<i64> {
+        let slice = bytes.get(*pos..*pos + count)?;
+        if !slice.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        *pos += count;
+        Some(slice.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0')))
+    };
+    let year = match bytes.first()? {
+        b'+' | b'-' => {
+            pos = 1;
+            let year = digits(&mut pos, 6)?;
+            if bytes[0] == b'-' && year == 0 {
+                return Some(None);
+            }
+            if bytes[0] == b'-' {
+                -year
+            } else {
+                year
+            }
+        }
+        _ => digits(&mut pos, 4)?,
+    };
+    let (mut month, mut day) = (1, 1);
+    if bytes.get(pos) == Some(&b'-') {
+        pos += 1;
+        month = digits(&mut pos, 2)?;
+        if bytes.get(pos) == Some(&b'-') {
+            pos += 1;
+            day = digits(&mut pos, 2)?;
+        }
+    }
+    let (mut hour, mut minute, mut second, mut millis) = (0, 0, 0, 0);
+    let mut offset_min: Option<i64> = None;
+    let has_time = matches!(bytes.get(pos), Some(b'T' | b't'));
+    if has_time {
+        pos += 1;
+        hour = digits(&mut pos, 2)?;
+        if bytes.get(pos) != Some(&b':') {
+            return None;
+        }
+        pos += 1;
+        minute = digits(&mut pos, 2)?;
+        if bytes.get(pos) == Some(&b':') {
+            pos += 1;
+            second = digits(&mut pos, 2)?;
+            if bytes.get(pos) == Some(&b'.') {
+                pos += 1;
+                let start = pos;
+                while bytes.get(pos).is_some_and(u8::is_ascii_digit) {
+                    pos += 1;
+                }
+                if pos == start {
+                    return None;
+                }
+                let fraction = &text[start..pos.min(start + 3)];
+                millis = format!("{fraction:0<3}").parse().ok()?;
+            }
+        }
+        match bytes.get(pos) {
+            Some(b'Z' | b'z') => {
+                pos += 1;
+                offset_min = Some(0);
+            }
+            Some(sign @ (b'+' | b'-')) => {
+                let sign = if *sign == b'-' { -1 } else { 1 };
+                pos += 1;
+                let hours = digits(&mut pos, 2)?;
+                if bytes.get(pos) != Some(&b':') {
+                    return None;
+                }
+                pos += 1;
+                let minutes = digits(&mut pos, 2)?;
+                if hours > 23 || minutes > 59 {
+                    return Some(None);
+                }
+                offset_min = Some(sign * (hours * 60 + minutes));
+            }
+            _ => {}
+        }
+    } else {
+        offset_min = Some(0);
+    }
+    if pos != bytes.len() {
+        return None;
+    }
+    let valid = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (hour < 24 || (hour == 24 && minute == 0 && second == 0 && millis == 0))
+        && minute < 60
+        && second < 60;
+    if !valid {
+        return Some(None);
+    }
+    let month_start = chrono::NaiveDate::from_ymd_opt(i32::try_from(year).ok()?, month as u32, 1)?
+        .and_hms_opt(0, 0, 0)?
+        .and_utc()
+        .timestamp_millis();
+    let local_ms =
+        month_start + (((day - 1) * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + millis;
+    Some(Some(match offset_min {
+        Some(offset) => local_ms - offset * 60_000,
+        None => {
+            let naive = chrono::DateTime::from_timestamp_millis(local_ms)?.naive_utc();
+            chrono::Local
+                .from_local_datetime(&naive)
+                .earliest()?
+                .timestamp_millis()
+        }
+    }))
+}
+
+// shortcut: V8's legacy `Date.parse` fallback is approximated with chrono
+// (trimmed RFC 3339 and `T`- or space-separated date-times, offset-less ones
+// and bare dates in local time); port V8's legacy parser if a transcript
+// timestamp ever takes another form.
+fn legacy_date_parse(timestamp: &str) -> Option<i64> {
+    let timestamp = &timestamp.trim().replacen('T', " ", 1);
     if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(timestamp) {
         return Some(parsed.timestamp_millis());
     }
@@ -245,11 +516,7 @@ pub(crate) fn iso_to_epoch_ms(timestamp: &str) -> Option<i64> {
         Some(stripped) => format!("{stripped}+00:00"),
         None => timestamp.to_string(),
     };
-    const OFFSET_FORMATS: [&str; 8] = [
-        "%Y-%m-%dT%H:%M:%S%.f%:z",
-        "%Y-%m-%dT%H:%M:%S%.f%z",
-        "%Y-%m-%dT%H:%M%:z",
-        "%Y-%m-%dT%H:%M%z",
+    const OFFSET_FORMATS: [&str; 4] = [
         "%Y-%m-%d %H:%M:%S%.f%:z",
         "%Y-%m-%d %H:%M:%S%.f%z",
         "%Y-%m-%d %H:%M%:z",
@@ -260,19 +527,13 @@ pub(crate) fn iso_to_epoch_ms(timestamp: &str) -> Option<i64> {
             return Some(parsed.timestamp_millis());
         }
     }
-    const NAIVE_FORMATS: [&str; 4] = [
-        "%Y-%m-%dT%H:%M:%S%.f",
-        "%Y-%m-%dT%H:%M",
-        "%Y-%m-%d %H:%M:%S%.f",
-        "%Y-%m-%d %H:%M",
-    ];
-    let naive = NAIVE_FORMATS
+    let naive = ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
         .iter()
         .find_map(|format| chrono::NaiveDateTime::parse_from_str(&normalized, format).ok())
         .or_else(|| {
             chrono::NaiveDate::parse_from_str(&normalized, "%Y-%m-%d")
-                .ok()
-                .and_then(|date| date.and_hms_opt(0, 0, 0))
+                .ok()?
+                .and_hms_opt(0, 0, 0)
         })?;
     chrono::Local
         .from_local_datetime(&naive)
@@ -284,12 +545,15 @@ fn non_empty(value: Option<String>) -> Option<String> {
     value.filter(|value| !value.is_empty())
 }
 
-/// `None` for sidechain sessions and
-/// metadata-only sessions with no extractable summary.
+/// TS `Bl`: a session's info from its head and tail. `None` for a
+/// sidechain session and one with nothing to show as its summary.
+/// `sidecar_title` is the `custom-title.json` title (TS `Tc`), which ranks
+/// below a title in the tail and above one in the head.
 pub(crate) fn parse_session_info_from_lite(
     session_id: &str,
     lite: &LiteSessionFile,
     project_path: Option<&str>,
+    sidecar_title: Option<String>,
 ) -> Option<SDKSessionInfo> {
     let head = lite.head.as_str();
     let tail = lite.tail.as_str();
@@ -299,32 +563,33 @@ pub(crate) fn parse_session_info_from_lite(
         return None;
     }
 
-    let custom_title = non_empty(extract_last_json_string_field(tail, "customTitle"))
-        .or_else(|| non_empty(extract_last_json_string_field(head, "customTitle")))
-        .or_else(|| non_empty(extract_last_json_string_field(tail, "aiTitle")))
-        .or_else(|| non_empty(extract_last_json_string_field(head, "aiTitle")));
-    let first_prompt = non_empty(Some(extract_first_prompt_from_head(head)));
+    let custom_title = non_empty(last_entry_value(tail, "custom-title"))
+        .or_else(|| non_empty(sidecar_title))
+        .or_else(|| non_empty(last_entry_value(head, "custom-title")))
+        .or_else(|| non_empty(last_entry_value(tail, "ai-title")))
+        .or_else(|| non_empty(last_entry_value(head, "ai-title")));
+    let first_prompt = non_empty(Some(first_prompt_from_head(head, PromptMode::Stored)));
+    let created_at = non_empty(first_string_field(head, "timestamp"))
+        .and_then(|timestamp| js_date_parse(&timestamp));
     let summary = custom_title
         .clone()
-        .or_else(|| non_empty(extract_last_json_string_field(tail, "lastPrompt")))
-        .or_else(|| non_empty(extract_last_json_string_field(tail, "summary")))
-        .or_else(|| first_prompt.clone())?;
+        .or_else(|| non_empty(last_line_value(tail, "lastPrompt", None, false)))
+        .or_else(|| non_empty(last_line_value(tail, "summary", None, false)))
+        .or_else(|| first_prompt.clone())
+        .or_else(|| non_empty(Some(attachment_summary(head).to_string())))
+        .or_else(|| non_empty(Some(cross_session_summary(head))))?;
 
-    let git_branch = non_empty(extract_last_json_string_field(tail, "gitBranch"))
-        .or_else(|| non_empty(extract_json_string_field(head, "gitBranch")));
-    let cwd = non_empty(extract_json_string_field(head, "cwd")).or_else(|| {
-        project_path
-            .filter(|path| !path.is_empty())
-            .map(String::from)
-    });
-    let tag = tail
-        .split('\n')
-        .rev()
-        .find(|line| line.starts_with("{\"type\":\"tag\""))
-        .and_then(|line| non_empty(extract_last_json_string_field(line, "tag")));
-    let created_at = extract_json_string_field(head, "timestamp")
-        .filter(|timestamp| !timestamp.is_empty())
-        .and_then(|timestamp| iso_to_epoch_ms(&timestamp));
+    let git_branch = non_empty(last_string_field(tail, "gitBranch"))
+        .or_else(|| non_empty(first_string_field(head, "gitBranch")));
+    let cwd = non_empty(last_line_value(
+        tail,
+        "relocatedCwd",
+        Some("relocated"),
+        false,
+    ))
+    .or_else(|| non_empty(first_string_field(head, "cwd")))
+    .or_else(|| non_empty(project_path.map(String::from)));
+    let tag = non_empty(last_entry_value(tail, "tag"));
 
     Some(SDKSessionInfo {
         session_id: session_id.to_string(),
@@ -341,37 +606,18 @@ pub(crate) fn parse_session_info_from_lite(
     })
 }
 
-/// Compact JSON, one entry per line, with `type`
-/// hoisted to the first key, `\n`-joined plus a trailing newline.
+/// TS `IU`: compact JSON, one entry per line, `\n`-joined plus a trailing
+/// newline.
 pub(crate) fn entries_to_jsonl(entries: &[serde_json::Map<String, Value>]) -> String {
     let mut out = String::new();
-    for (idx, entry) in entries.iter().enumerate() {
-        if idx > 0 {
-            out.push('\n');
-        }
-        match entry.get("type") {
-            Some(entry_type) => {
-                let mut hoisted = serde_json::Map::with_capacity(entry.len());
-                hoisted.insert("type".to_string(), entry_type.clone());
-                for (key, value) in entry {
-                    if key != "type" {
-                        hoisted.insert(key.clone(), value.clone());
-                    }
-                }
-                out.push_str(
-                    &serde_json::to_string(&hoisted).expect("JSON values always serialize"),
-                );
-            }
-            None => {
-                out.push_str(&serde_json::to_string(entry).expect("JSON values always serialize"))
-            }
-        }
+    for entry in entries {
+        out.push_str(&serde_json::to_string(entry).expect("JSON values always serialize"));
+        out.push('\n');
     }
-    out.push('\n');
     out
 }
 
-/// Head/tail slices of an in-memory JSONL string.
+/// Head/tail slices of an in-memory JSONL string (TS `PU`).
 pub(crate) fn jsonl_to_lite(jsonl: &str, mtime: i64) -> LiteSessionFile {
     let bytes = jsonl.as_bytes();
     let size = bytes.len();
@@ -389,9 +635,9 @@ pub(crate) fn jsonl_to_lite(jsonl: &str, mtime: i64) -> LiteSessionFile {
     }
 }
 
-/// The last line's `timestamp`, else now.
+/// TS `pft`: the last line's `timestamp`, else now.
 pub(crate) fn mtime_from_jsonl_tail(jsonl: &str) -> i64 {
-    let trimmed = jsonl.trim_end();
+    let trimmed = js_trim_end(jsonl);
     let last_line = &trimmed[trimmed.rfind('\n').map(|idx| idx + 1).unwrap_or(0)..];
     serde_json::from_str::<Value>(last_line)
         .ok()
@@ -399,7 +645,7 @@ pub(crate) fn mtime_from_jsonl_tail(jsonl: &str) -> i64 {
             value
                 .get("timestamp")
                 .and_then(Value::as_str)
-                .and_then(iso_to_epoch_ms)
+                .and_then(js_date_parse)
         })
         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis())
 }
@@ -408,60 +654,68 @@ pub(crate) fn mtime_from_jsonl_tail(jsonl: &str) -> i64 {
 mod tests {
     use super::*;
 
+    /// Expected values from TS `xl`, `X_` and `Er` (0.3.352) run in node.
     #[test]
-    fn extracts_first_and_last_string_fields() {
-        let text = "{\"customTitle\":\"one\"}\n{\"customTitle\": \"two\"}\n{\"customTitle\":\"th\\\"ree\"}";
-        assert_eq!(
-            extract_json_string_field(text, "customTitle").as_deref(),
-            Some("one")
-        );
-        // The compact pattern is scanned fully, then the spaced one: the
-        // spaced match is last.
-        assert_eq!(
-            extract_last_json_string_field(text, "customTitle").as_deref(),
-            Some("two")
-        );
-        assert_eq!(
-            extract_last_json_string_field("{\"a\":\"x\\u00e9\"}", "a").as_deref(),
-            Some("x\u{e9}")
-        );
-        assert_eq!(extract_last_json_string_field("{\"a\":\"open", "a"), None);
-    }
-
-    #[test]
-    fn first_prompt_skips_meta_commands_and_truncates_by_code_points() {
-        let long = "\u{4f60}".repeat(250);
-        let head = [
-            r#"{"type":"user","isMeta":true,"message":{"content":"meta"}}"#.to_string(),
-            r#"{"type":"user","message":{"content":"<command-name>init</command-name>"}}"#
-                .to_string(),
-            r#"{"type":"user","message":{"content":"[Request interrupted by user]"}}"#.to_string(),
-            format!(r#"{{"type":"user","message":{{"content":"{long}"}}}}"#),
-        ]
-        .join("\n");
-        let prompt = extract_first_prompt_from_head(&head);
-        assert_eq!(prompt.chars().count(), 201);
-        assert!(prompt.ends_with('\u{2026}'));
-
-        let only_command =
-            r#"{"type":"user","message":{"content":"<command-name>init</command-name>"}}"#;
-        assert_eq!(extract_first_prompt_from_head(only_command), "init");
-        assert!(!should_skip_first_prompt("[Request interrupted by user"));
-    }
-
-    #[test]
-    fn iso_parse_accepts_iso_8601_shapes() {
-        assert_eq!(
-            iso_to_epoch_ms("2026-01-01T00:00:00Z"),
-            Some(1_767_225_600_000)
-        );
-        assert_eq!(
-            iso_to_epoch_ms("2026-01-01T00:00:00.123456+00:00"),
-            Some(1_767_225_600_123)
-        );
-        assert!(iso_to_epoch_ms("2026-01-01T00:00:00").is_some());
-        assert!(iso_to_epoch_ms("2026-01-01").is_some());
-        assert_eq!(iso_to_epoch_ms("not a date"), None);
+    fn field_readers_match_ts() {
+        let fields = [
+            (
+                "{\"gitBranch\":\"one\"}\n{\"gitBranch\": \"two\"}\n{\"gitBranch\":\"th\\\"ree\"}",
+                Some("one"),
+                Some("th\"ree"),
+            ),
+            // The last value by position, whichever spacing it uses.
+            (
+                "{\"gitBranch\": \"two\"}\n{\"gitBranch\":\"one\"}",
+                Some("one"),
+                Some("one"),
+            ),
+            (
+                "{\"gitBranch\":\"x\\u00e9\"}",
+                Some("x\u{e9}"),
+                Some("x\u{e9}"),
+            ),
+            ("{\"gitBranch\":\"open", None, None),
+        ];
+        for (text, first, last) in fields {
+            assert_eq!(
+                first_string_field(text, "gitBranch").as_deref(),
+                first,
+                "{text}"
+            );
+            assert_eq!(
+                last_string_field(text, "gitBranch").as_deref(),
+                last,
+                "{text}"
+            );
+        }
+        let entries = [
+            // Only a `custom-title` entry names the title.
+            (
+                "{\"type\":\"custom-title\",\"customTitle\":\"A\"}\n{\"customTitle\":\"untyped\",\"type\":\"user\"}",
+                "custom-title",
+                Some("A"),
+            ),
+            // The last one wins, even when empty.
+            (
+                "{\"type\":\"custom-title\",\"customTitle\":\"A\"}\n{\"type\":\"custom-title\",\"customTitle\":\"\"}",
+                "custom-title",
+                Some(""),
+            ),
+            // A torn line is read from its last entry.
+            (
+                "{\"type\":\"user\",\"message\":{\"content\":\"tor{\"type\":\"custom-title\",\"customTitle\":\"B\"}",
+                "custom-title",
+                Some("B"),
+            ),
+            ("{\"type\": \"tag\", \"tag\": \"spaced\"}", "tag", Some("spaced")),
+        ];
+        for (text, entry_type, value) in entries {
+            assert_eq!(
+                last_entry_value(text, entry_type).as_deref(),
+                value,
+                "{text}"
+            );
+        }
     }
 
     /// Old transcripts escape non-ASCII as `\uXXXX`, new ones hold raw UTF-8.
@@ -519,21 +773,11 @@ mod tests {
             let path = dir.join("s.jsonl");
             std::fs::write(&path, &text).unwrap();
             for lite in [read_session_lite(&path).unwrap(), jsonl_to_lite(&text, 0)] {
-                let info = parse_session_info_from_lite("s", &lite, None).unwrap();
+                let info = parse_session_info_from_lite("s", &lite, None, None).unwrap();
                 assert_eq!(info.custom_title.as_deref(), Some("Caf\u{e9} title"));
                 assert_eq!(info.first_prompt.as_deref(), Some("Caf\u{e9} prompt"));
             }
         }
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn entries_to_jsonl_hoists_type() {
-        let entry = serde_json::json!({"tag": "x", "type": "tag", "sessionId": "s"});
-        let jsonl = entries_to_jsonl(&[entry.as_object().unwrap().clone()]);
-        assert_eq!(
-            jsonl,
-            "{\"type\":\"tag\",\"tag\":\"x\",\"sessionId\":\"s\"}\n"
-        );
     }
 }

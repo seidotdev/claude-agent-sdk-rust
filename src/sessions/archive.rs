@@ -5,12 +5,11 @@
 //! as `{"archived":bool,"at":ISO,"by":"sdk"}`; the transcript is never touched.
 
 use crate::sessions::lite::{
-    command_name, extract_json_string_field, extract_last_json_string_field, iso_to_epoch_ms,
-    LiteSessionFile,
+    first_string_field, js_date_parse, last_string_field, LiteSessionFile,
 };
+use crate::sessions::prompt::{js_trim_start, prompt_text, PromptMode};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 /// Largest `archived.json` the readers accept, as TS.
 const MAX_RECORD_BYTES: u64 = 4096;
@@ -97,7 +96,7 @@ fn has_prompt_after(text: &str, at_ms: i64) -> bool {
     })
 }
 
-/// The time of an entry that is a prompt a person sent (TS `oVe`): a `user`
+/// The time of an entry that is a prompt a person sent (TS `QVe`): a `user`
 /// entry or a `queued_command` attachment, from a human origin, with text, an
 /// image or a document and no tool result.
 fn human_prompt_ms(entry: &Value) -> Option<i64> {
@@ -177,16 +176,10 @@ fn human_prompt_ms(entry: &Value) -> Option<i64> {
         return None;
     }
     let texts: Vec<&str> = match content {
-        Some(Value::String(text)) => vec![text.trim_start()],
+        Some(Value::String(text)) => vec![js_trim_start(text)],
         _ => blocks
             .iter()
-            .map(|block| {
-                block
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim_start()
-            })
+            .map(|block| js_trim_start(block.get("text").and_then(Value::as_str).unwrap_or("")))
             .collect(),
     };
     let is_prompt = if origin.is_some() {
@@ -201,47 +194,29 @@ fn human_prompt_ms(entry: &Value) -> Option<i64> {
         .iter()
         .any(|block| matches!(block_type(block), Some("image" | "document")));
     if is_prompt {
-        iso_to_epoch_ms(timestamp)
+        js_date_parse(timestamp)
     } else {
         None
     }
 }
 
-/// Whether TS `Gs` finds prompt text in `content`: a text that is neither a
-/// slash command, a leading XML-like tag nor an interruption notice.
-// shortcut: TS first unwraps pasted-text blocks (`Sz`); a prompt that is only
-// such a block reads as no prompt here. Port `Sz` if that case shows up.
+/// Whether TS `Vs` finds prompt text in a user entry holding `content`.
 fn typed_prompt_text(content: Option<&Value>) -> bool {
-    static SKIP: OnceLock<regex::Regex> = OnceLock::new();
-    let skip = SKIP.get_or_init(|| {
-        regex::Regex::new(r"^(?:\s*<[a-z][\w-]*[\s>]|\[Request interrupted by user[^\]]*\])")
-            .expect("valid regex")
-    });
-    let texts: Vec<&str> = match content {
-        Some(Value::String(text)) => vec![text.as_str()],
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(Value::as_object)
-            .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
-            .filter_map(|block| block.get("text").and_then(Value::as_str))
-            .collect(),
-        _ => Vec::new(),
-    };
-    texts.into_iter().any(|text| {
-        let text = text.replace('\n', " ");
-        let text = text.trim();
-        !text.is_empty()
-            && command_name(text).is_none()
-            && ((text.contains("<bash-input>") && text.contains("</bash-input>"))
-                || !skip.is_match(text))
-    })
+    let mut message = Map::new();
+    if let Some(content) = content {
+        message.insert("content".to_string(), content.clone());
+    }
+    let mut entry = Map::new();
+    entry.insert("type".to_string(), Value::from("user"));
+    entry.insert("message".to_string(), Value::Object(message));
+    prompt_text(&entry, &mut String::new(), PromptMode::Stored).is_some()
 }
 
-/// TS `Zz`: an SDK entrypoint, a nested terminal session or a daemon session.
+/// TS `_K`: an SDK entrypoint, a nested terminal session or a daemon session.
 pub(crate) fn is_programmatic(lite: &LiteSessionFile) -> bool {
     let (head, tail) = (lite.head.as_str(), lite.tail.as_str());
-    let entrypoint = extract_json_string_field(head, "entrypoint")
-        .or_else(|| extract_last_json_string_field(tail, "entrypoint"));
+    let entrypoint =
+        first_string_field(head, "entrypoint").or_else(|| last_string_field(tail, "entrypoint"));
     if matches!(entrypoint.as_deref(), Some("sdk-cli" | "sdk-ts" | "sdk-py")) {
         return true;
     }
@@ -261,7 +236,7 @@ pub(crate) fn is_programmatic(lite: &LiteSessionFile) -> bool {
         .find(|line| line.contains(PARENT))
         .unwrap_or(head);
     matches!(
-        extract_json_string_field(line, "sessionKind").as_deref(),
+        first_string_field(line, "sessionKind").as_deref(),
         Some("daemon" | "daemon-worker")
     )
 }
@@ -294,7 +269,7 @@ mod tests {
         let record = || {
             Some(ArchiveRecord {
                 archived: true,
-                at_ms: iso_to_epoch_ms("2026-01-02T00:00:00Z").unwrap(),
+                at_ms: js_date_parse("2026-01-02T00:00:00Z").unwrap(),
             })
         };
         let before = lite(&[user("hi", "2026-01-01T00:00:00Z")]);

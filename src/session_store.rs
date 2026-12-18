@@ -371,7 +371,7 @@ fn next_mtime(last_mtime: i64) -> i64 {
     }
 }
 
-/// `os.path.abspath`: join a relative path onto the current directory and
+/// JS `path.resolve`: join a relative path onto the current directory and
 /// resolve `.` / `..` lexically (no filesystem access, symlinks untouched).
 fn lexical_absolute(path: &Path) -> PathBuf {
     let joined = if path.is_absolute() {
@@ -387,7 +387,7 @@ fn lexical_absolute(path: &Path) -> PathBuf {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
-                // Like normpath, `..` at the root stays at the root.
+                // `..` at the root stays at the root.
                 if matches!(
                     normalized.components().next_back(),
                     Some(Component::Normal(_))
@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(store.list_sessions("proj").await.unwrap().len(), 1);
         let summaries = store.list_session_summaries("proj").await.unwrap();
         assert_eq!(summaries.len(), 1);
-        assert_eq!(summaries[0].data["first_prompt"], "prompt 1");
+        assert_eq!(summaries[0].data["firstPrompt"], "prompt 1");
         assert_eq!(
             store
                 .list_subkeys(SessionListSubkeysKey {

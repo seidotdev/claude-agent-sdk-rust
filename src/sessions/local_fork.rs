@@ -6,6 +6,7 @@ use crate::sessions::fork_core::{
     build_fork_entries, derive_title_from_bytes, parse_jsonl_objects, partition_fork_entries,
     ForkSessionResult,
 };
+use crate::sessions::lite::sidecar_title;
 use crate::sessions::paths::is_valid_uuid;
 
 /// Fork a session into a new branch with fresh UUIDs. The fork is written next
@@ -56,7 +57,7 @@ pub async fn fork_session(
         session_id,
         up_to_message_id,
         title,
-        || derive_title_from_bytes(&content),
+        || derive_title_from_bytes(&content, sidecar_title(&file_path, session_id)),
     )?;
 
     let mut data = entries
@@ -75,7 +76,7 @@ pub async fn fork_session(
     })
 }
 
-/// `os.open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)` + write.
+/// Create `path` (mode 0600, never overwriting) and write `data`.
 fn write_new_file(path: &std::path::Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
 

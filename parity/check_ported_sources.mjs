@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// Checks the TS functions and constant tables that src/alpha ports by hand
-// against parity/ported_sources.json, so a sync notices when the logic
-// behind a hand port changes even though sdk.d.ts does not.
+// Checks the TS functions and constant tables that src/alpha and
+// src/sessions port by hand against parity/ported_sources.json, so a sync
+// notices when the logic behind a hand port changes even though sdk.d.ts
+// does not.
 //
 // Each entry names a top-level declaration of the bundle's `core*.mjs`
-// chunks by its `anchor`: parts that together fit no other declaration.
+// chunks (or, with `"module": "sdk.mjs"`, of `sdk.mjs`, which also carries
+// copies of core declarations) by its `anchor`: parts that together fit no
+// other declaration there.
 // Minified names change between builds, so a part is a string literal or an
 // identifier-free piece of code in its source, or {"ref": <label>}, another
 // entry's declaration that it uses. Its `fingerprint` is that declaration's
@@ -12,7 +15,7 @@
 // names such as `process` kept). `deep` hashes the fingerprints of every
 // declaration it uses, transitively, so a change in a callee no entry names
 // is still caught.
-// `label` is the TS name the src/alpha comments cite (0.3.350 names where
+// `label` is the TS name the src comments cite (0.3.350 names where
 // a comment predates 0.3.352), `rust` the items that port it, `ts` its name
 // in the build the fingerprint was taken from.
 //
@@ -85,10 +88,11 @@ const deep = (d) => (d.deep ??= createHash("sha256").update([...closure(d)].map(
 // declarations count once.
 const byLabel = new Map(baseline.entries.map((e) => [e.label, e]));
 const memo = new Map();
-function find(anchor) {
+function find({ anchor, module }) {
   const parts = anchor.map((a) => (typeof a === "string" ? a : target(a.ref)));
   if (parts.includes(null)) return [];
-  let found = decls.filter((d) => parts.every((a) => (typeof a === "string" ? d.source.includes(a) : refs(d).has(a))));
+  const inModule = (d) => (module ? d.mod.file === module : d.mod.file !== "sdk.mjs");
+  let found = decls.filter((d) => inModule(d) && parts.every((a) => (typeof a === "string" ? d.source.includes(a) : refs(d).has(a))));
   const exact = found.filter((d) => parts.includes(d.source));
   if (exact.length) found = exact;
   return [...new Map(found.map((d) => [d.fingerprint, d])).values()];
@@ -96,7 +100,7 @@ function find(anchor) {
 function target(label) {
   if (!memo.has(label)) {
     memo.set(label, null);
-    const found = byLabel.has(label) ? find(byLabel.get(label).anchor) : [];
+    const found = byLabel.has(label) ? find(byLabel.get(label)) : [];
     memo.set(label, found.length === 1 ? found[0] : null);
   }
   return memo.get(label);
@@ -125,7 +129,7 @@ const newIn = (d) =>
 
 const problems = [];
 for (const entry of baseline.entries) {
-  const found = find(entry.anchor);
+  const found = find(entry);
   const where = found.map((d) => `${d.mod.file}:${d.name}`).join(", ");
   if (found.length === 0) problems.push(`missing    ${entry.label} (${entry.rust})`);
   else if (found.length > 1) problems.push(`ambiguous  ${entry.label} (${entry.rust}): ${where}`);

@@ -1,6 +1,6 @@
 // Shared by extract_settings_schema.mjs and check_ported_sources.mjs: parse
-// the bundle's `core*.mjs` chunks with acorn (never run them) and
-// fingerprint a piece of their syntax.
+// the bundle's `sdk.mjs` and `core*.mjs` chunks with acorn (never run them)
+// and fingerprint a piece of their syntax.
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -12,7 +12,10 @@ const acorn = await import(process.env.ACORN ?? "acorn");
 // initializer; `zod` holds the local names of `zod/v4` namespace imports.
 export function loadModules(dir) {
   const modules = new Map();
-  for (const file of readdirSync(dir).filter((f) => /^core.*\.mjs$/.test(f))) {
+  // `sdk.mjs` (the session functions) first, so a core chunk still wins
+  // where the schema extractor keeps the last declaration it finds.
+  const files = readdirSync(dir).filter((f) => /^core.*\.mjs$/.test(f));
+  for (const file of ["sdk.mjs", ...files]) {
     const source = readFileSync(join(dir, file), "utf8");
     const ast = acorn.parse(source, { ecmaVersion: "latest", sourceType: "module" });
     const mod = { file, source, decls: new Map(), imports: new Map(), exports: new Map(), zod: new Set() };

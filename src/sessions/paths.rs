@@ -10,12 +10,12 @@ use unicode_normalization::UnicodeNormalization;
 /// Maximum length of a sanitized project directory name before hashing.
 pub(crate) const MAX_SANITIZED_LENGTH: usize = 200;
 
-/// Unicode NFC normalization (`unicodedata.normalize("NFC", s)`).
+/// Unicode NFC normalization.
 pub(crate) fn nfc(value: &str) -> String {
     value.nfc().collect()
 }
 
-/// Strict hyphenated UUID check (`_UUID_RE`), case-insensitive.
+/// Strict hyphenated UUID check, case-insensitive (TS `at`).
 pub(crate) fn is_valid_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
     if bytes.len() != 36 {
@@ -59,8 +59,8 @@ pub(crate) fn projects_dir(env_override: Option<&HashMap<String, String>>) -> Pa
     }
 }
 
-/// Non-strict `os.path.realpath`: makes the path absolute, resolves symlinks
-/// for the longest existing prefix and normalizes the remainder lexically.
+/// Makes the path absolute, resolves symlinks for the longest existing
+/// prefix and normalizes the remainder lexically.
 pub(crate) fn realpath(path: &Path) -> PathBuf {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -91,16 +91,45 @@ pub(crate) fn realpath(path: &Path) -> PathBuf {
     resolved
 }
 
-/// Realpath + NFC.
+/// TS `OU`: the resolved directory's real path (its lexical absolute form
+/// when that fails), NFC on macOS (TS `st`).
 pub(crate) fn canonicalize_path(directory: &str) -> String {
-    nfc(&realpath(Path::new(directory)).to_string_lossy())
+    let path = Path::new(directory);
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("/"))
+            .join(path)
+    };
+    let mut resolved = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            other => resolved.push(other.as_os_str()),
+        }
+    }
+    let real = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+    darwin_nfc(&real.to_string_lossy())
 }
 
-/// 32-bit JS-style string hash rendered in base 36.
+/// TS `st`: NFC on macOS, unchanged elsewhere.
+fn darwin_nfc(value: &str) -> String {
+    if cfg!(target_os = "macos") {
+        nfc(value)
+    } else {
+        value.to_string()
+    }
+}
+
+/// TS `ET` in base 36: the JS 32-bit string hash over UTF-16 units.
 pub(crate) fn simple_hash(value: &str) -> String {
     let mut hash = 0i32;
-    for ch in value.chars() {
-        hash = hash.wrapping_mul(31).wrapping_add(ch as i32);
+    for unit in value.encode_utf16() {
+        hash = hash.wrapping_mul(31).wrapping_add(i32::from(unit));
     }
     let mut n = hash.unsigned_abs();
     if n == 0 {
@@ -118,12 +147,18 @@ pub(crate) fn simple_hash(value: &str) -> String {
     out.iter().rev().collect()
 }
 
-/// Every non-ASCII-alphanumeric code point becomes `-`;
-/// long names are truncated and suffixed with a hash.
+/// TS `Ol`: every UTF-16 unit that is not an ASCII letter or digit becomes
+/// `-` (TS `Rl`); long names are truncated and suffixed with a hash.
 pub(crate) fn sanitize_path(name: &str) -> String {
     let sanitized: String = name
         .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
+        .flat_map(|ch| {
+            let keep = ch.is_ascii_alphanumeric();
+            std::iter::repeat_n(
+                if keep { ch } else { '-' },
+                if keep { 1 } else { ch.len_utf16() },
+            )
+        })
         .collect();
     if sanitized.len() <= MAX_SANITIZED_LENGTH {
         sanitized
@@ -162,11 +197,34 @@ pub(crate) fn find_project_dir(project_path: &str) -> Option<PathBuf> {
         })
 }
 
-/// `git worktree list --porcelain` (5 s timeout) run in
-/// `cwd`. Returns an empty list when git is unavailable or `cwd` is not a repo.
+/// `git worktree list --porcelain` (5 s timeout) run in `cwd`, as TS `qs`:
+/// with no repository hooks or fsmonitor, and without the `ANTHROPIC_`,
+/// `AWS_`, `CLAUDE_` and `OTEL_` variables. Returns an empty list when git is
+/// unavailable or `cwd` is not a repo.
 pub(crate) async fn get_worktree_paths(cwd: &str) -> Vec<String> {
-    let child = tokio::process::Command::new("git")
-        .args(["worktree", "list", "--porcelain"])
+    let mut command = tokio::process::Command::new("git");
+    command.args([
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=",
+        "worktree",
+        "list",
+        "--porcelain",
+    ]);
+    let host_auth = std::env::var("CLAUDE_CODE_HOST_AUTH_ENV_VAR").ok();
+    for (name, _) in std::env::vars_os() {
+        let text = name.to_string_lossy();
+        let upper = text.to_ascii_uppercase();
+        let scoped = ["ANTHROPIC_", "AWS_", "CLAUDE_", "OTEL_"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix));
+        if scoped || host_auth.as_deref() == Some(&*text) {
+            command.env_remove(&name);
+        }
+    }
+    let child = command
+        .env("GIT_REFERENCE_BACKEND", "files")
         .current_dir(cwd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -187,7 +245,7 @@ pub(crate) async fn get_worktree_paths(cwd: &str) -> Vec<String> {
     String::from_utf8_lossy(&output.stdout)
         .split('\n')
         .filter_map(|line| line.strip_prefix("worktree "))
-        .map(nfc)
+        .map(darwin_nfc)
         .collect()
 }
 
@@ -261,6 +319,14 @@ mod tests {
         let long = "a".repeat(MAX_SANITIZED_LENGTH + 1);
         assert!(sanitize_path(&long).starts_with(&format!("{}-", "a".repeat(200))));
         assert_eq!(simple_hash("abc"), "22ci");
+        // As TS: per UTF-16 unit, so an astral character is two (node-derived values).
+        assert_eq!(sanitize_path("/tmp/\u{1f600}"), "-tmp---");
+        assert_eq!(simple_hash(&"\u{1f600}".repeat(3)), "rhtlav");
+        let long = format!("/x/{}", "\u{1f600}".repeat(120));
+        assert_eq!(
+            sanitize_path(&long),
+            format!("-x{}-rq304y", "-".repeat(198))
+        );
     }
 
     #[test]

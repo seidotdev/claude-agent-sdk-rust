@@ -58,6 +58,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   string as received (absent, `""`, any string or a UUID, all valid under TS
   `SDKUserMessage`) and serializes it back; `payload` is the `claude_codes::io::UserMessage`
   with `session_id: None`. A non-string `session_id` is a `MessageParseError`.
+- Session readers now follow TS 0.3.352, not the Python SDK. One port of TS `Vs`
+  reads prompt text for `firstPrompt`, the summary fold, fork titles and the archive
+  check. It unwraps `<pasted_content id="…">` blocks, gives `! <cmd>` for
+  `<bash-input>`, skips leading tags and interruption notices, reads VS Code
+  selections and plugin prompts, and cuts at 200 UTF-16 units. Lite fields use the TS
+  scanners: titles and tags only from typed entries, the `custom-title.json` sidecar,
+  `relocated` cwd, image or document and cross-session summaries, `Date.parse` for
+  `createdAt`, and TS title sanitizing.
+- **Breaking:** `fold_session_summary` writes TS's keys (`firstPrompt`, `createdAt`,
+  `summaryHint`, ...), so TS reads the summaries. Summaries with the old snake_case
+  keys still list and fold.
+- Session listing: equal mtimes are ordered by descending session id. The store form
+  pages before it reads rows, as TS. `get_session_info_from_store` takes `cwd` from
+  the entries only.
+- Project paths: `sanitize_path` and its hash count UTF-16 units. NFC is applied
+  only on macOS. `git worktree list` runs without hooks, fsmonitor or the
+  `ANTHROPIC_`/`AWS_`/`CLAUDE_`/`OTEL_` variables, as TS.
+- `import_session_to_store` keys the import by `directory` (else the current
+  directory), as TS. It skips unparseable lines and unreadable sidecars instead of
+  failing. A sidecar's own `type` now wins over `agent_metadata`.
+- Fork timestamps use JS `toISOString` form (milliseconds).
 
 ### Added
 

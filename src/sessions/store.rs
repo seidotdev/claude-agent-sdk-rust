@@ -1,7 +1,6 @@
 //! `SessionStore`-backed session helpers.
 
 use crate::error::{ClaudeSDKError, Result};
-use crate::internal::sessions_fs::apply_sort_limit_offset;
 use crate::session_store::{
     SessionKey, SessionListSubkeysKey, SessionStoreEntry, SessionStoreHandle, SessionStoreListEntry,
 };
@@ -219,9 +218,12 @@ async fn derive_infos_via_load(
             Ok(None) => {}
             Ok(Some(jsonl)) => {
                 let lite = lite::jsonl_to_lite(&jsonl, entry.mtime);
-                if let Some(mut parsed) =
-                    lite::parse_session_info_from_lite(&entry.session_id, &lite, Some(project_path))
-                {
+                if let Some(mut parsed) = lite::parse_session_info_from_lite(
+                    &entry.session_id,
+                    &lite,
+                    Some(project_path),
+                    None,
+                ) {
                     parsed.last_modified = entry.mtime;
                     results.push(parsed);
                 }
@@ -263,41 +265,46 @@ pub async fn list_sessions_from_store(
             (Vec::new(), std::collections::HashMap::new())
         };
 
+        // As TS `Zft`: a stale summary is re-read; one that names no session
+        // (`Some(None)`) still takes its place in the page.
         struct Slot {
             mtime: i64,
             session_id: String,
-            info: Option<SDKSessionInfo>,
+            info: Option<Option<SDKSessionInfo>>,
         }
         let mut slots = Vec::new();
-        let mut fresh_summary_ids = std::collections::HashSet::new();
         for summary in &summaries {
-            if has_list_sessions {
-                match known_mtimes.get(&summary.session_id) {
-                    None => continue,
-                    Some(known) if summary.mtime < *known => continue,
-                    Some(_) => {}
-                }
+            let known = known_mtimes.get(&summary.session_id);
+            if has_list_sessions && known.is_none() {
+                continue;
             }
-            fresh_summary_ids.insert(summary.session_id.clone());
-            if let Some(info) = summary_entry_to_sdk_info(summary, Some(&project_path)) {
-                slots.push(Slot {
-                    mtime: summary.mtime,
-                    session_id: summary.session_id.clone(),
-                    info: Some(info),
-                });
-            }
+            let stale = known.is_some_and(|known| summary.mtime < *known);
+            slots.push(Slot {
+                mtime: if stale {
+                    *known.expect("stale implies known")
+                } else {
+                    summary.mtime
+                },
+                session_id: summary.session_id.clone(),
+                info: (!stale).then(|| summary_entry_to_sdk_info(summary, Some(&project_path))),
+            });
         }
         if has_list_sessions {
-            slots.extend(
-                listing
-                    .iter()
-                    .filter(|entry| !fresh_summary_ids.contains(&entry.session_id))
-                    .map(|entry| Slot {
-                        mtime: entry.mtime,
-                        session_id: entry.session_id.clone(),
+            let summarized: std::collections::HashSet<&str> = summaries
+                .iter()
+                .map(|summary| summary.session_id.as_str())
+                .collect();
+            let mut added = std::collections::HashSet::new();
+            for entry in &listing {
+                let id = entry.session_id.as_str();
+                if !summarized.contains(id) && added.insert(id) {
+                    slots.push(Slot {
+                        mtime: known_mtimes[id],
+                        session_id: id.to_string(),
                         info: None,
-                    }),
-            );
+                    });
+                }
+            }
         }
 
         slots.sort_by_key(|slot| std::cmp::Reverse(slot.mtime));
@@ -319,10 +326,13 @@ pub async fn list_sessions_from_store(
                     .map(|info| (info.session_id.clone(), info))
                     .collect();
             for slot in page.iter_mut().filter(|slot| slot.info.is_none()) {
-                slot.info = filled.remove(&slot.session_id);
+                slot.info = Some(filled.remove(&slot.session_id));
             }
         }
-        return Ok(page.into_iter().filter_map(|slot| slot.info).collect());
+        return Ok(page
+            .into_iter()
+            .filter_map(|slot| slot.info.flatten())
+            .collect());
     }
 
     if !has_list_sessions {
@@ -332,13 +342,16 @@ pub async fn list_sessions_from_store(
                 .to_string(),
         ));
     }
-    let listing = session_store.list_sessions(&project_key).await?;
-    let results = derive_infos_via_load(session_store, &listing, &project_key, &project_path).await;
-    Ok(apply_sort_limit_offset(results, limit, offset))
+    // As TS `qft`: page the listing, then read only that page.
+    let mut listing = session_store.list_sessions(&project_key).await?;
+    listing.sort_by_key(|entry| std::cmp::Reverse(entry.mtime));
+    let page = chain::page(listing, limit, offset);
+    Ok(derive_infos_via_load(session_store, &page, &project_key, &project_path).await)
 }
 
 /// Read metadata for a single session from a `SessionStore` (lite-parse of
 /// the serialized entries; `last_modified` from the last entry's timestamp).
+/// As TS `fft`, `cwd` comes from the entries only, not from `directory`.
 pub async fn get_session_info_from_store(
     session_store: &SessionStoreHandle,
     session_id: &str,
@@ -347,16 +360,14 @@ pub async fn get_session_info_from_store(
     if !is_valid_uuid(session_id) {
         return Ok(None);
     }
-    let (project_path, project_key) = project_path_and_key(directory);
+    let (_, project_key) = project_path_and_key(directory);
     let Some(jsonl) = load_store_entries_as_jsonl(session_store, &project_key, session_id).await?
     else {
         return Ok(None);
     };
     let lite = lite::jsonl_to_lite(&jsonl, lite::mtime_from_jsonl_tail(&jsonl));
     Ok(lite::parse_session_info_from_lite(
-        session_id,
-        &lite,
-        Some(&project_path),
+        session_id, &lite, None, None,
     ))
 }
 

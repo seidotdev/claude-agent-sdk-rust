@@ -1,13 +1,13 @@
-//! Fork transform shared by `fork_session` and `fork_session_via_store`.
 //! Fork building shared by the local and store-backed `fork_session`.
 
 use crate::error::{ClaudeSDKError, Result};
 use crate::sessions::chain::{truthy, Entry};
 use crate::sessions::lite;
+use crate::sessions::prompt::{first_prompt_in_entries, js_trim, PromptMode};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
-/// Transcript types copied into a fork (`_TRANSCRIPT_TYPES`).
+/// Transcript types copied into a fork.
 const FORK_TRANSCRIPT_TYPES: [&str; 5] = ["user", "assistant", "attachment", "system", "progress"];
 
 /// Result of a fork operation (shared by the local and store paths).
@@ -17,16 +17,11 @@ pub struct ForkSessionResult {
     pub session_id: String,
 }
 
-/// `datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")`:
-/// microsecond precision, fraction omitted when it is zero.
+/// JS `new Date().toISOString()`: UTC, milliseconds.
 pub(crate) fn iso_now() -> String {
-    let now = chrono::Utc::now();
-    let micros = now.timestamp_subsec_micros();
-    if micros == 0 {
-        now.format("%Y-%m-%dT%H:%M:%SZ").to_string()
-    } else {
-        format!("{}.{micros:06}Z", now.format("%Y-%m-%dT%H:%M:%S"))
-    }
+    chrono::Utc::now()
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
 }
 
 /// Partition raw entries into transcript entries (string `uuid`, transcript
@@ -65,21 +60,24 @@ pub(crate) fn parse_jsonl_objects(content: &[u8]) -> Vec<Entry> {
         .collect()
 }
 
-/// Disk-path title derivation over the source file's 64 KiB head/tail.
-pub(crate) fn derive_title_from_bytes(content: &[u8]) -> Option<String> {
+/// TS `sYe`'s title for a fork of a transcript file: the last custom title
+/// of its last 64 KiB, else the `custom-title.json` title (`sidecar`) or
+/// the head's, else an AI title, else the first prompt as shown.
+pub(crate) fn derive_title_from_bytes(content: &[u8], sidecar: Option<String>) -> Option<String> {
     let len = content.len();
     let head = String::from_utf8_lossy(&content[..len.min(lite::LITE_READ_BUF_SIZE)]);
     let tail = String::from_utf8_lossy(&content[len.saturating_sub(lite::LITE_READ_BUF_SIZE)..]);
     let non_empty = |value: Option<String>| value.filter(|value| !value.is_empty());
-    non_empty(lite::extract_last_json_string_field(&tail, "customTitle"))
-        .or_else(|| non_empty(lite::extract_last_json_string_field(&head, "customTitle")))
-        .or_else(|| non_empty(lite::extract_last_json_string_field(&tail, "aiTitle")))
-        .or_else(|| non_empty(lite::extract_last_json_string_field(&head, "aiTitle")))
-        .or_else(|| non_empty(Some(lite::extract_first_prompt_from_head(&head))))
+    let custom = lite::last_entry_value(&tail, "custom-title")
+        .or_else(|| sidecar.or_else(|| lite::last_entry_value(&head, "custom-title")));
+    non_empty(custom)
+        .or_else(|| non_empty(lite::last_entry_value(&tail, "ai-title")))
+        .or_else(|| non_empty(lite::last_entry_value(&head, "ai-title")))
+        .or_else(|| non_empty(Some(lite::first_prompt_from_head(&head, PromptMode::Shown))))
 }
 
-/// Last non-empty `customTitle`, else last
-/// `aiTitle`, else the first prompt of the re-serialized entries.
+/// TS `iYe`: the last non-empty `customTitle`, else the last `aiTitle`,
+/// else the first prompt as shown (TS `yK`).
 pub(crate) fn derive_title_from_entries(raw: &[Entry]) -> Option<String> {
     let last = |key: &str| {
         raw.iter()
@@ -88,19 +86,10 @@ pub(crate) fn derive_title_from_entries(raw: &[Entry]) -> Option<String> {
             .find(|value| !value.is_empty())
             .map(String::from)
     };
-    if let Some(custom) = last("customTitle") {
-        return Some(custom);
-    }
-    if let Some(ai) = last("aiTitle") {
-        return Some(ai);
-    }
-    let mut jsonl = raw
-        .iter()
-        .map(|entry| serde_json::to_string(entry).expect("JSON values always serialize"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    jsonl.push('\n');
-    Some(lite::extract_first_prompt_from_head(&jsonl)).filter(|prompt| !prompt.is_empty())
+    last("customTitle")
+        .or_else(|| last("aiTitle"))
+        .or_else(|| Some(first_prompt_in_entries(raw, PromptMode::Shown)))
+        .filter(|title| !title.is_empty())
 }
 
 fn no_messages(session_id: &str) -> ClaudeSDKError {
@@ -248,7 +237,7 @@ pub(crate) fn build_fork_entries(
         );
     }
 
-    let fork_title = match title.map(str::trim).filter(|title| !title.is_empty()) {
+    let fork_title = match title.map(js_trim).filter(|title| !title.is_empty()) {
         Some(title) => title.to_string(),
         None => format!(
             "{} (fork)",

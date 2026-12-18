@@ -1,52 +1,88 @@
-use crate::session_store::{SessionKey, SessionStoreEntry, SessionSummaryEntry};
-use crate::sessions::chain::truthy;
-use crate::sessions::{lite, SDKSessionInfo};
+//! TS `foldSessionSummary` (`yE`) and the summary-to-info mapping of a
+//! store listing (`WY`).
 
+use crate::session_store::{SessionKey, SessionStoreEntry, SessionSummaryEntry};
+use crate::sessions::lite::js_date_parse;
+use crate::sessions::prompt::{prompt_text, PromptMode};
+use crate::sessions::SDKSessionInfo;
+use serde_json::{Map, Value};
+
+/// Entry field -> summary key, last wins (TS `CYe`).
 const LAST_WINS_FIELDS: &[(&str, &str)] = &[
-    ("customTitle", "custom_title"),
-    ("aiTitle", "ai_title"),
-    ("lastPrompt", "last_prompt"),
-    ("summary", "summary_hint"),
-    ("gitBranch", "git_branch"),
+    ("customTitle", "customTitle"),
+    ("aiTitle", "aiTitle"),
+    ("lastPrompt", "lastPrompt"),
+    ("summary", "summaryHint"),
+    ("gitBranch", "gitBranch"),
 ];
 
+/// The keys earlier versions of this crate folded, and TS's names for them.
+const LEGACY_KEYS: &[(&str, &str)] = &[
+    ("is_sidechain", "isSidechain"),
+    ("created_at", "createdAt"),
+    ("first_prompt", "firstPrompt"),
+    ("first_prompt_locked", "firstPromptLocked"),
+    ("command_fallback", "commandFallback"),
+    ("custom_title", "customTitle"),
+    ("ai_title", "aiTitle"),
+    ("last_prompt", "lastPrompt"),
+    ("summary_hint", "summaryHint"),
+    ("git_branch", "gitBranch"),
+];
+
+/// Fold a batch of appended entries into the running summary for `key`
+/// (TS `foldSessionSummary`). `data` uses TS's keys, so a summary folded
+/// here reads the same in the TS SDK. The result keeps `prev`'s `mtime`;
+/// the store stamps its own (TS `options.mtime`).
 pub fn fold_session_summary(
     prev: Option<&SessionSummaryEntry>,
     key: &SessionKey,
     entries: &[SessionStoreEntry],
 ) -> SessionSummaryEntry {
-    let mut summary = prev.cloned().unwrap_or_else(|| SessionSummaryEntry {
-        session_id: key.session_id.clone(),
-        mtime: 0,
-        data: serde_json::Map::new(),
-    });
-
+    let mut summary = match prev {
+        Some(prev) => SessionSummaryEntry {
+            session_id: prev.session_id.clone(),
+            mtime: prev.mtime,
+            data: current_keys(&prev.data),
+        },
+        None => SessionSummaryEntry {
+            session_id: key.session_id.clone(),
+            mtime: 0,
+            data: Map::new(),
+        },
+    };
     for entry in entries {
         fold_entry(&mut summary.data, entry);
     }
-
     summary
 }
 
+/// TS `WY`: the listing row a summary describes, or `None` for a sidechain
+/// session or one with nothing to show as its summary.
 pub fn summary_entry_to_sdk_info(
     entry: &SessionSummaryEntry,
     project_path: Option<&str>,
 ) -> Option<SDKSessionInfo> {
-    let data = &entry.data;
-    if truthy(data.get("is_sidechain")) {
+    let data = current_keys(&entry.data);
+    if data.get("isSidechain") == Some(&Value::Bool(true)) {
         return None;
     }
-
-    let first_prompt = if truthy(data.get("first_prompt_locked")) {
-        string_data(data, "first_prompt")
-    } else {
-        string_data(data, "command_fallback")
+    let text = |key: &str| {
+        data.get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(String::from)
     };
-    let custom_title = string_data(data, "custom_title").or_else(|| string_data(data, "ai_title"));
+    let first_prompt = if data.get("firstPromptLocked") == Some(&Value::Bool(true)) {
+        text("firstPrompt")
+    } else {
+        text("commandFallback")
+    };
+    let custom_title = text("customTitle").or_else(|| text("aiTitle"));
     let summary = custom_title
         .clone()
-        .or_else(|| string_data(data, "last_prompt"))
-        .or_else(|| string_data(data, "summary_hint"))
+        .or_else(|| text("lastPrompt"))
+        .or_else(|| text("summaryHint"))
         .or_else(|| first_prompt.clone())?;
 
     Some(SDKSessionInfo {
@@ -56,154 +92,114 @@ pub fn summary_entry_to_sdk_info(
         file_size: None,
         custom_title,
         first_prompt,
-        git_branch: string_data(data, "git_branch"),
-        cwd: string_data(data, "cwd").or_else(|| {
+        git_branch: text("gitBranch"),
+        cwd: text("cwd").or_else(|| {
             project_path
                 .filter(|path| !path.is_empty())
                 .map(String::from)
         }),
-        tag: string_data(data, "tag"),
-        created_at: data.get("created_at").and_then(|value| value.as_i64()),
+        tag: text("tag"),
+        created_at: data.get("createdAt").and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_f64().map(|ms| ms as i64))
+        }),
         archived: None,
     })
 }
 
-fn string_data(data: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {
-    data.get(key)
-        .and_then(|value| value.as_str())
-        .filter(|value| !value.is_empty())
-        .map(String::from)
-}
-
-fn fold_entry(data: &mut serde_json::Map<String, serde_json::Value>, entry: &SessionStoreEntry) {
-    if !data.contains_key("is_sidechain") {
-        data.insert(
-            "is_sidechain".to_string(),
-            serde_json::Value::Bool(
-                entry.get("isSidechain").and_then(|v| v.as_bool()) == Some(true),
-            ),
-        );
-    }
-
-    if !data.contains_key("created_at") {
-        if let Some(timestamp) = entry.get("timestamp").and_then(|v| v.as_str()) {
-            if let Some(ms) = iso_to_epoch_ms(timestamp) {
-                data.insert("created_at".to_string(), serde_json::json!(ms));
-            }
+/// `data` with the keys earlier versions of this crate wrote renamed to
+/// TS's, so their summaries still list and fold.
+fn current_keys(data: &Map<String, Value>) -> Map<String, Value> {
+    let mut data = data.clone();
+    for (legacy, current) in LEGACY_KEYS {
+        if let Some(value) = data.shift_remove(*legacy) {
+            data.entry(*current).or_insert(value);
         }
     }
+    data
+}
 
+fn fold_entry(data: &mut Map<String, Value>, entry: &SessionStoreEntry) {
+    if !data.contains_key("isSidechain") {
+        let sidechain = entry.get("isSidechain") == Some(&Value::Bool(true));
+        data.insert("isSidechain".to_string(), Value::Bool(sidechain));
+    }
+    if !data.contains_key("createdAt") {
+        if let Some(ms) = entry
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(js_date_parse)
+        {
+            data.insert("createdAt".to_string(), Value::from(ms));
+        }
+    }
     if !data.contains_key("cwd") {
         if let Some(cwd) = entry
             .get("cwd")
-            .and_then(|v| v.as_str())
+            .and_then(Value::as_str)
             .filter(|cwd| !cwd.is_empty())
         {
-            data.insert(
-                "cwd".to_string(),
-                serde_json::Value::String(cwd.to_string()),
-            );
+            data.insert("cwd".to_string(), Value::from(cwd));
         }
     }
-
     fold_first_prompt(data, entry);
-
-    for (src, dst) in LAST_WINS_FIELDS {
-        if let Some(value) = entry.get(*src).and_then(|v| v.as_str()) {
-            data.insert(
-                (*dst).to_string(),
-                serde_json::Value::String(value.to_string()),
-            );
+    for (field, key) in LAST_WINS_FIELDS {
+        if let Some(value) = entry.get(*field).and_then(Value::as_str) {
+            data.insert((*key).to_string(), Value::from(value));
         }
     }
-
-    if entry.get("type").and_then(|v| v.as_str()) == Some("tag") {
+    let entry_type = entry.get("type").and_then(Value::as_str);
+    if entry_type == Some("tag") {
         match entry
             .get("tag")
-            .and_then(|v| v.as_str())
+            .and_then(Value::as_str)
             .filter(|tag| !tag.is_empty())
         {
             Some(tag) => {
-                data.insert(
-                    "tag".to_string(),
-                    serde_json::Value::String(tag.to_string()),
-                );
+                data.insert("tag".to_string(), Value::from(tag));
             }
             None => {
-                // Order-preserving removal.
                 data.shift_remove("tag");
             }
         }
     }
-}
-
-fn iso_to_epoch_ms(timestamp: &str) -> Option<i64> {
-    lite::iso_to_epoch_ms(timestamp)
-}
-
-/// [`crate::sessions::lite::extract_first_prompt_from_head`] for a single
-/// parsed entry.
-fn fold_first_prompt(
-    data: &mut serde_json::Map<String, serde_json::Value>,
-    entry: &SessionStoreEntry,
-) {
-    if truthy(data.get("first_prompt_locked")) {
-        return;
-    }
-    if entry.get("type").and_then(|v| v.as_str()) != Some("user") {
-        return;
-    }
-    if entry.get("isMeta").and_then(|v| v.as_bool()) == Some(true)
-        || entry.get("isCompactSummary").and_then(|v| v.as_bool()) == Some(true)
-        || carries_tool_result(entry)
-    {
-        return;
-    }
-
-    for raw in lite::entry_text_blocks(entry) {
-        let prompt = raw.replace('\n', " ").trim().to_string();
-        if prompt.is_empty() {
-            continue;
+    if entry_type == Some("relocated") {
+        if let Some(cwd) = entry
+            .get("relocatedCwd")
+            .and_then(Value::as_str)
+            .filter(|cwd| !cwd.is_empty())
+        {
+            data.insert("cwd".to_string(), Value::from(cwd));
         }
-        if let Some(command) = lite::command_name(&prompt) {
-            if !truthy(data.get("command_fallback")) {
-                data.insert(
-                    "command_fallback".to_string(),
-                    serde_json::Value::String(command),
-                );
-            }
-            continue;
-        }
-        if lite::should_skip_first_prompt(&prompt) {
-            continue;
-        }
-        data.insert(
-            "first_prompt".to_string(),
-            serde_json::Value::String(lite::truncate_prompt(prompt)),
-        );
-        data.insert(
-            "first_prompt_locked".to_string(),
-            serde_json::Value::Bool(true),
-        );
-        return;
     }
 }
 
-fn carries_tool_result(entry: &SessionStoreEntry) -> bool {
-    entry
-        .get("message")
-        .and_then(|v| v.as_object())
-        .and_then(|message| message.get("content"))
-        .and_then(|content| content.as_array())
-        .is_some_and(|blocks| {
-            blocks.iter().any(|block| {
-                block
-                    .as_object()
-                    .and_then(|block| block.get("type"))
-                    .and_then(|v| v.as_str())
-                    == Some("tool_result")
-            })
-        })
+/// TS `AYe`: the first prompt, once found, and the first `<command-name>`.
+fn fold_first_prompt(data: &mut Map<String, Value>, entry: &SessionStoreEntry) {
+    let truthy = |value: Option<&Value>| match value {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
+        Some(_) => true,
+    };
+    if truthy(data.get("firstPromptLocked")) {
+        return;
+    }
+    let had_fallback = truthy(data.get("commandFallback"));
+    let mut fallback = match data.get("commandFallback") {
+        Some(Value::String(text)) => text.clone(),
+        Some(other) if had_fallback => other.to_string(),
+        _ => String::new(),
+    };
+    let prompt = prompt_text(entry, &mut fallback, PromptMode::Stored);
+    if !had_fallback && !fallback.is_empty() {
+        data.insert("commandFallback".to_string(), Value::from(fallback));
+    }
+    if let Some(prompt) = prompt {
+        data.insert("firstPrompt".to_string(), Value::from(prompt));
+        data.insert("firstPromptLocked".to_string(), Value::Bool(true));
+    }
 }
 
 #[cfg(test)]
@@ -244,38 +240,39 @@ mod tests {
         let summary = fold_session_summary(None, &key(), &entries);
 
         assert_eq!(summary.session_id, "session");
-        assert_eq!(summary.data["created_at"], 1_778_234_400_000i64);
+        assert_eq!(summary.data["createdAt"], 1_778_234_400_000i64);
         assert_eq!(summary.data["cwd"], "/repo");
-        assert_eq!(summary.data["command_fallback"], "init");
-        assert_eq!(summary.data["first_prompt"], "Real prompt");
-        assert_eq!(summary.data["last_prompt"], "latest prompt");
-        assert_eq!(summary.data["git_branch"], "main");
+        assert_eq!(summary.data["commandFallback"], "init");
+        assert_eq!(summary.data["firstPrompt"], "Real prompt");
+        assert_eq!(summary.data["lastPrompt"], "latest prompt");
+        assert_eq!(summary.data["gitBranch"], "main");
     }
 
     #[test]
-    fn truncates_multibyte_first_prompt_by_code_points() {
-        // Byte 200 of this prompt is not a char boundary; the old byte-based
-        // truncate panicked here.
-        let prompt = format!("a{}", "\u{4f60}".repeat(300));
-        let entry = serde_json::json!({"type": "user", "message": {"content": prompt}})
+    fn summaries_folded_with_the_old_keys_still_list_and_fold() {
+        let old = SessionSummaryEntry {
+            session_id: "session".to_string(),
+            mtime: 7,
+            data: serde_json::json!({
+                "is_sidechain": false, "created_at": 5, "cwd": "/repo",
+                "first_prompt": "old prompt", "first_prompt_locked": true, "custom_title": "Old title",
+            })
             .as_object()
             .unwrap()
-            .clone();
-        let summary = fold_session_summary(None, &key(), &[entry]);
-        let first = summary.data["first_prompt"].as_str().unwrap();
-        assert_eq!(first.chars().count(), 201);
-        assert!(first.ends_with('\u{2026}'));
+            .clone(),
+        };
+        let info = summary_entry_to_sdk_info(&old, None).unwrap();
+        assert_eq!(info.summary, "Old title");
+        assert_eq!(info.first_prompt.as_deref(), Some("old prompt"));
+        assert_eq!(info.created_at, Some(5));
 
-        let interrupted = serde_json::json!({
-            "type": "user",
-            "message": {"content": "[Request interrupted by user"}
-        })
-        .as_object()
-        .unwrap()
-        .clone();
-        let summary = fold_session_summary(None, &key(), &[interrupted]);
-        // No closing bracket: the skip pattern does not match.
-        assert_eq!(summary.data["first_prompt"], "[Request interrupted by user");
+        let entry = serde_json::json!({"type": "user", "timestamp": "2026-05-08T10:00:00Z",
+            "message": {"content": "new prompt"}});
+        let folded =
+            fold_session_summary(Some(&old), &key(), &[entry.as_object().unwrap().clone()]);
+        assert_eq!(folded.data["firstPrompt"], "old prompt");
+        assert_eq!(folded.data["createdAt"], 5);
+        assert!(folded.data.get("first_prompt").is_none());
     }
 
     #[test]

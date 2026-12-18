@@ -7,7 +7,10 @@
 use crate::error::{ClaudeSDKError, Result};
 use crate::sessions::archive;
 use crate::sessions::chain;
-use crate::sessions::lite::{parse_session_info_from_lite, read_session_lite, LiteSessionFile};
+use crate::sessions::lite::{
+    last_entry_value, parse_session_info_from_lite, read_session_lite, sidecar_title,
+    LiteSessionFile,
+};
 use crate::sessions::paths::{
     self, canonicalize_path, find_project_dir, get_worktree_paths, is_valid_uuid,
     probe_directory_candidates, project_dir_entries, sanitize_path, MAX_SANITIZED_LENGTH,
@@ -61,7 +64,12 @@ fn session_info(
     lite: &LiteSessionFile,
     project_path: Option<&str>,
 ) -> Option<SDKSessionInfo> {
-    let mut info = parse_session_info_from_lite(session_id, lite, project_path)?;
+    // As TS: the sidecar is read only when the tail names no title.
+    let sidecar = last_entry_value(&lite.tail, "custom-title")
+        .is_none()
+        .then(|| sidecar_title(path, session_id))
+        .flatten();
+    let mut info = parse_session_info_from_lite(session_id, lite, project_path, sidecar)?;
     info.archived = archive::archived_flag(archive::read_record(path, session_id), lite);
     Some(info)
 }
@@ -88,12 +96,14 @@ fn deduplicate_by_session_id(sessions: Vec<SDKSessionInfo>) -> Vec<SDKSessionInf
         .collect()
 }
 
-pub(crate) fn apply_sort_limit_offset(
+/// Newest first, ties by descending session id (TS `O2e` / `C2e`).
+fn apply_sort_limit_offset(
     mut sessions: Vec<SDKSessionInfo>,
     limit: Option<usize>,
     offset: usize,
 ) -> Vec<SDKSessionInfo> {
-    sessions.sort_by_key(|session| std::cmp::Reverse(session.last_modified));
+    sessions
+        .sort_by(|a, b| (b.last_modified, &b.session_id).cmp(&(a.last_modified, &a.session_id)));
     chain::page(sessions, limit, offset)
 }
 

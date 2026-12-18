@@ -1,8 +1,11 @@
 use crate::error::{ClaudeSDKError, Result};
 use crate::internal::sessions_fs::resolve_session_file_path;
-use crate::session_store::{SessionKey, SessionStoreEntry, SessionStoreHandle};
-use crate::sessions::chain::read_agent_metadata_sidecar;
+use crate::session_store::{
+    project_key_for_directory, SessionKey, SessionStoreEntry, SessionStoreHandle,
+};
+use crate::sessions::chain::agent_metadata_sidecar_path;
 use crate::sessions::paths::is_valid_uuid;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -44,12 +47,9 @@ pub async fn import_session_to_store(
                 format!("Session {session_id} not found"),
             ))
         })?;
-    let project_key = resolved
-        .parent()
-        .and_then(|path| path.file_name())
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| ClaudeSDKError::Session("session path has no project key".to_string()))?
-        .to_string();
+    // As TS `Vgn`: keyed by `directory` (or the current directory), not by
+    // the project folder the transcript was found in.
+    let project_key = project_key_for_directory(options.directory.as_deref().map(Path::new));
     let batch_size = if options.batch_size == 0 {
         MAX_PENDING_ENTRIES
     } else {
@@ -86,7 +86,7 @@ async fn import_subagents(
             subpath: Some(subpath),
         };
         append_jsonl_file_in_batches(&file_path, key.clone(), store, batch_size).await?;
-        if let Some(meta) = read_meta_sidecar(&file_path).await? {
+        if let Some(meta) = read_meta_sidecar(&file_path) {
             store.append(key, vec![meta]).await?;
         }
     }
@@ -100,16 +100,29 @@ async fn append_jsonl_file_in_batches(
     batch_size: usize,
 ) -> Result<()> {
     let file = tokio::fs::File::open(file_path).await?;
-    let mut lines = BufReader::new(file).lines();
+    let mut reader = BufReader::new(file);
     let mut batch = Vec::new();
     let mut nbytes = 0usize;
+    let mut raw = Vec::new();
 
-    while let Some(line) = lines.next_line().await? {
+    // As TS `sae`: lines split on `\n` (one trailing `\r` dropped), decoded
+    // lossily, blank and unparseable ones skipped; the flush threshold
+    // counts UTF-16 units.
+    loop {
+        raw.clear();
+        if reader.read_until(b'\n', &mut raw).await? == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&raw);
+        let line = text.strip_suffix('\n').unwrap_or(&text);
+        let line = line.strip_suffix('\r').unwrap_or(line);
         if line.is_empty() {
             continue;
         }
-        nbytes += line.len();
-        let entry = serde_json::from_str::<SessionStoreEntry>(&line)?;
+        let Ok(entry) = serde_json::from_str::<SessionStoreEntry>(line) else {
+            continue;
+        };
+        nbytes += line.encode_utf16().count();
         batch.push(entry);
         if batch.len() >= batch_size || nbytes >= MAX_PENDING_BYTES {
             store
@@ -124,19 +137,30 @@ async fn append_jsonl_file_in_batches(
     Ok(())
 }
 
-/// The `.meta.json` sidecar as a synthetic `agent_metadata` entry. A missing,
-/// corrupt or non-object sidecar is treated as absent; other read errors
-/// propagate. The discriminator is set last so a stray `type` key in the
-/// CLI-owned sidecar can never shadow it (`{**meta, "type": "agent_metadata"}`).
-async fn read_meta_sidecar(file_path: &Path) -> Result<Option<SessionStoreEntry>> {
-    let Some(mut meta) = read_agent_metadata_sidecar(file_path)? else {
-        return Ok(None);
-    };
-    meta.insert(
-        "type".to_string(),
-        serde_json::Value::String("agent_metadata".to_string()),
-    );
-    Ok(Some(meta))
+/// The `.meta.json` sidecar as `{type: "agent_metadata", ...meta}`, as TS:
+/// an unreadable or unparseable sidecar is skipped, and the sidecar's own
+/// `type` key wins.
+// shortcut: a string sidecar spreads no keys here (TS spreads its UTF-16
+// units by index); port that if such a sidecar ever shows up.
+fn read_meta_sidecar(file_path: &Path) -> Option<SessionStoreEntry> {
+    let bytes = std::fs::read(agent_metadata_sidecar_path(file_path)).ok()?;
+    let meta = serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok()?;
+    let mut entry = SessionStoreEntry::new();
+    // JS puts an array's index keys before `type`.
+    if let Value::Array(items) = &meta {
+        entry.extend(
+            items
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v)),
+        );
+    }
+    entry.insert("type".to_string(), Value::from("agent_metadata"));
+    if let Value::Object(map) = meta {
+        entry.extend(map);
+    }
+    Some(entry)
 }
 
 fn collect_jsonl_files(base_dir: &Path) -> Vec<PathBuf> {
@@ -153,9 +177,13 @@ fn collect_jsonl_files_inner(base_dir: &Path, output: &mut Vec<PathBuf>) {
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let path = entry.path();
-        if path.is_dir() {
+        // As TS `Yft`: symlinks are neither followed nor imported.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
             collect_jsonl_files_inner(&path, output);
-        } else if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
+        } else if kind.is_file() && entry.file_name().to_string_lossy().ends_with(".jsonl") {
             output.push(path);
         }
     }

@@ -182,6 +182,50 @@ async fn list_and_info_return_session_info_from_lite_parse() {
     );
 }
 
+/// As TS `Bl` / `Tc`: the `custom-title.json` sidecar names a session whose
+/// tail has no title, and a `relocated` entry moves its `cwd`.
+#[tokio::test]
+async fn title_sidecar_and_relocated_cwd() {
+    let _lock = env_lock().await;
+    let root = unique_tmp("sidecar");
+    let config = root.join(".claude");
+    let _guard = EnvGuard::set(&config);
+    let session_id = new_id();
+    let project = config.join("projects").join("-Users-test-project");
+    let transcript = project.join(format!("{session_id}.jsonl"));
+    write_jsonl(
+        &transcript,
+        &[
+            json!({"type": "user", "uuid": "u1", "cwd": "/Users/test/project",
+                "message": {"role": "user", "content": "hello"}}),
+            json!({"type": "relocated", "sessionId": session_id, "relocatedCwd": "/Users/test/moved"}),
+        ],
+    );
+    std::fs::create_dir_all(project.join(&session_id)).unwrap();
+    std::fs::write(
+        project.join(&session_id).join("custom-title.json"),
+        r#"{"customTitle":"  Sidecar\u0007title ","by":"user","at":"2026-01-01T00:00:00.000Z"}"#,
+    )
+    .unwrap();
+
+    let info = get_session_info(&session_id, &query_opts(&session_id))
+        .await
+        .unwrap()
+        .expect("info");
+    assert_eq!(info.custom_title.as_deref(), Some("Sidecar title"));
+    assert_eq!(info.summary, "Sidecar title");
+    assert_eq!(info.first_prompt.as_deref(), Some("hello"));
+    assert_eq!(info.cwd.as_deref(), Some("/Users/test/moved"));
+
+    rename_session(&session_id, "Renamed", &mutation_opts(&session_id))
+        .await
+        .unwrap();
+    let listed = list_sessions(&ListSessionsOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(listed[0].custom_title.as_deref(), Some("Renamed"));
+}
+
 #[tokio::test]
 async fn get_session_info_returns_none_for_invalid_missing_sidechain_and_empty() {
     let _lock = env_lock().await;

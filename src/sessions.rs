@@ -15,6 +15,7 @@ pub(crate) mod chain;
 pub(crate) mod fork_core;
 pub(crate) mod lite;
 pub(crate) mod paths;
+pub(crate) mod prompt;
 pub(crate) mod sanitize;
 
 pub mod store;

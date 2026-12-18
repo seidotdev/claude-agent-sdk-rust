@@ -445,8 +445,69 @@ fn summary(session_id: &str, mtime: i64, prompt: &str) -> SessionSummaryEntry {
     SessionSummaryEntry {
         session_id: session_id.to_string(),
         mtime,
-        data: obj(json!({"first_prompt": prompt, "first_prompt_locked": true})),
+        data: obj(json!({"firstPrompt": prompt, "firstPromptLocked": true})),
     }
+}
+
+/// As TS `qft` / `Zft`: the page is cut before rows are read, so a session
+/// that turns out to have no row (here a sidechain) still takes its place.
+#[tokio::test]
+async fn store_listing_pages_before_reading_rows() {
+    let cwd = temp_cwd("page-first");
+    let project_key = project_key_for_directory(Some(&cwd));
+    let (side, main) = (new_id(), new_id());
+    let inner = InMemorySessionStore::new();
+    let mut side_entry = entry("user", &side, "u", None, "side prompt");
+    side_entry.insert("isSidechain".into(), json!(true));
+    inner
+        .append(main_key(&project_key, &side), vec![side_entry])
+        .await
+        .unwrap();
+    inner
+        .append(
+            main_key(&project_key, &main),
+            vec![entry("user", &main, "u", None, "main prompt")],
+        )
+        .await
+        .unwrap();
+    let listing = vec![
+        SessionStoreListEntry {
+            session_id: side.clone(),
+            mtime: 2,
+        },
+        SessionStoreListEntry {
+            session_id: main.clone(),
+            mtime: 1,
+        },
+    ];
+    let dir = Some(cwd.to_str().unwrap());
+    let loaded = SessionStoreHandle::new(ProbeStore {
+        inner: inner.clone(),
+        listing: Some(listing.clone()),
+        ..Default::default()
+    });
+    assert!(list_sessions_from_store(&loaded, dir, Some(1), 0)
+        .await
+        .unwrap()
+        .is_empty());
+    let second = list_sessions_from_store(&loaded, dir, Some(1), 1)
+        .await
+        .unwrap();
+    assert_eq!(second[0].session_id, main);
+
+    let mut side_summary = summary(&side, 2, "side prompt");
+    side_summary.data.insert("isSidechain".into(), json!(true));
+    let summarized = SessionStoreHandle::new(ProbeStore {
+        inner,
+        listing: Some(listing),
+        summaries: Some(vec![side_summary, summary(&main, 1, "main prompt")]),
+        ..Default::default()
+    });
+    assert!(list_sessions_from_store(&summarized, dir, Some(1), 0)
+        .await
+        .unwrap()
+        .is_empty());
+    let _ = tokio::fs::remove_dir_all(cwd).await;
 }
 
 #[tokio::test]
