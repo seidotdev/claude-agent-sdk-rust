@@ -591,7 +591,7 @@ fn before_dots(r: &str) -> String {
 }
 
 /// Node `path.posix.normalize`.
-fn normalize(path: &str) -> String {
+pub(crate) fn normalize(path: &str) -> String {
     if path.is_empty() {
         return ".".into();
     }
@@ -636,7 +636,7 @@ pub(super) fn join(parts: &[&str]) -> String {
 }
 
 /// Node `path.posix.resolve` of one path.
-fn resolve(path: &str) -> String {
+pub(crate) fn resolve(path: &str) -> String {
     let whole = if path.starts_with('/') {
         path.to_string()
     } else {

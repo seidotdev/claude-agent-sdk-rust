@@ -1,162 +1,476 @@
 use super::cli_args::build_cli_args;
 use super::transport::TransportOptions;
 use crate::types::{
-    ClaudeAgentOptions, PermissionMode, SandboxNetworkConfig, SandboxSettings, SdkBeta,
-    ThinkingConfig, ThinkingConfigType,
+    ClaudeAgentOptions, Delivery, PermissionMode, SDKPluginConfig, SandboxSettings, SdkBeta,
+    ThinkingConfig, ThinkingConfigType, ThinkingDisplay,
 };
-
-#[test]
-fn empty_tools_list_serializes_to_disable_all_tools() {
-    let args = args_for(ClaudeAgentOptions::builder().tools(Vec::new()).build());
-
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--tools")
-            .map(|window| window[1].as_str()),
-        Some("")
-    );
-}
 
 fn args_for(options: ClaudeAgentOptions) -> Vec<String> {
     build_cli_args(&TransportOptions::from(&options)).expect("args")
 }
 
-#[test]
-fn serializes_permission_mode_and_betas_as_cli_wire_values() {
-    let options = ClaudeAgentOptions::builder()
-        .permission_mode(PermissionMode::AcceptEdits)
-        .betas(vec![SdkBeta::Context1M20250807])
-        .build();
-
+/// The argv after the fixed `--output-format stream-json --verbose
+/// --input-format stream-json` head.
+fn flags_for(options: ClaudeAgentOptions) -> Vec<String> {
     let args = args_for(options);
-
     assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--permission-mode")
-            .map(|window| window[1].as_str()),
-        Some("acceptEdits")
+        args[..5],
+        [
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--input-format",
+            "stream-json"
+        ]
     );
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--betas")
-            .map(|window| window[1].as_str()),
-        Some("context-1m-2025-08-07")
-    );
+    args[5..].to_vec()
 }
 
+fn error_for(options: ClaudeAgentOptions) -> String {
+    build_cli_args(&TransportOptions::from(&options))
+        .expect_err("argv should fail")
+        .to_string()
+}
+
+fn plugin(r#type: &str, path: &str, skip_mcp_discovery: Option<bool>) -> SDKPluginConfig {
+    SDKPluginConfig {
+        r#type: r#type.to_string(),
+        path: path.to_string(),
+        skip_mcp_discovery,
+    }
+}
+
+fn sandbox(value: serde_json::Value) -> SandboxSettings {
+    serde_json::from_value(value).expect("sandbox")
+}
+
+// Expected argv: TS 0.3.352 `nU.initialize` run in node on the same options
+// (`_t` joins `--flag=value`, `tR` splits unless the value is a dash-led
+// string of two or more characters, numbers as JS prints them).
 #[test]
-fn serializes_thinking_and_json_schema() {
+fn argv_matches_ts_for_every_flag() {
     let mut schema = serde_json::Map::new();
-    schema.insert(
-        "type".to_string(),
-        serde_json::Value::String("object".to_string()),
-    );
-
+    schema.insert("type".into(), "object".into());
+    schema.insert("1".into(), serde_json::json!(1.5));
     let mut output_format = serde_json::Map::new();
-    output_format.insert(
-        "type".to_string(),
-        serde_json::Value::String("json_schema".to_string()),
-    );
-    output_format.insert(
-        "schema".to_string(),
-        serde_json::Value::Object(schema.clone()),
-    );
-    let expected_schema = serde_json::Value::Object(schema).to_string();
-
+    output_format.insert("type".into(), "json_schema".into());
+    output_format.insert("schema".into(), serde_json::Value::Object(schema));
     let options = ClaudeAgentOptions::builder()
         .thinking(ThinkingConfig {
-            r#type: ThinkingConfigType::Adaptive,
-            budget_tokens: None,
-            display: Some(crate::types::ThinkingDisplay::Summarized),
+            r#type: ThinkingConfigType::Enabled,
+            budget_tokens: Some(2048),
+            display: Some(ThinkingDisplay::Summarized),
         })
+        .effort(crate::types::EffortLevel::High)
+        .max_turns(3)
+        .max_budget_usd(1e21)
+        .task_budget_total(5000)
+        .model("m")
+        .main_agent("-agent")
+        .betas(vec![SdkBeta::Context1M20250807])
         .output_format(output_format)
-        .build();
-
-    let args = args_for(options);
-
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--thinking")
-            .map(|window| window[1].as_str()),
-        Some("adaptive")
-    );
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--thinking-display")
-            .map(|window| window[1].as_str()),
-        Some("summarized")
-    );
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--json-schema")
-            .map(|window| window[1].as_str()),
-        Some(expected_schema.as_str())
-    );
-}
-
-#[test]
-fn disabled_thinking_does_not_forward_display() {
-    let options = ClaudeAgentOptions::builder()
-        .thinking(ThinkingConfig {
-            r#type: ThinkingConfigType::Disabled,
-            budget_tokens: None,
-            display: Some(crate::types::ThinkingDisplay::Omitted),
-        })
-        .build();
-
-    let args = args_for(options);
-
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--thinking")
-            .map(|window| window[1].as_str()),
-        Some("disabled")
-    );
-    assert!(!args.iter().any(|arg| arg == "--thinking-display"));
-}
-
-#[test]
-fn serializes_session_and_control_flags() {
-    let options = ClaudeAgentOptions::builder()
-        .session_id("session-123")
-        .task_budget_total(100_000)
-        .include_hook_events(true)
-        .strict_mcp_config(true)
+        .debug(true)
+        .debug_file("/tmp/d.log")
+        .can_use_tool(|_, _, _| async { Ok(crate::types::PermissionResult::allow()) })
+        .permission_prompts(crate::types::PermissionPrompts::Host)
+        .continue_conversation(true)
+        .resume("r1")
+        .allowed_tools(vec!["Read".into(), "Skill(a)".into()])
+        .skills(vec!["a".into(), "b".into(), "b".into()])
+        .disallowed_tools(vec!["Write".into(), "Edit".into()])
+        .tools(vec!["Read".into(), "Grep".into()])
+        .mcp_servers(std::collections::HashMap::from([(
+            "docs".to_string(),
+            serde_json::from_value(
+                serde_json::json!({"type": "stdio", "command": "docs", "args": ["-y"]}),
+            )
+            .unwrap(),
+        )]))
+        .mcp_servers_delivery(Delivery::Argv)
         .setting_sources(vec![
             crate::types::SettingSource::User,
             crate::types::SettingSource::Project,
         ])
+        .strict_mcp_config(true)
+        .permission_mode(PermissionMode::AcceptEdits)
+        .allow_dangerously_skip_permissions(true)
+        .fallback_model("fb")
+        .include_hook_events(true)
+        .include_partial_messages(true)
+        .project_config_root("/root")
+        .add_dirs(vec!["/a".into(), "-b".into()])
+        .plugins(vec![
+            plugin("local", "/p", None),
+            plugin("local", "-q", Some(true)),
+        ])
+        .fork_session(true)
+        .resume_session_at("m1")
+        .resume_drops_turn("")
+        .session_id("s1")
+        .persist_session(false)
+        .managed_settings(serde_json::json!({"b": 2, "2": true}))
+        .extra_arg("x", None)
+        .extra_arg("settings", Some("ignored".into()))
+        .extra_arg("y", Some("-".into()))
+        .extra_arg("z", Some("-v".into()))
+        .extra_arg("7", Some("n".into()))
+        .settings(r#"{"permissions":{"allow":["Read"]}}"#)
+        .sandbox(sandbox(
+            serde_json::json!({"enabled": true, "network": {"allowedDomains": ["a.com"]}}),
+        ))
         .build();
-
-    let args = args_for(options);
-
-    assert!(args.iter().any(|arg| arg == "--session-id=session-123"));
     assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--task-budget")
-            .map(|window| window[1].as_str()),
-        Some("100000")
+        flags_for(options),
+        [
+            "--max-thinking-tokens=2048",
+            "--thinking-display=summarized",
+            "--effort=high",
+            "--max-turns=3",
+            "--max-budget-usd=1e+21",
+            "--task-budget=5000",
+            "--model=m",
+            "--agent=-agent",
+            "--betas=context-1m-2025-08-07",
+            r#"--json-schema={"1":1.5,"type":"object"}"#,
+            "--debug-file=/tmp/d.log",
+            "--permission-prompt-tool=stdio",
+            "--permission-prompts=host",
+            "--continue",
+            "--resume=r1",
+            "--allowedTools=Read,Skill(a),Skill(b),Skill(b)",
+            "--disallowedTools=Write,Edit",
+            "--tools=Read,Grep",
+            "--mcp-config",
+            r#"{"mcpServers":{"docs":{"type":"stdio","command":"docs","args":["-y"]}}}"#,
+            "--setting-sources=user,project",
+            "--strict-mcp-config",
+            "--permission-mode=acceptEdits",
+            "--allow-dangerously-skip-permissions",
+            "--fallback-model=fb",
+            "--include-hook-events",
+            "--include-partial-messages",
+            "--project-config-root=/root",
+            "--add-dir=/a",
+            "--add-dir=-b",
+            "--plugin-dir=/p",
+            "--plugin-dir-no-mcp=-q",
+            "--fork-session",
+            "--resume-session-at=m1",
+            "--resume-drops-turn=",
+            "--session-id=s1",
+            "--no-session-persistence",
+            "--managed-settings",
+            r#"{"2":true,"b":2}"#,
+            "--7",
+            "n",
+            "--x",
+            "--settings",
+            r#"{"permissions":{"allow":["Read"]},"sandbox":{"enabled":true,"network":{"allowedDomains":["a.com"]},"failIfUnavailable":true}}"#,
+            "--y",
+            "-",
+            "--z=-v",
+        ]
     );
-    assert!(args.iter().any(|arg| arg == "--include-hook-events"));
-    assert!(args.iter().any(|arg| arg == "--strict-mcp-config"));
-    assert!(args
-        .iter()
-        .any(|arg| arg == "--setting-sources=user,project"));
 }
 
 #[test]
-fn can_use_tool_defaults_permission_prompt_tool_to_stdio() {
-    let options = ClaudeAgentOptions::builder()
-        .can_use_tool(|_, _, _| async { Ok(crate::types::PermissionResult::allow()) })
-        .build();
+fn defaults_and_empty_values_follow_ts_truthiness() {
+    assert!(flags_for(ClaudeAgentOptions::default()).is_empty());
+    let flags = flags_for(
+        ClaudeAgentOptions::builder()
+            .max_turns(0)
+            .model("")
+            .fallback_model("")
+            .main_agent("")
+            .resume("")
+            .session_id("")
+            .resume_session_at("")
+            .permission_prompt_tool_name("")
+            .settings("")
+            .mcp_servers_config("")
+            .debug_file("")
+            .tools(Vec::new())
+            .setting_sources(Vec::new())
+            .plugin(plugin("local", "", None))
+            .build(),
+    );
+    assert_eq!(flags, ["--tools=", "--setting-sources=", "--plugin-dir="]);
+}
 
-    let args = args_for(options);
+#[test]
+fn thinking_flags_match_ts() {
+    let thinking = |r#type, budget_tokens, display| {
+        ClaudeAgentOptions::builder()
+            .thinking(ThinkingConfig {
+                r#type,
+                budget_tokens,
+                display,
+            })
+            .build()
+    };
+    let cases = [
+        (
+            thinking(
+                ThinkingConfigType::Enabled,
+                None,
+                Some(ThinkingDisplay::Omitted),
+            ),
+            vec!["--thinking=adaptive", "--thinking-display=omitted"],
+        ),
+        (
+            thinking(
+                ThinkingConfigType::Disabled,
+                None,
+                Some(ThinkingDisplay::Omitted),
+            ),
+            vec!["--thinking=disabled"],
+        ),
+        (
+            thinking(ThinkingConfigType::Adaptive, Some(5), None),
+            vec!["--thinking=adaptive"],
+        ),
+        (
+            ClaudeAgentOptions::builder().max_thinking_tokens(0).build(),
+            vec!["--thinking=disabled"],
+        ),
+        (
+            ClaudeAgentOptions::builder()
+                .max_thinking_tokens(-1)
+                .build(),
+            vec!["--max-thinking-tokens=-1"],
+        ),
+        // `thinking` wins over `max_thinking_tokens`.
+        (
+            ClaudeAgentOptions {
+                max_thinking_tokens: Some(0),
+                ..thinking(
+                    ThinkingConfigType::Adaptive,
+                    None,
+                    Some(ThinkingDisplay::Summarized),
+                )
+            },
+            vec!["--thinking=adaptive", "--thinking-display=summarized"],
+        ),
+    ];
+    for (options, expected) in cases {
+        assert_eq!(flags_for(options), expected);
+    }
+}
 
+// TS `vU` passes `continueConversation: sessionStore ? undefined : continue`:
+// with a store the SDK resolves `continue` into `--resume` itself.
+#[test]
+fn session_store_keeps_continue_off_argv() {
+    let flags = flags_for(
+        ClaudeAgentOptions::builder()
+            .continue_conversation(true)
+            .session_store(crate::session_store::InMemorySessionStore::new())
+            .build(),
+    );
+    assert_eq!(flags, ["--session-mirror"]);
+}
+
+// Expected settings: TS `eR` run in node on the same inputs.
+#[test]
+fn sandbox_merge_matches_ts() {
+    let merged = |settings: &str, sandbox_value: serde_json::Value| {
+        let mut options = ClaudeAgentOptions::builder()
+            .sandbox(sandbox(sandbox_value))
+            .build();
+        options.settings = Some(settings.to_string());
+        let args = args_for(options);
+        assert_eq!(args[args.len() - 2], "--settings");
+        args[args.len() - 1].clone()
+    };
     assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--permission-prompt-tool")
-            .map(|window| window[1].as_str()),
-        Some("stdio")
+        merged(
+            r#"{"sandbox":{"filesystem":{"denyRead":["/x"],"disabled":true,"default":"allow","allowRead":["/tmp/a/b","/tmp/a/*/c","/etc","rel",3]},"network":{"deniedDomains":["z.com"],"httpProxyPort":1,"trustGitOverSsh":true},"ripgrep":{"command":"rg","args":["-x"]},"default":"allow"},"2":0}"#,
+            serde_json::json!({
+                "enabled": true,
+                "filesystem": {"denyRead": ["/x", "/TMP/A/**"]},
+                "network": {"deniedDomains": ["z.com", "y.com"]},
+                "ripgrep": {"command": "rg2"},
+            }),
+        ),
+        r#"{"2":0,"sandbox":{"filesystem":{"denyRead":["/x","/TMP/A/**"],"allowRead":["/etc",3]},"network":{"deniedDomains":["z.com","y.com"]},"ripgrep":{"command":"rg2"},"enabled":true,"failIfUnavailable":true}}"#
+    );
+    // A `failIfUnavailable` the settings give is kept.
+    assert_eq!(
+        merged(
+            r#"{"sandbox":{"failIfUnavailable":false}}"#,
+            serde_json::json!({"enabled": true})
+        ),
+        r#"{"sandbox":{"failIfUnavailable":false,"enabled":true}}"#
+    );
+
+    let failing = |settings: &str| {
+        let mut options = ClaudeAgentOptions::builder()
+            .sandbox(sandbox(serde_json::json!({"enabled": false})))
+            .build();
+        options.settings = Some(settings.to_string());
+        error_for(options)
+    };
+    assert_eq!(
+        failing("/path/settings.json"),
+        "Cannot use both a settings file path and the sandbox option. Include the sandbox configuration in your settings file instead."
+    );
+    assert_eq!(
+        failing(" {oops} "),
+        "Invalid JSON provided to the settings option."
+    );
+}
+
+#[test]
+fn settings_delivered_in_initialize_leave_extra_args_settings_alone() {
+    let options = ClaudeAgentOptions::builder()
+        .settings(r#"{"a":1}"#)
+        .settings_delivery(Delivery::Initialize)
+        .sandbox(sandbox(serde_json::json!({"enabled": true})))
+        .extra_arg("settings", Some("/f.json".into()))
+        .build();
+    let delivered = super::delivery::init_deliveries(&TransportOptions::from(&options)).settings;
+    assert_eq!(
+        serde_json::Value::Object(delivered.unwrap()),
+        serde_json::json!({"a": 1, "sandbox": {"enabled": true, "failIfUnavailable": true}})
+    );
+    assert_eq!(
+        flags_for(options),
+        [
+            "--await-initialize",
+            "--initialize-fields=settings",
+            "--settings",
+            "/f.json"
+        ]
+    );
+}
+
+#[test]
+fn plugin_type_is_checked_only_on_argv() {
+    let remote = || ClaudeAgentOptions::builder().plugin(plugin("remote", "/r", None));
+    assert_eq!(
+        error_for(remote().build()),
+        "Unsupported plugin type: remote"
+    );
+    assert_eq!(
+        flags_for(remote().plugin_delivery(Delivery::Initialize).build()),
+        ["--await-initialize"]
+    );
+}
+
+// Messages: TS `ydt`.
+#[test]
+fn skill_names_are_validated() {
+    let cases: &[(&str, &str)] = &[
+        ("", "Skill names must be non-empty strings."),
+        ("\u{feff}", "Skill names must be non-empty strings."),
+        (" a", "Invalid skill name \" a\": leading or trailing whitespace is not allowed \u{2014} the Skill tool trims the invoked name, so a padded rule can never match. Remove the padding."),
+        ("\u{feff}a", "leading or trailing whitespace"),
+        ("a(b)", "Invalid skill name \"a(b)\": parentheses, commas, and control characters are not allowed in skill names. Skill names match the skill's directory name (or 'plugin:skill' for plugin-qualified skills); rename the skill if its directory name contains these characters."),
+        ("a\u{85}", "parentheses, commas, and control characters"),
+        ("*", "Invalid skill name '*': use skills: 'all' to enable every skill."),
+        ("x__*", "Invalid skill name \"x__*\": wildcard-suffix names are not allowed; list each skill by its exact name."),
+        ("p:*", "wildcard-suffix"),
+        ("/a", "Invalid skill name \"/a\": skill names may not start with '/'. Skills are invoked as slash commands, but the skills option takes the skill's canonical name \u{2014} the directory name, or 'plugin:skill'."),
+        ("a\\\\b", "Invalid skill name \"a\\\\\\\\b\": consecutive backslashes are not allowed \u{2014} the permission-rule parser collapses escaped backslashes, so the rule would name a different skill. Rename the skill."),
+        ("a\\", "Invalid skill name \"a\\\\\": names may not end with an unpaired backslash."),
+    ];
+    for (name, message) in cases {
+        let err = error_for(
+            ClaudeAgentOptions::builder()
+                .skills(vec![name.to_string()])
+                .build(),
+        );
+        assert!(err.contains(message), "{name:?}: {err}");
+    }
+    // Allowed: an inner BOM or a space, as TS.
+    for name in ["a\u{feff}b", "a b", "plugin:skill"] {
+        let options = ClaudeAgentOptions::builder()
+            .skills(vec![name.to_string()])
+            .build();
+        assert!(
+            build_cli_args(&TransportOptions::from(&options)).is_ok(),
+            "{name:?}"
+        );
+    }
+}
+
+// TS `vU` / `buildInitializeRequest`: every system prompt but the Rust-only
+// file form goes in initialize, never on argv.
+#[test]
+fn system_prompt_goes_in_initialize() {
+    use crate::types::{SystemPromptCustom, SystemPromptFile, SystemPromptPreset};
+    let sent = |options: &ClaudeAgentOptions| {
+        let fields = super::control::ControlCallbacks::from_options(options).initialize_fields;
+        assert!(!args_for(options.clone())
+            .iter()
+            .any(|a| a.contains("system-prompt")));
+        (
+            fields.get("systemPrompt").cloned(),
+            fields.get("appendSystemPrompt").cloned(),
+        )
+    };
+    let json = |v: serde_json::Value| Some(v);
+    assert_eq!(
+        sent(&ClaudeAgentOptions::default()),
+        (json(serde_json::json!([""])), None)
+    );
+    assert_eq!(
+        sent(&ClaudeAgentOptions::builder().system_prompt("sys").build()),
+        (json(serde_json::json!(["sys"])), None)
+    );
+    assert_eq!(
+        sent(
+            &ClaudeAgentOptions::builder()
+                .system_prompt_config(vec!["a".to_string(), "b".to_string()])
+                .build()
+        ),
+        (json(serde_json::json!(["a", "b"])), None)
+    );
+    let preset = |append: Option<&str>| SystemPromptPreset {
+        r#type: "preset".to_string(),
+        preset: "claude_code".to_string(),
+        append: append.map(str::to_string),
+        exclude_dynamic_sections: Some(true),
+        snapshot: None,
+    };
+    let options = ClaudeAgentOptions::builder()
+        .system_prompt_preset(preset(Some("")))
+        .build();
+    assert_eq!(sent(&options), (None, json(serde_json::json!(""))));
+    assert_eq!(
+        sent(
+            &ClaudeAgentOptions::builder()
+                .system_prompt_preset(preset(None))
+                .build()
+        ),
+        (None, None)
+    );
+
+    // The setters are exclusive; the file form stays on argv.
+    let options = ClaudeAgentOptions::builder()
+        .system_prompt_preset(preset(Some("x")))
+        .system_prompt_file(SystemPromptFile {
+            r#type: "file".to_string(),
+            path: "/p.md".to_string(),
+        })
+        .build();
+    assert_eq!(options.exclude_dynamic_sections(), None);
+    let fields = super::control::ControlCallbacks::from_options(&options).initialize_fields;
+    assert!(!fields.contains_key("systemPrompt") && !fields.contains_key("appendSystemPrompt"));
+    assert_eq!(flags_for(options), ["--system-prompt-file", "/p.md"]);
+
+    let options = ClaudeAgentOptions::builder()
+        .system_prompt_file(SystemPromptFile {
+            r#type: "file".to_string(),
+            path: "/p.md".to_string(),
+        })
+        .system_prompt_custom(SystemPromptCustom::new("be terse").with_snapshot(false))
+        .build();
+    assert!(options.system_prompt_file.is_none());
+    assert_eq!(options.system_prompt_snapshot(), Some(false));
+    assert_eq!(
+        sent(&options),
+        (json(serde_json::json!(["be terse"])), None)
     );
 }
 
@@ -188,477 +502,6 @@ fn serializes_mcp_servers_raw_config() {
             .map(|window| window[1].as_str()),
         Some(path)
     );
-}
-
-#[test]
-fn skills_config_adds_skill_tool_without_setting_sources() {
-    let options = ClaudeAgentOptions::builder()
-        .allowed_tools(vec!["Read".to_string()])
-        .skills(vec!["reviewer".to_string(), "planner".to_string()])
-        .build();
-
-    let args = args_for(options);
-
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--allowedTools")
-            .map(|window| window[1].as_str()),
-        Some("Read,Skill(reviewer),Skill(planner)")
-    );
-    // TS sends --setting-sources only when set; skills do not imply it.
-    assert!(!args.iter().any(|arg| arg.starts_with("--setting-sources")));
-}
-
-#[test]
-fn skills_all_deduplicates_skill_tool_and_respects_explicit_setting_sources() {
-    let options = ClaudeAgentOptions::builder()
-        .allowed_tools(vec!["Skill".to_string()])
-        .skills_all()
-        .setting_sources(Vec::new())
-        .build();
-
-    let args = args_for(options);
-
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--allowedTools")
-            .map(|window| window[1].as_str()),
-        Some("Skill")
-    );
-    assert!(args.iter().any(|arg| arg == "--setting-sources="));
-}
-
-#[test]
-fn sandbox_settings_are_merged_into_settings_json() {
-    let options = ClaudeAgentOptions::builder()
-        .settings(r#"{"permissions":{"allow":["Read"]}}"#)
-        .sandbox(SandboxSettings {
-            enabled: Some(true),
-            auto_allow_bash_if_sandboxed: Some(true),
-            network: Some(SandboxNetworkConfig {
-                allow_local_binding: Some(true),
-                ..Default::default()
-            }),
-            ..Default::default()
-        })
-        .build();
-
-    let args = args_for(options);
-    let settings = args
-        .windows(2)
-        .find(|window| window[0] == "--settings")
-        .map(|window| window[1].as_str())
-        .expect("settings argument");
-    let settings: serde_json::Value = serde_json::from_str(settings).expect("settings json");
-
-    assert_eq!(settings["permissions"]["allow"][0], "Read");
-    assert_eq!(settings["sandbox"]["enabled"], true);
-    assert_eq!(
-        settings["sandbox"]["autoAllowBashIfSandboxed"],
-        serde_json::Value::Bool(true)
-    );
-    assert_eq!(settings["sandbox"]["network"]["allowLocalBinding"], true);
-}
-
-#[test]
-fn unsupported_plugin_type_is_rejected() {
-    let options = ClaudeAgentOptions::builder()
-        .plugin(crate::types::SDKPluginConfig {
-            r#type: "remote".to_string(),
-            path: "/tmp/plugin".to_string(),
-            skip_mcp_discovery: None,
-        })
-        .build();
-
-    let err = build_cli_args(&TransportOptions::from(&options))
-        .expect_err("unsupported plugin type should fail");
-    assert!(err.to_string().contains("Unsupported plugin type"));
-}
-
-#[test]
-fn session_store_enables_session_mirror_flag() {
-    let options = ClaudeAgentOptions::builder()
-        .session_store(crate::session_store::InMemorySessionStore::new())
-        .build();
-
-    let args = args_for(options);
-
-    assert!(args.iter().any(|arg| arg == "--session-mirror"));
-}
-
-#[test]
-fn serializes_effort_level_as_cli_wire_value() {
-    use crate::types::EffortLevel;
-
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .effort(EffortLevel::Xhigh)
-            .build(),
-    );
-
-    assert_eq!(
-        args.windows(2)
-            .find(|window| window[0] == "--effort")
-            .map(|window| window[1].as_str()),
-        Some("xhigh")
-    );
-}
-
-fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    args.windows(2)
-        .find(|window| window[0] == flag)
-        .map(|window| window[1].as_str())
-}
-
-#[test]
-fn resume_and_session_id_use_single_equals_token_and_skip_empty() {
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .resume("--dangerous")
-            .session_id("abc")
-            .build(),
-    );
-    assert!(args.iter().any(|a| a == "--resume=--dangerous"));
-    assert!(args.iter().any(|a| a == "--session-id=abc"));
-    assert!(!args.iter().any(|a| a == "--resume" || a == "--session-id"));
-
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .resume("")
-            .session_id("")
-            .build(),
-    );
-    assert!(!args
-        .iter()
-        .any(|a| a.starts_with("--resume") || a.starts_with("--session-id")));
-}
-
-#[test]
-fn resume_session_at_and_drops_turn_flags() {
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .resume("s1")
-            .fork_session(true)
-            .resume_session_at("msg-uuid")
-            .resume_drops_turn("prompt-uuid")
-            .session_store(crate::session_store::InMemorySessionStore::new())
-            .build(),
-    );
-    let fork = args.iter().position(|a| a == "--fork-session").unwrap();
-    let at = args
-        .iter()
-        .position(|a| a == "--resume-session-at=msg-uuid")
-        .unwrap();
-    let drops = args
-        .iter()
-        .position(|a| a == "--resume-drops-turn=prompt-uuid")
-        .unwrap();
-    let mirror = args.iter().position(|a| a == "--session-mirror").unwrap();
-    assert!(fork < at && at < drops && drops < mirror);
-
-    // Empty resume_session_at is skipped; empty resume_drops_turn is forwarded.
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .resume_session_at("")
-            .resume_drops_turn("")
-            .build(),
-    );
-    assert!(!args.iter().any(|a| a.starts_with("--resume-session-at")));
-    assert!(args.iter().any(|a| a == "--resume-drops-turn="));
-}
-
-#[test]
-fn windows_metacharacter_check_message() {
-    use super::cli_args::reject_windows_cmd_metacharacters;
-
-    assert!(reject_windows_cmd_metacharacters("resume", "a&b|c", false).is_ok());
-    assert!(reject_windows_cmd_metacharacters("resume", "plain-uuid", true).is_ok());
-    let err = reject_windows_cmd_metacharacters("session_id", "x|y&z&\n", true).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        r#"session_id value "x|y&z&\n" contains characters that are unsafe to pass on a Windows command line: ["\n", "&", "|"]"#
-    );
-}
-
-#[test]
-fn extra_args_keep_insertion_order_position_and_equals_for_dash_values() {
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .plugin(crate::types::SDKPluginConfig {
-                r#type: "local".to_string(),
-                path: "/p".to_string(),
-                skip_mcp_discovery: None,
-            })
-            .extra_arg("zeta", None)
-            .extra_arg("alpha", Some("value".to_string()))
-            .extra_arg("dash", Some("-x".to_string()))
-            .extra_arg("zeta", Some("2".to_string()))
-            .effort(crate::types::EffortLevel::High)
-            .build(),
-    );
-    let plugin = args.iter().position(|a| a == "--plugin-dir").unwrap();
-    let start = plugin + 2;
-    assert_eq!(
-        &args[start..start + 5],
-        &["--zeta", "2", "--alpha", "value", "--dash=-x"]
-    );
-    assert_eq!(args[start + 5], "--effort");
-}
-
-#[test]
-fn argv_order_is_stable() {
-    let options = ClaudeAgentOptions::builder()
-        .system_prompt("sys")
-        .tools(vec!["Read".to_string()])
-        .allowed_tools(vec!["Read".to_string()])
-        .max_turns(2)
-        .max_budget_usd(1.0)
-        .disallowed_tools(vec!["Bash".to_string()])
-        .task_budget_total(10)
-        .model("m")
-        .fallback_model("f")
-        .betas(vec![SdkBeta::Context1M20250807])
-        .permission_prompt_tool_name("stdio")
-        .permission_mode(PermissionMode::Plan)
-        .continue_conversation(true)
-        .resume("r")
-        .session_id("s")
-        .settings("{}")
-        .add_dir("/d")
-        .include_partial_messages(true)
-        .fork_session(true)
-        .setting_sources(vec![crate::types::SettingSource::User])
-        .effort(crate::types::EffortLevel::Low)
-        .build();
-    let args = args_for(options);
-    let flags: Vec<&str> = args
-        .iter()
-        .filter(|a| a.starts_with("--"))
-        .map(|a| a.split('=').next().unwrap())
-        .collect();
-    assert_eq!(
-        flags,
-        vec![
-            "--output-format",
-            "--verbose",
-            "--system-prompt",
-            "--tools",
-            "--allowedTools",
-            "--max-turns",
-            "--max-budget-usd",
-            "--disallowedTools",
-            "--task-budget",
-            "--model",
-            "--fallback-model",
-            "--betas",
-            "--permission-prompt-tool",
-            "--permission-mode",
-            "--continue",
-            "--resume",
-            "--session-id",
-            "--settings",
-            "--add-dir",
-            "--include-partial-messages",
-            "--fork-session",
-            "--setting-sources",
-            "--effort",
-            "--input-format",
-        ]
-    );
-    assert_eq!(flag_value(&args, "--max-budget-usd"), Some("1"));
-    assert_eq!(&args[args.len() - 2..], &["--input-format", "stream-json"]);
-}
-
-#[test]
-fn empty_values_are_not_sent() {
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .max_turns(0)
-            .model("")
-            .fallback_model("")
-            .permission_prompt_tool_name("")
-            .settings("")
-            .mcp_servers_config("")
-            .build(),
-    );
-    for flag in [
-        "--max-turns",
-        "--model",
-        "--fallback-model",
-        "--permission-prompt-tool",
-        "--settings",
-        "--mcp-config",
-    ] {
-        assert!(!args.iter().any(|a| a == flag), "{flag} should be omitted");
-    }
-    assert_eq!(
-        flag_value(
-            &args_for(ClaudeAgentOptions::builder().max_budget_usd(0.25).build()),
-            "--max-budget-usd"
-        ),
-        Some("0.25")
-    );
-}
-
-#[test]
-fn any_tools_preset_maps_to_default_and_empty_plugin_path_is_forwarded() {
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .tools_preset(crate::types::ToolsPreset {
-                r#type: "preset".to_string(),
-                preset: "something_else".to_string(),
-            })
-            .plugin(crate::types::SDKPluginConfig {
-                r#type: "local".to_string(),
-                path: String::new(),
-                skip_mcp_discovery: None,
-            })
-            .build(),
-    );
-    assert_eq!(flag_value(&args, "--tools"), Some("default"));
-    assert_eq!(flag_value(&args, "--plugin-dir"), Some(""));
-}
-
-#[test]
-fn custom_system_prompt_uses_system_prompt_flag_and_setters_are_exclusive() {
-    use crate::types::{SystemPromptCustom, SystemPromptFile, SystemPromptPreset};
-
-    let options = ClaudeAgentOptions::builder()
-        .system_prompt_file(SystemPromptFile {
-            r#type: "file".to_string(),
-            path: "/p.md".to_string(),
-        })
-        .system_prompt_custom(SystemPromptCustom::new("be terse").with_snapshot(false))
-        .build();
-    assert!(options.system_prompt_file.is_none());
-    let args = args_for(options.clone());
-    assert_eq!(flag_value(&args, "--system-prompt"), Some("be terse"));
-    assert!(!args.iter().any(|a| a == "--system-prompt-file"));
-    assert_eq!(options.system_prompt_snapshot(), Some(false));
-    assert_eq!(options.exclude_dynamic_sections(), None);
-
-    // A file prompt overriding a preset no longer leaks excludeDynamicSections.
-    let options = ClaudeAgentOptions::builder()
-        .system_prompt_preset(SystemPromptPreset {
-            r#type: "preset".to_string(),
-            preset: "claude_code".to_string(),
-            append: Some("extra".to_string()),
-            exclude_dynamic_sections: Some(true),
-            snapshot: None,
-        })
-        .build();
-    assert_eq!(options.exclude_dynamic_sections(), Some(true));
-    assert_eq!(
-        flag_value(&args_for(options.clone()), "--append-system-prompt"),
-        Some("extra")
-    );
-    let mut overridden = options;
-    overridden.system_prompt_file = Some(SystemPromptFile {
-        r#type: "file".to_string(),
-        path: "/p.md".to_string(),
-    });
-    assert_eq!(overridden.exclude_dynamic_sections(), None);
-    assert_eq!(
-        flag_value(&args_for(overridden), "--system-prompt-file"),
-        Some("/p.md")
-    );
-}
-
-#[test]
-fn skill_names_are_validated() {
-    let cases: &[(&str, &str)] = &[
-        ("", "Skill names must be non-empty strings"),
-        ("  ", "Skill names must be non-empty strings"),
-        (
-            " a",
-            "Invalid skill name \" a\": leading or trailing whitespace",
-        ),
-        ("a,b", "Invalid skill name \"a,b\": parentheses, commas"),
-        ("a(b)", "parentheses, commas, control characters"),
-        ("a\u{7}b", "parentheses, commas, control characters"),
-        ("a\u{feff}", "parentheses, commas, control characters"),
-        (
-            "*",
-            "Invalid skill name '*': use skills=\"all\" to enable every skill.",
-        ),
-        ("plugin:*", "wildcard-suffix names are not allowed"),
-        ("a *", "wildcard-suffix names are not allowed"),
-        ("/review", "skill names may not start with '/'"),
-        ("a\\\\b", "consecutive backslashes are not allowed"),
-        ("a\\", "names may not end with an unpaired backslash"),
-    ];
-    for (name, expected) in cases {
-        let options = ClaudeAgentOptions::builder()
-            .skills(vec![name.to_string()])
-            .build();
-        let err = build_cli_args(&TransportOptions::from(&options))
-            .expect_err("invalid skill name should fail");
-        assert!(
-            err.to_string().contains(expected),
-            "{name:?}: {err} should contain {expected}"
-        );
-    }
-    assert!(build_cli_args(&TransportOptions::from(
-        &ClaudeAgentOptions::builder()
-            .skills(vec!["plugin:skill".to_string(), "my-skill".to_string()])
-            .build()
-    ))
-    .is_ok());
-}
-
-fn enabled_sandbox() -> SandboxSettings {
-    SandboxSettings {
-        enabled: Some(true),
-        ..Default::default()
-    }
-}
-
-#[test]
-fn sandbox_settings_fail_closed_when_settings_cannot_load() {
-    for settings in ["{not json}", "missing-settings-file.json", "[1]"] {
-        let options = ClaudeAgentOptions::builder()
-            .settings(settings)
-            .sandbox(enabled_sandbox())
-            .cwd("/definitely/not/a/dir")
-            .build();
-        let err = build_cli_args(&TransportOptions::from(&options))
-            .expect_err("unloadable settings must fail");
-        assert!(
-            err.to_string().contains("Failed to load settings: "),
-            "{settings}: {err}"
-        );
-        assert!(matches!(
-            err,
-            crate::error::ClaudeSDKError::CLIConnection(_)
-        ));
-    }
-}
-
-#[test]
-fn sandbox_settings_file_resolves_against_cwd_and_accepts_bom() {
-    let dir = std::env::temp_dir().join(format!("claude-rust-settings-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("settings.json"),
-        "\u{feff}{\"permissions\":{\"allow\":[\"Read\"]}}",
-    )
-    .unwrap();
-
-    let options = ClaudeAgentOptions::builder()
-        .settings("  settings.json  ")
-        .sandbox(enabled_sandbox())
-        .cwd(dir.to_string_lossy().to_string())
-        .build();
-    let args = args_for(options);
-    let settings: serde_json::Value =
-        serde_json::from_str(flag_value(&args, "--settings").unwrap()).unwrap();
-    assert_eq!(settings["permissions"]["allow"][0], "Read");
-    assert_eq!(settings["sandbox"]["enabled"], true);
-    let _ = std::fs::remove_dir_all(&dir);
-
-    // Without sandbox, settings pass through untouched.
-    let args = args_for(ClaudeAgentOptions::builder().settings("x.json").build());
-    assert_eq!(flag_value(&args, "--settings"), Some("x.json"));
 }
 
 #[test]
@@ -694,7 +537,7 @@ fn tools_and_tools_preset_are_last_write_wins() {
             .tools(vec!["Read".to_string()])
             .build(),
     );
-    assert_eq!(flag_value(&args, "--tools"), Some("Read"));
+    assert!(args.iter().any(|a| a == "--tools=Read"), "{args:?}");
 
     let args = args_for(
         ClaudeAgentOptions::builder()
@@ -702,8 +545,8 @@ fn tools_and_tools_preset_are_last_write_wins() {
             .tools_preset(tools_preset())
             .build(),
     );
-    assert_eq!(flag_value(&args, "--tools"), Some("default"));
-    assert_eq!(args.iter().filter(|a| *a == "--tools").count(), 1);
+    let tools: Vec<_> = args.iter().filter(|a| a.starts_with("--tools")).collect();
+    assert_eq!(tools, ["--tools=default"]);
 }
 
 fn mcp_config_values(args: &[String]) -> Vec<String> {
@@ -784,106 +627,4 @@ fn external_mcp_server_with_same_name_replaces_sdk_server() {
     let configs = mcp_config_values(&args_for(options));
     let value: serde_json::Value = serde_json::from_str(&configs[0]).unwrap();
     assert_eq!(value["mcpServers"]["local"]["command"], "docs-server");
-}
-
-#[test]
-fn cli_flag_options_use_the_ts_flags() {
-    let options = ClaudeAgentOptions::builder()
-        .model("opus")
-        .main_agent("reviewer")
-        .project_config_root("/repo")
-        .debug(true)
-        .persist_session(false)
-        .allow_dangerously_skip_permissions(true)
-        .permission_prompts(crate::types::PermissionPrompts::None)
-        .managed_settings(serde_json::json!({"permissions": {"deny": ["Bash"]}}))
-        .plugins(vec![
-            crate::types::SDKPluginConfig {
-                r#type: "local".to_string(),
-                path: "/no-mcp".to_string(),
-                skip_mcp_discovery: Some(true),
-            },
-            crate::types::SDKPluginConfig {
-                r#type: "local".to_string(),
-                path: "/with-mcp".to_string(),
-                skip_mcp_discovery: Some(false),
-            },
-        ])
-        .build();
-    let args = args_for(options);
-    for flag in [
-        "--agent=reviewer",
-        "--project-config-root=/repo",
-        "--debug",
-        "--no-session-persistence",
-        "--allow-dangerously-skip-permissions",
-        "--permission-prompts=none",
-        "--plugin-dir-no-mcp=/no-mcp",
-    ] {
-        assert!(args.iter().any(|arg| arg == flag), "{flag} in {args:?}");
-    }
-    assert_eq!(flag_value(&args, "--plugin-dir"), Some("/with-mcp"));
-    assert_eq!(
-        flag_value(&args, "--managed-settings"),
-        Some(r#"{"permissions":{"deny":["Bash"]}}"#)
-    );
-
-    // `debug_file` wins over `debug`; defaults send none of these flags.
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .debug(true)
-            .debug_file("/tmp/d.log")
-            .build(),
-    );
-    assert!(args.iter().any(|arg| arg == "--debug-file=/tmp/d.log"));
-    assert!(!args.iter().any(|arg| arg == "--debug"));
-    let args = args_for(ClaudeAgentOptions::default());
-    for flag in [
-        "--no-session-persistence",
-        "--debug",
-        "--permission-prompts",
-    ] {
-        assert!(!args.iter().any(|arg| arg.starts_with(flag)), "{flag}");
-    }
-}
-
-#[test]
-fn thinking_edge_cases_match_ts() {
-    let enabled_without_budget = args_for(
-        ClaudeAgentOptions::builder()
-            .thinking(ThinkingConfig {
-                r#type: ThinkingConfigType::Enabled,
-                budget_tokens: None,
-                display: None,
-            })
-            .build(),
-    );
-    assert_eq!(
-        flag_value(&enabled_without_budget, "--thinking"),
-        Some("adaptive")
-    );
-    assert_eq!(
-        flag_value(&enabled_without_budget, "--max-thinking-tokens"),
-        None
-    );
-
-    let zero = args_for(ClaudeAgentOptions::builder().max_thinking_tokens(0).build());
-    assert_eq!(flag_value(&zero, "--thinking"), Some("disabled"));
-    assert_eq!(flag_value(&zero, "--max-thinking-tokens"), None);
-
-    let budget = args_for(ClaudeAgentOptions::builder().max_thinking_tokens(8).build());
-    assert_eq!(flag_value(&budget, "--max-thinking-tokens"), Some("8"));
-}
-
-#[test]
-fn block_list_system_prompt_has_no_argv_flag() {
-    let args = args_for(
-        ClaudeAgentOptions::builder()
-            .system_prompt_config(vec!["a".to_string(), "b".to_string()])
-            .build(),
-    );
-    assert!(
-        !args.iter().any(|arg| arg.starts_with("--system-prompt")),
-        "{args:?}"
-    );
 }

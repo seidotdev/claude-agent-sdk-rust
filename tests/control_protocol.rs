@@ -679,7 +679,6 @@ fn initialize_request_carries_initialize_only_options() {
         "toolAliases",
         "promptSuggestions",
         "jsonSchema",
-        "systemPrompt",
         "mcpServers",
         "sdkMcpServers",
         "settings",
@@ -687,6 +686,8 @@ fn initialize_request_carries_initialize_only_options() {
     ] {
         assert!(request.get(key).is_none(), "{key}");
     }
+    // No system prompt is sent as `[""]`, as TS `vU` does.
+    assert_eq!(request["systemPrompt"], serde_json::json!([""]));
 }
 
 /// Feed one incoming control request through the inline responder and

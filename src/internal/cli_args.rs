@@ -1,18 +1,19 @@
-use std::path::Path;
+//! The CLI argv, as TS `nU.initialize` (`ProcessTransport`) builds it from
+//! the options `vU` hands the transport.
 
-use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
-use crate::types::{SettingSource, SkillsConfig};
+use serde_json::{Map, Value};
+
+use crate::error::{ClaudeSDKError, Result};
+use crate::sessions::js::{json_parse, json_stringify, number_to_string, prop, truthy, Key};
+use crate::sessions::prompt::{js_trim, js_trim_start};
+use crate::types::{SettingSource, SkillsConfig, ThinkingConfigType};
 
 use super::transport::TransportOptions;
-
-/// cmd.exe metacharacters, plus the quote character cmd.exe uses to toggle its
-/// quoting state and "!", which expands like "%" under delayed expansion.
-const CMD_EXE_METACHARACTERS: &str = "&|<>^%!\"";
 
 fn serialize_cli_value<T: serde::Serialize>(value: &T) -> Result<String> {
     let value = serde_json::to_value(value)?;
     match value {
-        serde_json::Value::String(s) => Ok(s),
+        Value::String(s) => Ok(s),
         other => Ok(other.to_string()),
     }
 }
@@ -25,445 +26,554 @@ fn serialize_setting_sources(sources: &[SettingSource]) -> Result<String> {
         .map(|sources| sources.join(","))
 }
 
-fn is_invalid_skill_char(c: char) -> bool {
-    matches!(c, '(' | ')' | ',' | '\u{feff}')
-        || (c as u32) <= 0x1f
-        || (0x7f..=0x9f).contains(&(c as u32))
+/// TS `_t`: one `--flag=value` token.
+fn eq(flag: &str, value: impl std::fmt::Display) -> String {
+    format!("{flag}={value}")
 }
 
-/// Reject skill names that cannot ride safely in a `Skill(name)` rule, with
-/// the TS SDK's checks.
-pub(crate) fn validate_skill_name(name: &str) -> Result<()> {
-    let err = |message: String| Err(ClaudeSDKError::Other(message));
-    let stripped = name.trim();
-    let repr = serde_json::Value::from(name);
-    if stripped.is_empty() {
-        return err("Skill names must be non-empty strings".to_string());
+/// TS `tR`: `flag value`, or one `--flag=value` token for a value of two or
+/// more characters that starts with `-` (the CLI would read it as a flag).
+fn flag_value(flag: &str, value: String) -> Vec<String> {
+    if value.chars().nth(1).is_some() && value.starts_with('-') {
+        vec![eq(flag, value)]
+    } else {
+        vec![flag.to_string(), value]
     }
-    if name != stripped {
-        return err(format!(
-            "Invalid skill name {repr}: leading or trailing whitespace can never match \u{2014} the Skill tool trims the invoked name."
+}
+
+fn skill_error(message: String) -> Result<()> {
+    Err(ClaudeSDKError::Other(message))
+}
+
+/// TS `ydt`: reject skill names that cannot ride safely in a `Skill(name)`
+/// rule. (Its unpaired-surrogate check cannot fail on a Rust string.)
+pub(crate) fn validate_skill_name(name: &str) -> Result<()> {
+    let repr = json_stringify(&Value::from(name));
+    if js_trim(name).is_empty() {
+        return skill_error("Skill names must be non-empty strings.".to_string());
+    }
+    if name != js_trim(name) {
+        return skill_error(format!(
+            "Invalid skill name {repr}: leading or trailing whitespace is not allowed \u{2014} the Skill tool trims the invoked name, so a padded rule can never match. Remove the padding."
         ));
     }
-    if name.chars().any(is_invalid_skill_char) {
-        return err(format!(
-            "Invalid skill name {repr}: parentheses, commas, control characters, and byte-order marks are not allowed. Names match the skill's directory name, or 'plugin:skill' for plugin-qualified skills."
+    // TS `Edt`: /[(),\u0000-\u001f\u007f-\u009f]/
+    if name
+        .chars()
+        .any(|c| matches!(c, '(' | ')' | ',' | '\0'..='\u{1f}' | '\u{7f}'..='\u{9f}'))
+    {
+        return skill_error(format!(
+            "Invalid skill name {repr}: parentheses, commas, and control characters are not allowed in skill names. Skill names match the skill's directory name (or 'plugin:skill' for plugin-qualified skills); rename the skill if its directory name contains these characters."
         ));
     }
     if name == "*" {
-        return err(
-            "Invalid skill name '*': use skills=\"all\" to enable every skill.".to_string(),
+        return skill_error(
+            "Invalid skill name '*': use skills: 'all' to enable every skill.".to_string(),
         );
     }
-    if name.ends_with(":*") || name.ends_with(" *") {
-        return err(format!(
+    if name.ends_with(":*") || name.ends_with(" *") || name.ends_with("__*") {
+        return skill_error(format!(
             "Invalid skill name {repr}: wildcard-suffix names are not allowed; list each skill by its exact name."
         ));
     }
     if name.starts_with('/') {
-        return err(format!(
-            "Invalid skill name {repr}: skill names may not start with '/'. The skills option takes the canonical name, not the slash-command form."
+        return skill_error(format!(
+            "Invalid skill name {repr}: skill names may not start with '/'. Skills are invoked as slash commands, but the skills option takes the skill's canonical name \u{2014} the directory name, or 'plugin:skill'."
         ));
     }
     if name.contains("\\\\") {
-        return err(format!(
-            "Invalid skill name {repr}: consecutive backslashes are not allowed \u{2014} the per-rule parser collapses them, so the rule would name a different skill."
+        return skill_error(format!(
+            "Invalid skill name {repr}: consecutive backslashes are not allowed \u{2014} the permission-rule parser collapses escaped backslashes, so the rule would name a different skill. Rename the skill."
         ));
     }
     if name.ends_with('\\') {
-        return err(format!(
+        return skill_error(format!(
             "Invalid skill name {repr}: names may not end with an unpaired backslash."
         ));
     }
     Ok(())
 }
 
-/// Windows-only defense in depth: reject cmd.exe metacharacters in values
-/// that commonly come from external input. `windows` is a parameter so the
-/// logic is testable everywhere; callers pass `cfg!(windows)`.
-pub(crate) fn reject_windows_cmd_metacharacters(
-    option_name: &str,
-    value: &str,
-    windows: bool,
-) -> Result<()> {
-    if !windows {
-        return Ok(());
-    }
-    let mut bad: Vec<char> = value
-        .chars()
-        .filter(|c| CMD_EXE_METACHARACTERS.contains(*c) || *c == '\r' || *c == '\n')
-        .collect();
-    bad.sort_unstable();
-    bad.dedup();
-    if bad.is_empty() {
-        return Ok(());
-    }
-    let bad = bad
-        .iter()
-        .map(|c| serde_json::Value::from(c.to_string()).to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(ClaudeSDKError::Other(format!(
-        "{option_name} value {} contains characters that are unsafe to pass on a Windows command line: [{bad}]",
-        serde_json::Value::from(value)
-    )))
-}
-
+/// `allowedTools` plus the skills' rules (TS `nU.initialize`): each rule not
+/// already in the caller's list is appended, so a skill named twice appears
+/// twice, as in TS.
 fn effective_allowed_tools(options: &TransportOptions) -> Result<Vec<String>> {
     let mut allowed_tools = options.allowed_tools.clone();
-
-    match &options.skills {
-        Some(SkillsConfig::All) if !allowed_tools.iter().any(|tool| tool == "Skill") => {
-            allowed_tools.push("Skill".to_string());
-        }
-        Some(SkillsConfig::Names(names)) => {
-            for name in names {
-                validate_skill_name(name)?;
-                let pattern = format!("Skill({name})");
-                if !allowed_tools.iter().any(|tool| tool == &pattern) {
-                    allowed_tools.push(pattern);
-                }
-            }
-        }
-        Some(SkillsConfig::All) | None => {}
-    }
-
+    let rules = match &options.skills {
+        None => return Ok(allowed_tools),
+        Some(SkillsConfig::All) => vec!["Skill".to_string()],
+        Some(SkillsConfig::Names(names)) => names
+            .iter()
+            .map(|name| validate_skill_name(name).map(|()| format!("Skill({name})")))
+            .collect::<Result<_>>()?,
+    };
+    let given: std::collections::HashSet<String> = allowed_tools.iter().cloned().collect();
+    allowed_tools.extend(rules.into_iter().filter(|rule| !given.contains(rule)));
     Ok(allowed_tools)
 }
 
-/// Load the caller's settings for the sandbox merge. Read a path as the CLI
-/// does: relative to `cwd`, with or without a BOM.
-fn load_settings_object(
-    settings: Option<&str>,
-    cwd: Option<&str>,
-) -> std::result::Result<serde_json::Map<String, serde_json::Value>, String> {
-    let Some(settings) = settings else {
-        return Ok(serde_json::Map::new());
+/// TS `idt`: sandbox lists appended (deduplicated) to the settings' own.
+const SANDBOX_CONCAT_PATHS: [&str; 9] = [
+    "filesystem.denyRead",
+    "filesystem.denyWrite",
+    "network.deniedDomains",
+    "network.askRead",
+    "network.askWrite",
+    "network.denyRead",
+    "network.denyWrite",
+    "credentials.files",
+    "credentials.envVars",
+];
+/// TS `adt`: sandbox objects that replace the settings' own whole.
+const SANDBOX_REPLACED_PATHS: [&str; 2] = ["ripgrep", "network.tlsTerminate"];
+
+/// TS `ese`: the settings' `sandbox` (`base`) overlaid with the option's.
+fn overlay_sandbox(
+    base: Option<&Value>,
+    sandbox: &Map<String, Value>,
+    prefix: &str,
+) -> Map<String, Value> {
+    let mut out = match base {
+        Some(Value::Object(base)) => base.clone(),
+        _ => Map::new(),
     };
-    let trimmed = settings.trim();
-    let text = if trimmed.starts_with('{') && trimmed.ends_with('}') {
-        trimmed.to_string()
-    } else {
-        let path = Path::new(cwd.unwrap_or("")).join(trimmed);
-        let content = std::fs::read_to_string(&path)
-            .map_err(|e| format!("{e}: {:?}", path.to_string_lossy()))?;
-        content
-            .strip_prefix('\u{feff}')
-            .map(str::to_string)
-            .unwrap_or(content)
-    };
-    match serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string())? {
-        serde_json::Value::Object(map) => Ok(map),
-        other => Err(format!(
-            "settings must be a JSON object, got {}",
-            match other {
-                serde_json::Value::Array(_) => "an array",
-                serde_json::Value::String(_) => "a string",
-                serde_json::Value::Number(_) => "a number",
-                serde_json::Value::Bool(_) => "a boolean",
-                _ => "null",
+    for (key, value) in sandbox {
+        if matches!(key.as_str(), "__proto__" | "constructor" | "prototype") {
+            continue;
+        }
+        let path = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        let merged = match (out.get(key), value) {
+            (Some(Value::Array(own)), Value::Array(added))
+                if SANDBOX_CONCAT_PATHS.contains(&path.as_str()) =>
+            {
+                // TS `He`: `[...new Set(list)]`; objects are never equal.
+                let mut seen = std::collections::HashSet::new();
+                Value::Array(
+                    own.iter()
+                        .chain(added)
+                        .filter(|item| Key::of(Some(item)).is_none_or(|key| seen.insert(key)))
+                        .cloned()
+                        .collect(),
+                )
             }
-        )),
+            (Some(own @ Value::Object(_)), Value::Object(added))
+                if !SANDBOX_REPLACED_PATHS.contains(&path.as_str()) =>
+            {
+                Value::Object(overlay_sandbox(Some(own), added, &path))
+            }
+            _ => value.clone(),
+        };
+        out.insert(key.clone(), merged);
+    }
+    out
+}
+
+/// TS `Xoe`: the trimmed and start-trimmed forms of a sandbox path, with `~`
+/// expanded, a trailing `/**` cut to `/`, normalized and lowercased.
+// shortcut: POSIX path rules only (TS uses win32 rules on Windows), upgrade
+// when Windows sandbox paths matter.
+fn sandbox_path_forms(path: &str) -> [String; 2] {
+    [js_trim(path), js_trim_start(path)].map(|form| {
+        let home;
+        let form = match form.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+                home = format!(
+                    "{}{rest}",
+                    dirs::home_dir().unwrap_or_default().to_string_lossy()
+                );
+                home.as_str()
+            }
+            _ => form,
+        };
+        let form = match form
+            .strip_suffix("/**")
+            .or_else(|| form.strip_suffix("\\**"))
+        {
+            Some(head) => format!("{head}/"),
+            None => form.to_string(),
+        };
+        crate::alpha::netpath::normalize(&form).to_lowercase()
+    })
+}
+
+/// TS `Joe(path, dir)`: `path` is `dir` or inside it, both resolved against
+/// the current directory.
+fn path_within(path: &str, dir: &str) -> bool {
+    use crate::alpha::netpath::resolve;
+    let (path, dir) = (resolve(path), resolve(dir));
+    path == dir
+        || dir == "/"
+        || path
+            .strip_prefix(&dir)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// `path` up to the start of the segment holding its first glob character
+/// (TS `.replace(/[^\\/]*[*?[].*$/s, "")`).
+fn glob_free_prefix(path: &str) -> &str {
+    match path.find(['*', '?', '[']) {
+        Some(glob) => &path[..path[..glob].rfind(['/', '\\']).map_or(0, |sep| sep + 1)],
+        None => path,
     }
 }
 
-/// Build the `--settings` value, merging sandbox settings in if provided.
-///
-/// Settings that can't be loaded fail closed: launching without them would
-/// drop the caller's permission rules and hooks.
-pub(crate) fn build_settings_value(options: &TransportOptions) -> Result<Option<String>> {
+fn remove_if(map: &mut Map<String, Value>, key: &str, matches: impl Fn(&Value) -> bool) {
+    if map.get(key).is_some_and(matches) {
+        map.shift_remove(key);
+    }
+}
+
+/// TS `eR`: the `settings` JSON with the `sandbox` option merged in.
+/// `settings` is the caller's inline JSON (a path is an error), or `None`.
+fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Result<String> {
+    let mut parsed = Map::new();
+    if let Some(settings) = settings.filter(|settings| !settings.is_empty()) {
+        let trimmed = js_trim(settings);
+        if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
+            return Err(ClaudeSDKError::Other(
+                "Cannot use both a settings file path and the sandbox option. Include the sandbox configuration in your settings file instead.".to_string(),
+            ));
+        }
+        match json_parse(trimmed) {
+            Some(Value::Object(map)) => parsed = map,
+            _ => {
+                return Err(ClaudeSDKError::Other(
+                    "Invalid JSON provided to the settings option.".to_string(),
+                ))
+            }
+        }
+    }
+    let t_value = Value::Object(sandbox.clone());
+    let t = Some(&t_value);
+    let mut merged = overlay_sandbox(parsed.get("sandbox"), sandbox, "");
+
+    let t_filesystem = prop(t, "filesystem");
+    let is = |value: Option<&Value>, text: &str| value.and_then(Value::as_str) == Some(text);
+    let restricts_files = t_filesystem.is_some()
+        || is(prop(prop(t, "credentials"), "preset"), "standard")
+        || is(prop(t, "default"), "deny")
+        || prop(prop(t, "credentials"), "files")
+            .and_then(Value::as_array)
+            .is_some_and(|files| !files.is_empty());
+    if restricts_files {
+        if prop(t_filesystem, "disabled").is_none() {
+            if let Some(Value::Object(fs)) = merged.get_mut("filesystem") {
+                remove_if(fs, "disabled", |v| *v == Value::Bool(true));
+            }
+        }
+        let default = match prop(t_filesystem, "default") {
+            None | Some(Value::Null) => prop(t, "default"),
+            given => given,
+        };
+        if !is(default, "allow") {
+            if prop(t, "default").is_none() {
+                remove_if(&mut merged, "default", |v| v == "allow");
+            }
+            if let Some(Value::Object(fs)) = merged.get_mut("filesystem") {
+                remove_if(fs, "default", |v| v == "allow");
+            }
+        }
+    }
+    if let (Some(Value::Array(deny_read)), None, Some(Value::Object(fs))) = (
+        prop(t_filesystem, "denyRead"),
+        prop(t_filesystem, "allowRead"),
+        merged.get_mut("filesystem"),
+    ) {
+        if let Some(Value::Array(allow_read)) = fs.get_mut("allowRead") {
+            let denied: Vec<String> = deny_read
+                .iter()
+                .filter_map(Value::as_str)
+                .flat_map(sandbox_path_forms)
+                .collect();
+            allow_read.retain(|entry| {
+                let Some(entry) = entry.as_str() else {
+                    return true;
+                };
+                sandbox_path_forms(entry).iter().all(|form| {
+                    let base = glob_free_prefix(form);
+                    !denied.iter().any(|deny| {
+                        !form.starts_with('/')
+                            || path_within(base, deny)
+                            || (base != form && path_within(deny, base))
+                    })
+                })
+            });
+        }
+    }
+
+    let network = prop(t, "network");
+    let restricts_network = prop(network, "allowedDomains").is_some()
+        || prop(network, "deniedDomains")
+            .and_then(Value::as_array)
+            .is_some_and(|domains| !domains.is_empty())
+        || network.and_then(Value::as_object).is_some_and(|n| {
+            n.keys()
+                .any(|k| k.ends_with("Read") || k.ends_with("Write"))
+        })
+        || prop(network, "strictAllowlist") == Some(&Value::Bool(true));
+    if restricts_network {
+        if let Some(Value::Object(net)) = merged.get_mut("network") {
+            for key in ["httpProxyPort", "socksProxyPort", "trustGitOverSsh"] {
+                if prop(network, key).is_none() {
+                    net.shift_remove(key);
+                }
+            }
+        }
+    }
+    if prop(t, "enabled") == Some(&Value::Bool(true)) && !merged.contains_key("failIfUnavailable") {
+        merged.insert("failIfUnavailable".to_string(), Value::Bool(true));
+    }
+    parsed.insert("sandbox".to_string(), Value::Object(merged));
+    Ok(json_stringify(&Value::Object(parsed)))
+}
+
+fn sandbox_map(options: &TransportOptions) -> Result<Option<Map<String, Value>>> {
     let Some(sandbox) = &options.sandbox else {
-        return Ok(options.settings.clone());
+        return Ok(None);
     };
-
-    let mut settings = load_settings_object(options.settings.as_deref(), options.cwd.as_deref())
-        .map_err(|e| CLIConnectionError::new(format!("Failed to load settings: {e}")))?;
-    settings.insert("sandbox".to_string(), serde_json::to_value(sandbox)?);
-
-    Ok(Some(serde_json::Value::Object(settings).to_string()))
+    match serde_json::to_value(sandbox)? {
+        Value::Object(map) => Ok(Some(map)),
+        _ => Ok(Some(Map::new())),
+    }
 }
 
-fn push_flag(args: &mut Vec<String>, flag: &str, value: impl Into<String>) {
-    args.push(flag.to_string());
-    args.push(value.into());
+/// The `settings` value with `sandbox` merged in (TS `eR({settings}, sandbox)`).
+pub(crate) fn build_settings_value(options: &TransportOptions) -> Result<Option<String>> {
+    match sandbox_map(options)? {
+        None => Ok(options.settings.clone()),
+        Some(sandbox) => sandbox_settings(options.settings.as_deref(), &sandbox).map(Some),
+    }
 }
 
-/// Build the CLI argv (without the executable).
+/// Build the CLI argv (without the executable), in TS `nU.initialize` order.
 pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> {
-    let windows = cfg!(windows);
     let init = crate::internal::delivery::init_deliveries(options);
-    let mut args = vec![
-        "--output-format".to_string(),
-        "stream-json".to_string(),
-        "--verbose".to_string(),
-    ];
-
-    if let Some(ref file) = options.system_prompt_file {
-        push_flag(&mut args, "--system-prompt-file", file.path.clone());
-    } else if let Some(ref custom) = options.system_prompt_custom {
-        // A block list has no flag: it goes in initialize `systemPrompt`.
-        if let crate::types::SystemPromptText::Text(prompt) = &custom.prompt {
-            push_flag(&mut args, "--system-prompt", prompt.clone());
-        }
-    } else if let Some(ref preset) = options.system_prompt_preset {
-        if let Some(ref append) = preset.append {
-            push_flag(&mut args, "--append-system-prompt", append.clone());
-        }
-    } else {
-        let prompt = options.system_prompt.as_deref().unwrap_or("");
-        push_flag(&mut args, "--system-prompt", prompt);
-    }
-
-    if options.tools_preset.is_some() {
-        // Any preset object maps to the CLI's `default` tool set.
-        push_flag(&mut args, "--tools", "default");
-    } else if options.tools_set {
-        push_flag(&mut args, "--tools", options.tools.join(","));
-    }
-
     let allowed_tools = effective_allowed_tools(options)?;
-    if !allowed_tools.is_empty() {
-        push_flag(&mut args, "--allowedTools", allowed_tools.join(","));
+    let mut args: Vec<String> = [
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--input-format",
+        "stream-json",
+    ]
+    .map(String::from)
+    .to_vec();
+
+    // Rust extension; every other system prompt goes in initialize, as TS.
+    if let Some(file) = &options.system_prompt_file {
+        args.extend(flag_value("--system-prompt-file", file.path.clone()));
     }
 
+    // TS `vU`'s thinking config: `thinking`, else `maxThinkingTokens`.
+    let thinking = match &options.thinking {
+        Some(t) => Some((t.r#type, t.budget_tokens, t.display)),
+        None => options.max_thinking_tokens.map(|tokens| match tokens {
+            0 => (ThinkingConfigType::Disabled, None, None),
+            tokens => (ThinkingConfigType::Enabled, Some(tokens), None),
+        }),
+    };
+    if let Some((kind, budget, display)) = thinking {
+        args.push(match (kind, budget) {
+            (ThinkingConfigType::Enabled, Some(tokens)) => eq("--max-thinking-tokens", tokens),
+            (ThinkingConfigType::Disabled, _) => "--thinking=disabled".to_string(),
+            _ => "--thinking=adaptive".to_string(),
+        });
+        if let Some(display) = display.filter(|_| kind != ThinkingConfigType::Disabled) {
+            args.push(eq("--thinking-display", serialize_cli_value(&display)?));
+        }
+    }
+    if let Some(effort) = options.effort {
+        args.push(eq("--effort", effort.as_cli()));
+    }
     if let Some(turns) = options.max_turns.filter(|turns| *turns != 0) {
-        push_flag(&mut args, "--max-turns", turns.to_string());
+        args.push(eq("--max-turns", turns));
     }
-
     if let Some(budget) = options.max_budget_usd {
-        push_flag(&mut args, "--max-budget-usd", budget.to_string());
+        args.push(eq("--max-budget-usd", number_to_string(budget)));
     }
-
-    if !options.disallowed_tools.is_empty() {
-        push_flag(
-            &mut args,
-            "--disallowedTools",
-            options.disallowed_tools.join(","),
-        );
+    if let Some(task_budget) = &options.task_budget {
+        args.push(eq("--task-budget", task_budget.total));
     }
-
-    if let Some(ref task_budget) = options.task_budget {
-        push_flag(&mut args, "--task-budget", task_budget.total.to_string());
-    }
-
     if let Some(model) = options.model.as_deref().filter(|v| !v.is_empty()) {
-        push_flag(&mut args, "--model", model);
+        args.push(eq("--model", model));
     }
-
     if let Some(agent) = options.agent.as_deref().filter(|v| !v.is_empty()) {
-        args.push(format!("--agent={agent}"));
+        args.push(eq("--agent", agent));
     }
-
-    if let Some(file) = options.debug_file.as_deref().filter(|v| !v.is_empty()) {
-        args.push(format!("--debug-file={file}"));
-    } else if options.debug {
-        args.push("--debug".to_string());
-    }
-
-    if let Some(fallback) = options.fallback_model.as_deref().filter(|v| !v.is_empty()) {
-        push_flag(&mut args, "--fallback-model", fallback);
-    }
-
     if !options.betas.is_empty() {
-        let betas: Vec<String> = options
+        let betas = options
             .betas
             .iter()
             .map(serialize_cli_value)
             .collect::<Result<Vec<_>>>()?;
-        push_flag(&mut args, "--betas", betas.join(","));
+        args.push(eq("--betas", betas.join(",")));
     }
-
+    if let Some(schema) = options
+        .output_format
+        .as_ref()
+        .filter(|format| format.get("type").and_then(Value::as_str) == Some("json_schema"))
+        .and_then(|format| format.get("schema"))
+        .filter(|schema| truthy(Some(schema)))
+    {
+        args.push(eq("--json-schema", json_stringify(schema)));
+    }
+    if let Some(file) = options.debug_file.as_deref().filter(|v| !v.is_empty()) {
+        args.push(eq("--debug-file", file));
+    } else if options.debug {
+        args.push("--debug".to_string());
+    }
+    // `can_use_tool` arrives here as the name `stdio` (`TransportOptions`).
     if let Some(name) = options
         .permission_prompt_tool_name
         .as_deref()
         .filter(|v| !v.is_empty())
     {
-        push_flag(&mut args, "--permission-prompt-tool", name);
+        args.push(eq("--permission-prompt-tool", name));
     }
-
-    if let Some(mode) = options.permission_mode {
-        push_flag(&mut args, "--permission-mode", serialize_cli_value(&mode)?);
-    }
-
-    if options.allow_dangerously_skip_permissions {
-        args.push("--allow-dangerously-skip-permissions".to_string());
-    }
-
     if let Some(prompts) = options.permission_prompts {
-        args.push(format!("--permission-prompts={}", prompts.as_cli()));
+        args.push(eq("--permission-prompts", prompts.as_cli()));
     }
-
-    if options.continue_conversation {
+    // With a session store the SDK resolves `continue` itself (TS `vU`
+    // passes `continueConversation: sessionStore ? undefined : continue`).
+    if options.continue_conversation && !options.session_store_enabled {
         args.push("--continue".to_string());
     }
-
-    // `--flag=value`, not two argv tokens: the CLI declares --resume with an
-    // optional value, so in the two-token form a dash-leading value would be
-    // parsed as a separate flag (flag injection).
     if let Some(resume) = options.resume.as_deref().filter(|v| !v.is_empty()) {
-        reject_windows_cmd_metacharacters("resume", resume, windows)?;
-        args.push(format!("--resume={resume}"));
+        args.push(eq("--resume", resume));
     }
-
-    if let Some(session_id) = options.session_id.as_deref().filter(|v| !v.is_empty()) {
-        reject_windows_cmd_metacharacters("session_id", session_id, windows)?;
-        args.push(format!("--session-id={session_id}"));
+    if !allowed_tools.is_empty() {
+        args.push(eq("--allowedTools", allowed_tools.join(",")));
     }
-
-    if init.settings.is_some() {
-        args.push("--initialize-fields=settings".to_string());
-    } else if let Some(settings) = build_settings_value(options)?.filter(|v| !v.is_empty()) {
-        push_flag(&mut args, "--settings", settings);
+    if !options.disallowed_tools.is_empty() {
+        args.push(eq("--disallowedTools", options.disallowed_tools.join(",")));
     }
-
-    for dir in &options.add_dirs {
-        push_flag(&mut args, "--add-dir", dir.clone());
+    if options.tools_preset.is_some() {
+        // Any preset object maps to the CLI's `default` tool set.
+        args.push("--tools=default".to_string());
+    } else if options.tools_set {
+        args.push(eq("--tools", options.tools.join(",")));
     }
-
-    if let Some(root) = &options.project_config_root {
-        args.push(format!("--project-config-root={root}"));
-    }
-
     // In-process servers are named in initialize (`sdkMcpServers`), never
-    // here, as TS.
+    // here, as TS. `mcp_servers_config` (a raw string) is a Rust extension.
     if let Some(config) = options
         .mcp_servers_config
         .as_ref()
         .filter(|c| !c.is_empty())
     {
-        push_flag(&mut args, "--mcp-config", config.clone());
-    } else if options.mcp_servers_delivery != crate::types::Delivery::Initialize {
-        let external: std::collections::BTreeMap<_, _> =
-            crate::internal::delivery::external_mcp_servers(options).collect();
+        args.extend(flag_value("--mcp-config", config.clone()));
+    } else if init.mcp_servers.is_none() {
+        let external: Map<String, Value> = crate::internal::delivery::external_mcp_servers(options)
+            .map(|(name, config)| Ok((name.clone(), serde_json::to_value(config)?)))
+            .collect::<Result<_>>()?;
         if !external.is_empty() {
-            let mcp_config = serde_json::json!({ "mcpServers": external });
-            push_flag(&mut args, "--mcp-config", mcp_config.to_string());
+            let config = serde_json::json!({ "mcpServers": external });
+            args.extend(flag_value("--mcp-config", json_stringify(&config)));
         }
     }
-
-    if options.include_partial_messages {
-        args.push("--include-partial-messages".to_string());
+    if let Some(sources) = &options.setting_sources {
+        args.push(eq("--setting-sources", serialize_setting_sources(sources)?));
     }
-
-    if options.include_hook_events {
-        args.push("--include-hook-events".to_string());
-    }
-
     if options.strict_mcp_config {
         args.push("--strict-mcp-config".to_string());
     }
-
+    if let Some(mode) = options.permission_mode {
+        args.push(eq("--permission-mode", serialize_cli_value(&mode)?));
+    }
+    if options.allow_dangerously_skip_permissions {
+        args.push("--allow-dangerously-skip-permissions".to_string());
+    }
+    if let Some(fallback) = options.fallback_model.as_deref().filter(|v| !v.is_empty()) {
+        args.push(eq("--fallback-model", fallback));
+    }
+    if options.include_hook_events {
+        args.push("--include-hook-events".to_string());
+    }
+    if options.include_partial_messages {
+        args.push("--include-partial-messages".to_string());
+    }
+    if options.session_store_enabled {
+        args.push("--session-mirror".to_string());
+    }
+    if let Some(root) = &options.project_config_root {
+        args.push(eq("--project-config-root", root));
+    }
+    for dir in &options.add_dirs {
+        args.push(eq("--add-dir", dir));
+    }
+    if init.await_initialize() {
+        args.push("--await-initialize".to_string());
+    }
+    if init.plugins.is_none() {
+        for plugin in &options.plugins {
+            if plugin.r#type != "local" {
+                return Err(ClaudeSDKError::Other(format!(
+                    "Unsupported plugin type: {}",
+                    plugin.r#type
+                )));
+            }
+            args.push(if plugin.skip_mcp_discovery == Some(true) {
+                eq("--plugin-dir-no-mcp", &plugin.path)
+            } else {
+                eq("--plugin-dir", &plugin.path)
+            });
+        }
+    }
     if options.fork_session {
         args.push("--fork-session".to_string());
     }
-
     if let Some(at) = options
         .resume_session_at
         .as_deref()
         .filter(|v| !v.is_empty())
     {
-        reject_windows_cmd_metacharacters("resume_session_at", at, windows)?;
-        args.push(format!("--resume-session-at={at}"));
+        args.push(eq("--resume-session-at", at));
     }
-
-    // `is_some`, not truthiness: an empty string is forwarded so the CLI
-    // rejects it instead of the SDK silently disarming the guard.
+    // `Some("")` is forwarded so the CLI rejects it, as TS (`!== undefined`).
     if let Some(drops) = options.resume_drops_turn.as_deref() {
-        reject_windows_cmd_metacharacters("resume_drops_turn", drops, windows)?;
-        args.push(format!("--resume-drops-turn={drops}"));
+        args.push(eq("--resume-drops-turn", drops));
     }
-
-    if options.session_store_enabled {
-        args.push("--session-mirror".to_string());
+    if let Some(session_id) = options.session_id.as_deref().filter(|v| !v.is_empty()) {
+        args.push(eq("--session-id", session_id));
     }
-
-    // Sent only when set, as in TS: an omitted list loads every source.
-    if let Some(setting_sources) = &options.setting_sources {
-        let setting_sources = serialize_setting_sources(setting_sources)?;
-        args.push(format!("--setting-sources={setting_sources}"));
-    }
-
-    for plugin in &options.plugins {
-        if plugin.r#type != "local" {
-            return Err(ClaudeSDKError::Other(format!(
-                "Unsupported plugin type: {}",
-                plugin.r#type
-            )));
-        }
-        if init.plugins.is_some() {
-            continue;
-        }
-        if plugin.skip_mcp_discovery == Some(true) {
-            args.push(format!("--plugin-dir-no-mcp={}", plugin.path));
-        } else {
-            push_flag(&mut args, "--plugin-dir", plugin.path.clone());
-        }
-    }
-
-    if init.await_initialize() {
-        args.push("--await-initialize".to_string());
-    }
-
     if !options.persist_session {
         args.push("--no-session-persistence".to_string());
     }
-
+    if init.settings.is_some() {
+        args.push("--initialize-fields=settings".to_string());
+    }
     if let Some(managed) = &options.managed_settings {
-        push_flag(&mut args, "--managed-settings", managed.to_string());
+        args.extend(flag_value("--managed-settings", json_stringify(managed)));
     }
 
+    // `extraArgs` as a JS object (a repeated flag keeps its first place and
+    // last value), then `settings`, with `sandbox` merged in (TS `eR`).
+    let mut extra = Map::new();
     for (flag, value) in &options.extra_args {
+        extra.insert(
+            flag.clone(),
+            value.clone().map_or(Value::Null, Value::String),
+        );
+    }
+    if init.settings.is_none() {
+        if let Some(settings) = options.settings.as_deref().filter(|s| !s.is_empty()) {
+            extra.insert("settings".to_string(), Value::from(settings));
+        }
+        if let Some(sandbox) = sandbox_map(options)? {
+            let settings =
+                sandbox_settings(extra.get("settings").and_then(Value::as_str), &sandbox)?;
+            extra.insert("settings".to_string(), Value::String(settings));
+        }
+    }
+    for (flag, value) in crate::sessions::js::js_key_order(extra) {
         match value {
-            None => args.push(format!("--{flag}")),
-            // A dash-leading value would parse as a separate flag in the
-            // two-token form; the equals form always binds it.
-            Some(value) if value.starts_with('-') => args.push(format!("--{flag}={value}")),
-            Some(value) => push_flag(&mut args, &format!("--{flag}"), value.clone()),
+            Value::String(value) => args.extend(flag_value(&format!("--{flag}"), value)),
+            _ => args.push(format!("--{flag}")),
         }
     }
-
-    if let Some(ref thinking) = options.thinking {
-        match thinking.r#type {
-            crate::types::ThinkingConfigType::Adaptive => {
-                push_flag(&mut args, "--thinking", "adaptive");
-            }
-            crate::types::ThinkingConfigType::Enabled => match thinking.budget_tokens {
-                Some(tokens) => push_flag(&mut args, "--max-thinking-tokens", tokens.to_string()),
-                // As TS: `enabled` without a budget lets the model decide.
-                None => push_flag(&mut args, "--thinking", "adaptive"),
-            },
-            crate::types::ThinkingConfigType::Disabled => {
-                push_flag(&mut args, "--thinking", "disabled");
-            }
-        }
-        if thinking.r#type != crate::types::ThinkingConfigType::Disabled {
-            if let Some(ref display) = thinking.display {
-                push_flag(
-                    &mut args,
-                    "--thinking-display",
-                    serialize_cli_value(display)?,
-                );
-            }
-        }
-    } else if options.max_thinking_tokens == Some(0) {
-        push_flag(&mut args, "--thinking", "disabled");
-    } else if let Some(tokens) = options.max_thinking_tokens {
-        push_flag(&mut args, "--max-thinking-tokens", tokens.to_string());
-    }
-
-    if let Some(effort) = options.effort {
-        push_flag(&mut args, "--effort", effort.as_cli());
-    }
-
-    if let Some(ref output_format) = options.output_format {
-        if output_format.get("type").and_then(|v| v.as_str()) == Some("json_schema") {
-            if let Some(schema) = output_format.get("schema") {
-                push_flag(&mut args, "--json-schema", schema.to_string());
-            }
-        }
-    }
-
-    push_flag(&mut args, "--input-format", "stream-json");
 
     Ok(args)
 }

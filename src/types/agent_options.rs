@@ -13,7 +13,7 @@ pub struct ClaudeAgentOptions {
     pub system_prompt: Option<String>,
     pub system_prompt_preset: Option<SystemPromptPreset>,
     pub system_prompt_file: Option<SystemPromptFile>,
-    /// A custom system prompt that can also set `snapshot`. Sent as `--system-prompt <prompt>`.
+    /// A custom system prompt that can also set `snapshot`. Sent in the initialize request's `systemPrompt`.
     pub system_prompt_custom: Option<SystemPromptCustom>,
     pub mcp_servers: HashMap<String, MCPServerConfig>,
     pub mcp_servers_config: Option<String>,
@@ -375,8 +375,8 @@ impl SystemPromptCustom {
 /// dynamic part of a block-list system prompt: put it as its own element.
 pub const SYSTEM_PROMPT_DYNAMIC_BOUNDARY: &str = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__";
 
-/// A custom system prompt's text: one string (sent as `--system-prompt`) or
-/// a list of blocks (sent in the initialize request's `systemPrompt`), which
+/// A custom system prompt's text: one string or a list of blocks (sent in
+/// the initialize request's `systemPrompt`, a string as one block), which
 /// may contain [`SYSTEM_PROMPT_DYNAMIC_BOUNDARY`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -475,8 +475,8 @@ impl ClaudeAgentOptions {
     }
 
     /// The system prompt in effect (file > custom > preset > text), or `None`
-    /// when no system prompt is configured (the CLI then gets
-    /// `--system-prompt ""`).
+    /// when no system prompt is configured (initialize then sends
+    /// `systemPrompt: [""]`, as TS).
     pub fn active_system_prompt(&self) -> Option<SystemPrompt> {
         if let Some(file) = &self.system_prompt_file {
             return Some(SystemPrompt::File(file.clone()));

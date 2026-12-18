@@ -390,7 +390,7 @@ pub struct SystemPromptFile {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThinkingConfig {
     pub r#type: ThinkingConfigType,
-    /// Required by `enabled` (sent as `--max-thinking-tokens`).
+    /// Sent as `--max-thinking-tokens=<n>`; `enabled` without it is adaptive.
     #[serde(
         default,
         rename = "budgetTokens",

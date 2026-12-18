@@ -53,7 +53,7 @@ pub struct ControlCallbacks {
     /// The other initialize keys, as sent: `title`, `planModeInstructions`,
     /// `toolAliases`, `promptSuggestions`, `agentProgressSummaries`,
     /// `perTaskStopAffordance`, `askWhenAutoModeCannotCheck`, `jsonSchema`,
-    /// a block-list `systemPrompt`, and the delivered `mcpServers`,
+    /// `systemPrompt` / `appendSystemPrompt`, and the delivered `mcpServers`,
     /// `settings` and `plugins`. `sdkMcpServers` and `sdkMcpServerConfigs`
     /// come from the live server table at each initialize.
     pub initialize_fields: serde_json::Map<String, serde_json::Value>,
@@ -131,12 +131,23 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
     {
         put("jsonSchema", schema.clone());
     }
-    if let Some(SystemPrompt::Custom(SystemPromptCustom {
-        prompt: SystemPromptText::Blocks(blocks),
-        ..
-    })) = options.active_system_prompt()
-    {
-        put("systemPrompt", json!(blocks));
+    // TS `vU` / `buildInitializeRequest`: a string goes as `[string]`, no
+    // prompt as `[""]`, a preset as its `appendSystemPrompt`. The file form
+    // is a Rust extension sent as `--system-prompt-file`.
+    match options.active_system_prompt() {
+        None => put("systemPrompt", json!([""])),
+        Some(SystemPrompt::Text(text)) => put("systemPrompt", json!([text])),
+        Some(SystemPrompt::Blocks(blocks)) => put("systemPrompt", json!(blocks)),
+        Some(SystemPrompt::Custom(SystemPromptCustom { prompt, .. })) => match prompt {
+            SystemPromptText::Text(text) => put("systemPrompt", json!([text])),
+            SystemPromptText::Blocks(blocks) => put("systemPrompt", json!(blocks)),
+        },
+        Some(SystemPrompt::Preset(preset)) => {
+            if let Some(append) = preset.append {
+                put("appendSystemPrompt", json!(append));
+            }
+        }
+        Some(SystemPrompt::File(_)) => {}
     }
     let delivered = crate::internal::delivery::init_deliveries(
         &crate::internal::transport::TransportOptions::from(options),

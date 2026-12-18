@@ -35,7 +35,7 @@ impl ClaudeAgentOptionsBuilder {
         self
     }
 
-    /// Plain-text system prompt (`--system-prompt <prompt>`). Replaces any
+    /// Plain-text system prompt (initialize `systemPrompt: [prompt]`). Replaces any
     /// preset, custom or file system prompt set earlier.
     pub fn system_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.options

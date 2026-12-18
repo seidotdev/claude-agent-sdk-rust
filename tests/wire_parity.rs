@@ -578,13 +578,13 @@ async fn typed_option_literals_reach_argv_and_initialize() {
             .position(|a| *a == name)
             .map(|i| argv[i + 1].to_string())
     };
-    assert_eq!(flag("--max-thinking-tokens").as_deref(), Some("2048"));
-    assert_eq!(flag("--thinking-display").as_deref(), Some("summarized"));
+    assert!(argv.contains(&"--max-thinking-tokens=2048"), "{argv:?}");
+    assert!(argv.contains(&"--thinking-display=summarized"), "{argv:?}");
     let settings: serde_json::Value =
         serde_json::from_str(&flag("--settings").expect("--settings")).unwrap();
     assert_eq!(
         settings,
-        json!({"sandbox": {"enabled": true, "ignoreViolations": {"*": ["/etc/hosts"]}}})
+        json!({"sandbox": {"enabled": true, "ignoreViolations": {"*": ["/etc/hosts"]}, "failIfUnavailable": true}})
     );
 
     let init: serde_json::Value =
@@ -707,13 +707,11 @@ printf '%s\n' "$answer" > "$here/answer.json"
         let (argv, request) = run(auto_all(&script), &dir).await;
         assert!(argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
         assert!(argv.iter().any(|a| a == "--initialize-fields=settings"));
-        for gone in [
-            "--mcp-config",
-            "--settings",
-            "--plugin-dir",
-            "--plugin-dir-no-mcp=/plug",
-        ] {
-            assert!(!argv.iter().any(|a| a == gone), "{gone} in {argv:?}");
+        for gone in ["--mcp-config", "--settings", "--plugin-dir"] {
+            assert!(
+                !argv.iter().any(|a| a.starts_with(gone)),
+                "{gone} in {argv:?}"
+            );
         }
         assert!(!argv.iter().any(|a| a.contains("secret")));
         assert_eq!(
@@ -723,7 +721,7 @@ printf '%s\n' "$answer" > "$here/answer.json"
         assert_eq!(request["sdkMcpServers"], json!(["inproc"]));
         assert_eq!(
             request["settings"],
-            json!({"model": "m", "sandbox": {"enabled": true}})
+            json!({"model": "m", "sandbox": {"enabled": true, "failIfUnavailable": true}})
         );
         assert_eq!(
             request["plugins"],
