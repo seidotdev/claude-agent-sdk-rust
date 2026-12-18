@@ -1712,14 +1712,11 @@ pub(super) fn sanitize(doc: &mut JsonMap, policy: bool) -> bool {
         _ => {}
     }
     sanitize_permissions(doc, policy);
-    if policy {
-        // shortcut: a fatal hook entry drops the whole `hooks` block. TS
-        // keeps the block for the schema, whose catch drops it whenever
-        // the entry is invalid there; port TS's walk if one is not.
-        if !sanitize_hooks(doc) {
-            doc.remove("hooks");
-        }
-    } else if misplaced_hooks(doc) || !sanitize_hooks(doc) {
+    // TS `pN`: a managed document ignores the fatal report; what the walk
+    // kept goes to the policy-tolerant schema, which drops `hooks` if it
+    // fails there (`lu`).
+    let fatal = !sanitize_hooks(doc);
+    if !policy && (fatal || misplaced_hooks(doc)) {
         return false;
     }
     sanitize_marketplaces(doc);
@@ -2033,7 +2030,8 @@ fn deep_null(items: &[Value]) -> bool {
 }
 
 /// TS `fN`: drops what cannot be a hook and reports what must stop the
-/// file (`false`).
+/// file (`false`). As TS, the walk always completes: a guard event's bad
+/// matcher, and a matcher holding guard hooks, stay for the schema.
 fn sanitize_hooks(doc: &mut JsonMap) -> bool {
     let Some(hooks) = doc.get_mut("hooks") else {
         return true;
@@ -2076,6 +2074,7 @@ fn sanitize_hooks(doc: &mut JsonMap) -> bool {
         .flatten()
         .map(|option| option["shape"]["type"]["values"][0].clone())
         .collect();
+    let mut fatal = false;
     for (event, matchers) in events.iter_mut() {
         let Value::Array(matchers) = matchers else {
             continue;
@@ -2086,13 +2085,15 @@ fn sanitize_hooks(doc: &mut JsonMap) -> bool {
             index -= 1;
             let item = &matchers[index];
             if holds_guard_hooks(item, 3, false, &[], false) {
-                // TS `Qm`: unloadable either way.
-                return false;
+                // TS `Qm`: unloadable either way, and kept.
+                fatal = true;
+                continue;
             }
             let hooks_ok = item.get("hooks").is_some_and(Value::is_array);
             if !item.is_object() || !hooks_ok {
                 if guard {
-                    return false;
+                    fatal = true;
+                    continue;
                 }
                 matchers.remove(index);
                 changed = true;
@@ -2121,22 +2122,20 @@ fn sanitize_hooks(doc: &mut JsonMap) -> bool {
                 probe["hooks"] = json!([]);
             }
             if parse(matcher, Some(probe)).is_err() {
-                if guard {
-                    return false;
+                if !guard {
+                    matchers.remove(index);
                 }
-                matchers.remove(index);
-                changed = true;
+                fatal |= guard;
+                changed |= !guard;
                 continue;
             }
-            if guard && bad_entries {
-                return false;
-            }
+            fatal |= guard && bad_entries;
         }
     }
     if changed && events.is_empty() {
         doc.remove("hooks");
     }
-    true
+    !fatal
 }
 
 #[cfg(test)]
@@ -2258,6 +2257,32 @@ mod tests {
         assert_eq!(
             parse_doc(json!({"other": {"PreToolUse": [{"hooks": []}], "x": 1}})),
             None
+        );
+        // A managed document (TS `_k`): `fN`'s fatal report is ignored, a
+        // matcher holding guard hooks stays (`Qm`), other events are still
+        // cleaned, and the schema (`lu`) strips the matcher's extra key.
+        let ok = json!({"type": "command", "command": "true"});
+        let nested = json!([{"hooks": [ok.clone()]}]);
+        let managed = |hooks: Value| {
+            let doc = json!({"hooks": hooks}).as_object().unwrap().clone();
+            super::super::managed::parse_managed_document(doc, "f").settings
+        };
+        assert_eq!(
+            managed(json!({
+                "PostToolUse": [{"matcher": "Bash", "hooks": [ok.clone()], "PreToolUse": nested}],
+                "PreToolUse": [{"hooks": [ok.clone()], "PermissionRequest": nested}],
+                "Stop": [{"hooks": [ok.clone(), {"type": "nope"}]}]
+            }))["hooks"],
+            json!({
+                "PostToolUse": [{"matcher": "Bash", "hooks": [ok.clone()]}],
+                "PreToolUse": [{"hooks": [ok.clone()]}],
+                "Stop": [{"hooks": [ok.clone()]}]
+            })
+        );
+        // A guard event's bad entry stays and fails the schema: no hooks.
+        assert!(
+            !managed(json!({"PreToolUse": [{"hooks": [ok, {"type": "nope"}]}]}))
+                .contains_key("hooks")
         );
     }
 

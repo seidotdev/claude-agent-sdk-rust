@@ -15,6 +15,7 @@ use super::schema::{
 use super::settings::JsonMap;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use url::quirks;
 
 /// Keys that do not count as policy content (TS `qo`).
 const NOT_CONTENT: [&str; 2] = ["managedSourcesBehavior", "wslInheritsWindowsSettings"];
@@ -973,9 +974,7 @@ fn plugin_id(text: &str) -> bool {
         .is_some_and(|(plugin, market)| part(plugin) && part(market))
 }
 
-/// TS `ru`: a marketplace entry that can be enforced. shortcut: a git URL's
-/// wildcard (TS `E_`) is checked for GitHub hosts by the URL's host name
-/// alone; port TS's URL normalizing if a non-canonical GitHub URL matters.
+/// TS `ru`: a marketplace entry that can be enforced.
 fn enforceable(entry: &Value) -> bool {
     let source = entry["source"].as_str().unwrap_or("");
     let pattern = match source {
@@ -1005,31 +1004,470 @@ fn enforceable(entry: &Value) -> bool {
             }
         }
     }
-    if source == "git" {
-        let url = entry["url"].as_str().unwrap_or("");
-        let host = match url.split_once("://") {
-            Some((_, rest)) => rest.split(['/', '?', '#']).next().unwrap_or(""),
-            None => url
-                .split_once('@')
-                .map_or(url, |(_, h)| h)
-                .split(':')
-                .next()
-                .unwrap_or(""),
-        };
-        let host = host
-            .rsplit('@')
-            .next()
-            .unwrap_or("")
-            .split(':')
-            .next()
-            .unwrap_or("");
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        if url.contains('*') && (host == "github.com" || host == "ssh.github.com") {
-            return false;
-        }
+    if source == "git" && git_url_wildcard(entry["url"].as_str().unwrap_or("")) {
+        return false;
     }
     !((source == "github" || source == "git")
         && entry["ref"].as_str().is_some_and(|r| r.contains('*')))
+}
+
+// ---- git URL wildcards (TS `E_` and the URL helpers it calls) -------------
+// JS string indexes are UTF-16 units; every index below comes from an ASCII
+// character, so byte offsets give the same slices.
+
+/// TS `E_`: a git URL with a wildcard on a GitHub host, which only the
+/// `<owner>/*` github form supports.
+fn git_url_wildcard(p: &str) -> bool {
+    if !p.contains("://") {
+        let Some((host, path)) = git_host_path(p) else {
+            return false;
+        };
+        return github_host(&host) && decode_uri_component(&path).unwrap_or(path).contains('*');
+    }
+    if unsafe_backslash(p) || bracket_host_error(p) {
+        return false;
+    }
+    if git_host_path(p).is_some_and(|(host, _)| github_host(&host))
+        && canonical_url_text(p).contains('*')
+    {
+        return true;
+    }
+    if !js_url(p).is_some_and(|u| github_host(quirks::hostname(&u))) {
+        return false;
+    }
+    let rewritten = rewrite_url(p);
+    match js_url(&rewritten) {
+        Some(u) => quirks::hostname(&u).contains('*') || quirks::pathname(&u).contains('*'),
+        None => rewritten.contains('*'),
+    }
+}
+
+/// JS `new URL(text)`.
+fn js_url(text: &str) -> Option<url::Url> {
+    url::Url::parse(text).ok()
+}
+
+/// JS `\s` and `String.prototype.trimStart`'s white space.
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+
+fn js_trim_start(text: &str) -> &str {
+    text.trim_start_matches(js_space)
+}
+
+/// The length of a leading `scheme://` (TS's `/^([A-Za-z]…):\/\//`; `Ft`
+/// also lets the scheme start with a digit).
+fn scheme_prefix(text: &str, digit_first: bool) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let first = *bytes.first()?;
+    if !(first.is_ascii_alphabetic() || digit_first && first.is_ascii_digit()) {
+        return None;
+    }
+    let end = bytes
+        .iter()
+        .position(|b| !(b.is_ascii_alphanumeric() || b"+.-".contains(b)))?;
+    text[end..].starts_with("://").then_some(end + 3)
+}
+
+/// JS `decodeURIComponent`; `None` where it throws.
+fn decode_uri_component(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&b, tail)) = rest.split_first() {
+        if b == b'%' {
+            let hex = std::str::from_utf8(tail.get(..2)?).ok()?;
+            bytes.push(
+                u8::from_str_radix(hex, 16)
+                    .ok()
+                    .filter(|_| hex.bytes().all(|h| h.is_ascii_hexdigit()))?,
+            );
+            rest = &tail[2..];
+        } else {
+            bytes.push(b);
+            rest = tail;
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// `%XX` at `i` (TS's `%[0-9A-Fa-f]{2}`).
+fn escape_at(text: &str, i: usize) -> Option<u8> {
+    let b = text.as_bytes();
+    (b.get(i) == Some(&b'%')
+        && b.get(i + 1)?.is_ascii_hexdigit()
+        && b.get(i + 2)?.is_ascii_hexdigit())
+    .then(|| u8::from_str_radix(&text[i + 1..i + 3], 16).unwrap())
+}
+
+/// TS `zr`: each `%XX` but `%00` read as the character with that code.
+fn decode_latin1(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        match escape_at(text, i).filter(|&b| b != 0) {
+            Some(b) => {
+                out.push(char::from(b));
+                i += 3;
+            }
+            None => {
+                out.push(c);
+                i += c.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+/// TS `mn`: runs of `%XX` (not `%00`) decoded as UTF-8, or as `zr` when
+/// that throws.
+fn decode_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        let mut end = i;
+        while escape_at(text, end).is_some() && &text[end + 1..end + 3] != "00" {
+            end += 3;
+        }
+        if end == i {
+            out.push(c);
+            i += c.len_utf8();
+            continue;
+        }
+        let run = &text[i..end];
+        out.push_str(&decode_uri_component(run).unwrap_or_else(|| decode_latin1(run)));
+        i = end;
+    }
+    out
+}
+
+/// TS `ns`: a backslash in a URL's authority.
+fn unsafe_backslash(p: &str) -> bool {
+    let p: String = p
+        .trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let Some(n) = p.find("://") else {
+        return false;
+    };
+    let mut rest = &p[n + 3..];
+    if ["http", "https", "ws", "wss", "ftp"].contains(&p[..n].to_lowercase().as_str()) {
+        let lead = rest.len() - rest.trim_start_matches(['/', '\\']).len();
+        if rest[..lead].contains('\\') {
+            return true;
+        }
+        rest = &rest[lead..];
+    }
+    rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())].contains('\\')
+}
+
+/// TS `Ft`: brackets that do not hold a well-formed IPv6 host.
+fn bracket_host_error(r: &str) -> bool {
+    let g = r.trim_start_matches(|c: char| c <= ' ');
+    let scheme = scheme_prefix(g, true);
+    let z = scheme.map_or(g, |n| &g[n..]);
+    let hostful = match scheme {
+        Some(n) => !g[..n - 3].eq_ignore_ascii_case("file"),
+        None => {
+            let b = z.as_bytes();
+            z.find(':')
+                .is_some_and(|x| z.find('/').is_none_or(|slash| x < slash))
+                && !(b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
+        }
+    };
+    if !hostful {
+        let je = if scheme.is_some() {
+            decode_latin1(z)
+        } else {
+            z.to_string()
+        };
+        return je.contains("@[") || je.starts_with('[');
+    }
+    let ce = decode_latin1(z);
+    // TS's lookahead (`(?=\/|$)`, `(?=:)`) is checked after the match: the
+    // pattern can match only one way, so no other match could pass it.
+    let (pattern, next, or_end) = if scheme.is_some() {
+        (
+            r"^(?:[^@/?#\\\[\]]+@)?(\[[0-9A-Fa-f:.]+\])(?::[0-9]*)?",
+            '/',
+            true,
+        )
+    } else {
+        (r"^[^@:/\[\]]+@(\[[0-9A-Fa-f:.]+\])", ':', false)
+    };
+    let found = regex::Regex::new(pattern)
+        .expect("static regex")
+        .captures(&ce)
+        .filter(|m| {
+            let rest = &ce[m[0].len()..];
+            rest.starts_with(next) || (or_end && rest.is_empty())
+        });
+    let skip = found
+        .filter(|m| {
+            js_url(&format!("ssh://{}/", &m[1])).is_some_and(|u| !quirks::hostname(&u).is_empty())
+        })
+        .map_or(0, |m| m[0].len());
+    ce[skip..].contains(['[', ']'])
+}
+
+/// TS `gd`: `host:port` without a valid port number is left whole.
+fn strip_port(r: &str) -> &str {
+    let Some(d) = r.find(':') else {
+        return r;
+    };
+    let g = r[d + 1..].trim_start_matches([' ', '\t', '\n', '\u{b}', '\u{c}', '\r']);
+    let (negative, digits) = match g.strip_prefix(['+', '-']) {
+        Some(rest) => (g.starts_with('-'), rest),
+        None => (false, g),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return r;
+    }
+    let value = digits.trim_start_matches('0');
+    let in_range = if negative {
+        value.is_empty()
+    } else {
+        value.len() <= 5 && value.parse::<u32>().unwrap_or(0) < 65536
+    };
+    if in_range {
+        &r[..d]
+    } else {
+        r
+    }
+}
+
+/// TS `pd` (with `fd`): the host and path of `user@host<cut>path`, where
+/// `cut` is `:` (scp form) or `/`.
+fn split_host_path(r: &str, cut_at: char) -> Option<(String, String)> {
+    let at = r.find("@[");
+    let n = at.map_or(0, |g| g + 1);
+    let open = (r.as_bytes().get(n) == Some(&b'[')).then_some(n);
+    let close = open.and_then(|q| r[q + 1..].find(']').map(|i| i + q + 1));
+    let from = close.map_or(0, |z| z + 1);
+    let cut = r[from..].find(cut_at).map(|i| i + from);
+    let slash = r.find('/');
+    if cut_at == ':' && (cut.is_none() || slash.is_some_and(|x| x < r.find(':').unwrap_or(0))) {
+        return None;
+    }
+    let path = cut.map_or(String::new(), |q| {
+        r[if cut_at == ':' { q + 1 } else { q }..].to_string()
+    });
+    if let Some(close) = close {
+        let z = open.unwrap_or(0);
+        let port = &r[close + 1..cut.unwrap_or(r.len())];
+        let inner = format!("{}{}", &r[..z], &r[z + 1..close]);
+        let host = if strip_port(port) != port {
+            inner
+        } else {
+            strip_port(&inner).to_string()
+        };
+        let host = &host[host.rfind('@').map_or(0, |i| i + 1)..];
+        let parsed = js_url(&format!("ssh://[{host}]/"))
+            .map(|u| quirks::hostname(&u).to_string())
+            .filter(|h| !h.is_empty());
+        return (!host.is_empty()).then(|| (parsed.unwrap_or_else(|| host.to_string()), path));
+    }
+    let head = cut.map_or(r, |q| &r[..q]);
+    let host = &head[head.rfind('@').map_or(0, |i| i + 1)..];
+    if host.starts_with('[') {
+        return None;
+    }
+    let host = match host.rfind(':') {
+        Some(i) if cut_at == '/' && host[i + 1..].bytes().all(|b| b.is_ascii_digit()) => &host[..i],
+        _ => host,
+    };
+    (!host.is_empty()).then(|| (host.to_string(), path))
+}
+
+/// TS `Ht` (not `asRewritten`): a git URL's host and path.
+fn git_host_path(r: &str) -> Option<(String, String)> {
+    let g = js_trim_start(r);
+    let Some(n) = scheme_prefix(g, false) else {
+        return split_host_path(g, ':');
+    };
+    match g[..n - 3].to_ascii_lowercase().as_str() {
+        "file" => None,
+        "http" | "https" => js_url(g)
+            .filter(|u| !quirks::hostname(u).is_empty())
+            .map(|u| {
+                (
+                    quirks::hostname(&u).to_string(),
+                    quirks::pathname(&u).to_string(),
+                )
+            }),
+        _ => split_host_path(&decode_escapes(&g[n..]), '/'),
+    }
+}
+
+/// TS `dm`: trailing dots dropped.
+fn trim_dots(text: &str) -> &str {
+    text.trim_end_matches('.')
+}
+
+/// TS `_i`: a host name as the URL parser reads it, or as written when it
+/// does not read as a bare host.
+fn host_name(p: &str) -> String {
+    let lowered: String = p
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect::<String>()
+        .to_lowercase();
+    let n = trim_dots(&lowered);
+    if n.is_empty() || n.contains([':', '/', '\\', '?', '#', '@']) || n.contains(js_space) {
+        return n.to_string();
+    }
+    // With none of `:/\?#@` in it, only the host part can fail or differ.
+    match js_url(&format!("https://{n}")) {
+        Some(u) => trim_dots(quirks::hostname(&u)).to_string(),
+        None => n.to_string(),
+    }
+}
+
+/// TS `oc`: `_i` without leading `www.`.
+fn bare_host(p: &str) -> String {
+    let mut host = host_name(p);
+    while let Some(rest) = host.strip_prefix("www.") {
+        host = rest.to_string();
+    }
+    host
+}
+
+/// TS `Cc`: github.com (TS `ir`) or ssh.github.com.
+fn github_host(p: &str) -> bool {
+    bare_host(p) == "github.com" || host_name(p) == "ssh.github.com"
+}
+
+/// TS `Da`: which forge a host belongs to.
+fn forge(p: &str) -> Option<&'static str> {
+    let p = match p.rfind(':') {
+        Some(i) if i + 1 < p.len() && p[i + 1..].bytes().all(|b| b.is_ascii_digit()) => &p[..i],
+        _ => p,
+    };
+    if bare_host(p) == "github.com" {
+        return Some("github.com");
+    }
+    match bare_host(p).as_str() {
+        "ssh.github.com" => Some("github.com"),
+        "altssh.gitlab.com" | "gitlab.com" => Some("gitlab.com"),
+        "altssh.bitbucket.org" | "ssh.bitbucket.org" | "bitbucket.org" => Some("bitbucket.org"),
+        _ => None,
+    }
+}
+
+/// TS `sc`: `_i`, with any GitHub spelling as github.com.
+fn github_canonical(p: &str) -> String {
+    let n = host_name(p);
+    if bare_host(&n) == "github.com" {
+        "github.com".into()
+    } else {
+        n
+    }
+}
+
+/// TS `__`: `.` and `..` segments resolved, empty segments dropped.
+fn normalize_segments(p: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for part in p.split('/') {
+        match part {
+            "." => {}
+            ".." => {
+                out.pop();
+            }
+            _ => out.push(part),
+        }
+    }
+    out.retain(|s| !s.is_empty());
+    out.join("/")
+}
+
+/// TS `bc`: trailing slashes and `.git` suffixes dropped.
+fn strip_dot_git(p: &str) -> &str {
+    let mut n = p.len();
+    loop {
+        let mut h = p[..n].trim_end_matches('/').len();
+        if p[..h].ends_with(".git") {
+            h -= 4;
+        }
+        if h == n {
+            return &p[..n];
+        }
+        n = h;
+    }
+}
+
+/// TS `um`: a URL parsed with a non-HTTP scheme's escapes decoded first.
+fn parse_git_url(p: &str) -> Option<url::Url> {
+    let n = js_trim_start(p);
+    match scheme_prefix(n, false) {
+        Some(len) if !matches!(n[..len - 3].to_ascii_lowercase().as_str(), "http" | "https") => {
+            js_url(&format!("{}{}", &n[..len], decode_escapes(&n[len..])))
+        }
+        _ => js_url(n),
+    }
+}
+
+/// TS `sP(p, {stripDotGit: true})` for a URL with `://` (the only form
+/// `E_` passes it): the canonical text a URL is compared by.
+fn canonical_url_text(p: &str) -> String {
+    let Some(mut j) = parse_git_url(p) else {
+        return p.to_string();
+    };
+    let host = quirks::hostname(&j).to_string();
+    let host = github_canonical(&host);
+    let host = forge(&host).map_or(host.clone(), str::to_string);
+    let _ = quirks::set_hostname(&mut j, &host);
+    let _ = quirks::set_username(&mut j, "");
+    let _ = quirks::set_password(&mut j, "");
+    quirks::set_search(&mut j, "");
+    quirks::set_hash(&mut j, "");
+    if let Some(path) = decode_uri_component(quirks::pathname(&j)) {
+        quirks::set_pathname(&mut j, &path);
+    }
+    let k = normalize_segments(quirks::pathname(&j));
+    let hostname = quirks::hostname(&j).to_string();
+    if forge(&hostname).is_some() {
+        return format!("{hostname}/{}", strip_dot_git(&k.to_lowercase()));
+    }
+    quirks::set_pathname(&mut j, strip_dot_git(&k));
+    j.into()
+}
+
+/// TS `aP` for a URL with `://` that `ns` and `Ft` pass and `new URL`
+/// reads: GitHub spelled canonically, credentials dropped where TS drops
+/// them.
+fn rewrite_url(p: &str) -> String {
+    let Some(mut w) = js_url(p) else {
+        return p.to_string();
+    };
+    let protocol = quirks::protocol(&w).to_string();
+    // TS `rc`: an odd non-HTTP host is left as written.
+    if !matches!(protocol.as_str(), "http:" | "https:")
+        && quirks::hostname(&w)
+            .chars()
+            .any(|c| c == '%' || c <= '\u{1f}' || c >= '\u{7f}')
+    {
+        return p.to_string();
+    }
+    let host = github_canonical(quirks::hostname(&w));
+    let _ = quirks::set_hostname(&mut w, &host);
+    if ["http:", "https:", "git:", "git+http:", "git+https:"].contains(&protocol.as_str())
+        || bare_host(quirks::hostname(&w)) == "github.com"
+    {
+        let _ = quirks::set_username(&mut w, "");
+        let _ = quirks::set_password(&mut w, "");
+    }
+    w.into()
 }
 
 /// TS `lu`'s `policyHelpers`: an entry that cannot be read is dropped, or
@@ -1103,5 +1541,49 @@ fn object_of_slot(slot: &Value) -> Option<&Value> {
             Some("object") => return Some(node),
             _ => return None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_git_url_wildcard_is_read_as_ts_does() {
+        // Expected values: TS `E_` (bundle 0.3.352) run in node on each URL.
+        // An allow-list entry TS's `ru` refuses is dropped.
+        let cases = [
+            ("https://github.com/o/*", true),
+            ("https://github.com/o/%2A", true),
+            ("https://www.github.com/o/*", true),
+            ("https://github%2ecom/o/*", true),
+            ("git@github.com:o/%2a", true),
+            ("git@ssh.github.com:o/*", true),
+            ("https://github.com/o/r?x=*", false),
+            ("https://github.com/o/r#*", false),
+            ("https://github.com/o/*/../r", false),
+            ("https://u:*@github.com/o/r", false),
+            ("https://github.com\\@x/o/*", false),
+            ("ssh://git@[::1]/o/*", false),
+            ("https://gitlab.com/o/*", false),
+        ];
+        let entries: Vec<Value> = cases
+            .iter()
+            .map(|(url, _)| json!({"source": "git", "url": url}))
+            .collect();
+        let doc = json!({"strictKnownMarketplaces": entries});
+        let settings = parse_managed_document(doc.as_object().unwrap().clone(), "f").settings;
+        let kept: Vec<&str> = settings["strictKnownMarketplaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["url"].as_str().unwrap())
+            .collect();
+        let expected: Vec<&str> = cases
+            .iter()
+            .filter(|(_, wildcard)| !wildcard)
+            .map(|(url, _)| *url)
+            .collect();
+        assert_eq!(kept, expected);
     }
 }

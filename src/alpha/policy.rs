@@ -252,12 +252,12 @@ async fn resolve_policy_with(
             .map(|settings| tolerant(settings.clone(), "remote managed settings"))
             .unwrap_or_default();
         let reading = cached_mdm(inputs.read_registry_policy, roots).await;
-        // shortcut: the label seeds only the placeholder names of unreadable
-        // AWS pairs; TS names the plist or registry key it read.
+        // TS `sd`: a document is named by the plist or registry key it came
+        // from.
         let mdm = match reading.mdm.settings {
             Some(settings) => PolicyDoc {
                 failed: reading.mdm.failed,
-                ..tolerant(settings, "MDM managed settings")
+                ..tolerant(settings, reading.plist.unwrap_or(HKLM_LABEL))
             },
             None => reading.mdm,
         };
@@ -302,7 +302,7 @@ async fn resolve_policy_with(
         }
         let hkcu = reading
             .hkcu
-            .and_then(|settings| tolerant(settings, "HKCU managed settings").settings);
+            .and_then(|settings| tolerant(settings, HKCU_LABEL).settings);
         (remote, mdm, file, hkcu)
     };
     let remote_only_substitutes = remote.only_substitutes;
@@ -1596,9 +1596,9 @@ fn managed_files(dir: &Path) -> (Vec<PathBuf>, bool) {
     }
 }
 
-/// Decides whether a managed file is held (TS `isHeld`); `None` outside a
-/// cloud session.
-pub(crate) type Held<'a> = Option<&'a dyn Fn(&Path) -> bool>;
+/// Decides whether a managed file (the managed folder, the file) is held
+/// (TS `isHeld`); `None` outside a cloud session.
+pub(crate) type Held<'a> = Option<&'a dyn Fn(&Path, &Path) -> bool>;
 
 /// The managed files, merged (TS `Zi`). In a cloud session (TS `Jl` with
 /// `asksOrganization`), a file `held` names gives only its restrictive part
@@ -1624,7 +1624,7 @@ pub(crate) fn read_managed_files(dir: &Path, held: Held<'_>) -> PolicyDoc {
             FileRead::Loaded(settings) => settings,
         };
         let parsed = parse_managed_document(settings, &file.to_string_lossy());
-        if held.is_some_and(|held| held(&file)) {
+        if held.is_some_and(|held| held(dir, &file)) {
             let part = held_part(&parsed.settings);
             held_authored |= has_content(&part) && !parsed.only_substitutes;
             merge(&mut held_merged, &part);
@@ -1692,38 +1692,321 @@ fn asks_organization(entrypoint: Option<&str>) -> bool {
     entrypoint.is_some_and(|entry| COWORK_ENTRYPOINTS.contains(&entry))
 }
 
-/// TS `Xl`: whether this account could change a managed file. Root always
-/// can; otherwise the file or a folder on the way to it from `/` takes a
-/// write from it, and a check with no answer counts as can.
-///
-/// shortcut: access(2) stands in for TS's mode-bit check (`xu`) and its
-/// link- and device-aware walk (`uh`); upgrade when managed files live
-/// behind symlinks or on a read-only mount with writable mode bits.
+/// TS `Xl`: whether this account could change the managed document `file`
+/// read from the managed folder `dir`. Root always can. Otherwise it is
+/// held when the mode bits of the file or its folder let this account write
+/// (`xu`), when a link on the way to it cannot be resolved (`ah`), when
+/// `access(2)` does not refuse a write (`up`), or when a folder from `/` to
+/// it, links followed, is not closed to this account (`uh`).
 #[cfg(unix)]
-fn could_change(file: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
+fn could_change(dir: &Path, file: &Path) -> bool {
     // SAFETY: neither call takes arguments or can fail.
-    if unsafe { libc::geteuid() == 0 || libc::getuid() == 0 } {
+    let (euid, uid) = unsafe { (libc::geteuid(), libc::getuid()) };
+    if euid == 0 || uid == 0 {
         return true;
     }
-    file.ancestors().any(|step| {
-        let Ok(path) = std::ffi::CString::new(step.as_os_str().as_bytes()) else {
-            return true;
-        };
-        // SAFETY: `path` is a NUL-terminated string that outlives the call.
-        let answer = unsafe { libc::access(path.as_ptr(), libc::W_OK) };
-        answer == 0
-            || !matches!(
-                std::io::Error::last_os_error().raw_os_error(),
-                Some(libc::EACCES | libc::EPERM | libc::EROFS)
-            )
-    })
+    let ids = Ids::current(euid, uid);
+    let names: Vec<&std::ffi::OsStr> = file
+        .strip_prefix(dir)
+        .map(|rest| rest.iter().collect())
+        .unwrap_or_default();
+    let link = link_of(dir, &names);
+    let owner = std::fs::metadata(file).ok().map(|m| Owner::of(&m));
+    // TS `yO`: the folder's owner counts only when the walk found it no link.
+    let folder = names
+        .first()
+        .filter(|_| names.len() > 1)
+        .map_or_else(|| dir.to_path_buf(), |sub| dir.join(sub));
+    let folder_owner = std::fs::symlink_metadata(dir)
+        .ok()
+        .filter(|m| !m.file_type().is_symlink())
+        .and_then(|_| std::fs::symlink_metadata(&folder).ok())
+        .filter(|m| !m.file_type().is_symlink())
+        .map(|m| Owner::of(&m));
+    let folder = if link.is_none() { folder_owner } else { owner };
+    if ids.can_write(owner, folder) != Some(false) || link == Some(Link::Unverified) {
+        return true;
+    }
+    if writable_now(file) != Answer::No {
+        return true;
+    }
+    walk_could_change(file, &ids)
 }
 
 /// TS `Xl` on Windows: never held.
 #[cfg(not(unix))]
-fn could_change(_: &Path) -> bool {
+fn could_change(_: &Path, _: &Path) -> bool {
     false
+}
+
+/// The owner and mode bits of a path (TS `{uid, gid, mode}`).
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+struct Owner {
+    uid: u32,
+    gid: u32,
+    mode: u32,
+}
+
+#[cfg(unix)]
+impl Owner {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            uid: meta.uid(),
+            gid: meta.gid(),
+            mode: meta.mode(),
+        }
+    }
+}
+
+/// TS `ch`: the user ids to try and this process's groups.
+#[cfg(unix)]
+struct Ids {
+    uids: Vec<u32>,
+    groups: Vec<u32>,
+}
+
+#[cfg(unix)]
+impl Ids {
+    fn current(euid: u32, uid: u32) -> Self {
+        // SAFETY: a zero-length call only asks for the count; the second
+        // call writes at most `groups.len()` ids into the buffer.
+        let mut groups = unsafe {
+            let count = libc::getgroups(0, std::ptr::null_mut()).max(0);
+            let mut groups = vec![0; count as usize];
+            let written = libc::getgroups(count, groups.as_mut_ptr());
+            groups.truncate(written.max(0) as usize);
+            groups
+        };
+        // SAFETY: neither call takes arguments or can fail.
+        groups.extend(unsafe { [libc::getegid(), libc::getgid()] });
+        Self {
+            uids: if uid == euid {
+                vec![euid]
+            } else {
+                vec![euid, uid]
+            },
+            groups,
+        }
+    }
+
+    /// TS `xu`: the first user id whose answer (TS `mo`) is not "no";
+    /// `None` is "cannot tell".
+    fn can_write(&self, file: Option<Owner>, folder: Option<Owner>) -> Option<bool> {
+        let owners: Vec<Owner> = [file, folder].into_iter().flatten().collect();
+        for &uid in &self.uids {
+            if uid == 0 {
+                return Some(true);
+            }
+            let answer = owners.iter().any(|o| {
+                o.uid == uid
+                    || o.mode & 0o002 != 0
+                    || (o.mode & 0o020 != 0 && self.groups.contains(&o.gid))
+            });
+            if answer {
+                return Some(true);
+            }
+            if owners.len() < 2 {
+                return None;
+            }
+        }
+        Some(false)
+    }
+}
+
+/// TS `Mu` / `dh`: what `access(2)` says about a write.
+#[cfg(unix)]
+#[derive(PartialEq)]
+enum Answer {
+    Yes,
+    No,
+    Unknown,
+}
+
+#[cfg(unix)]
+fn writable_now(path: &Path) -> Answer {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return Answer::Unknown;
+    };
+    // SAFETY: `path` is a NUL-terminated string that outlives the call.
+    if unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0 {
+        return Answer::Yes;
+    }
+    match std::io::Error::last_os_error().raw_os_error() {
+        Some(libc::EACCES | libc::EPERM | libc::EROFS) => Answer::No,
+        _ => Answer::Unknown,
+    }
+}
+
+/// TS `ah`'s verdict on a link on the way to a managed document, as `Xl`
+/// reads it: none, one it could resolve, or one it could not.
+#[cfg(unix)]
+#[derive(PartialEq)]
+enum Link {
+    Resolved,
+    Unverified,
+}
+
+/// TS `ah`: whether the folder or a name on the way from it to the document
+/// is a link, and whether the document's real path can be told.
+/// TS's network-path classification (`wu`'s `po` and `fn`) is not ported:
+/// a link through a network share reads as resolved.
+#[cfg(unix)]
+fn link_of(dir: &Path, names: &[&std::ffi::OsStr]) -> Option<Link> {
+    let is_link = |path: &Path| std::fs::symlink_metadata(path).map(|m| m.file_type().is_symlink());
+    if is_link(dir).ok()? {
+        return Some(Link::Resolved);
+    }
+    let mut path = dir.to_path_buf();
+    let mut found = false;
+    for name in names {
+        path.push(name);
+        if is_link(&path).ok()? {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return None;
+    }
+    // TS `wu`: "gone" (ENOENT, ENOTDIR) is no link; another failure cannot
+    // be verified.
+    let real = |path: &Path| match std::fs::canonicalize(path) {
+        Ok(_) => Some(true),
+        Err(err) if matches!(err.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => None,
+        Err(_) => Some(false),
+    };
+    let (file, folder) = (
+        real(&dir.join(names.iter().collect::<PathBuf>())),
+        real(dir),
+    );
+    if file.is_none() || folder.is_none() {
+        return None;
+    }
+    Some(if file == Some(true) && folder == Some(true) {
+        Link::Resolved
+    } else {
+        Link::Unverified
+    })
+}
+
+/// TS `uh`: walk from `/` to the document, links followed (at most 40
+/// times), and tell whether a folder on the way is not closed to this
+/// account: its mode bits or `access(2)` let it write, a link climbs out
+/// with `..` after a name, or (macOS) a name sits on a device other than the
+/// first one met and `/`'s. Any failure counts as held.
+#[cfg(unix)]
+fn walk_could_change(file: &Path, ids: &Ids) -> bool {
+    use std::collections::HashMap;
+    use std::os::unix::fs::MetadataExt;
+    // TS `ke`: a folder closed to this account maps to its device; `None`
+    // is a folder that is not.
+    let mut certain: HashMap<PathBuf, Option<u64>> = HashMap::new();
+    let mut first_device: Option<u64> = None;
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let mut target = resolve_path(&cwd, &[file.as_os_str()]);
+    let root = PathBuf::from("/");
+    for _ in 0..=40 {
+        let names: Vec<std::ffi::OsString> = target.iter().skip(1).map(Into::into).collect();
+        let mut at = root.clone();
+        let mut meta: Option<std::fs::Metadata> = None;
+        let mut next_target = None;
+        for (index, name) in names.iter().enumerate() {
+            let verdict = match certain.get(&at) {
+                Some(verdict) => *verdict,
+                None => {
+                    let meta = match meta.take() {
+                        Some(meta) => meta,
+                        None => match std::fs::symlink_metadata(&at) {
+                            Ok(meta) => meta,
+                            Err(_) => return true,
+                        },
+                    };
+                    let owner = Some(Owner::of(&meta));
+                    let closed = ids.can_write(owner, owner) == Some(false)
+                        && writable_now(&at) == Answer::No;
+                    let verdict = closed.then_some(meta.dev());
+                    certain.insert(at.clone(), verdict);
+                    verdict
+                }
+            };
+            if verdict.is_none() {
+                return true;
+            }
+            let step = at.join(name);
+            let cached = certain.get(&step).copied();
+            let step_meta = match cached {
+                Some(_) => None,
+                None => match std::fs::symlink_metadata(&step) {
+                    Ok(meta) => Some(meta),
+                    Err(_) => return true,
+                },
+            };
+            if step_meta
+                .as_ref()
+                .is_some_and(|m| m.file_type().is_symlink())
+            {
+                let Ok(link) = std::fs::read_link(&step) else {
+                    return true;
+                };
+                let parts: Vec<&std::ffi::OsStr> = link
+                    .iter()
+                    .filter(|p| !p.is_empty() && *p != "." && *p != "/")
+                    .collect();
+                let last_up = parts.iter().rposition(|p| *p == "..");
+                let first_name = parts.iter().position(|p| *p != "..");
+                // JS `-1 > -1` is false; `n > -1` is true.
+                if last_up.is_some() && (first_name.is_none() || last_up > first_name) {
+                    return true;
+                }
+                let mut rest: Vec<&std::ffi::OsStr> = vec![link.as_os_str()];
+                rest.extend(names[index + 1..].iter().map(|n| n.as_os_str()));
+                next_target = Some(resolve_path(&at, &rest));
+                break;
+            }
+            let device = match &step_meta {
+                Some(meta) => Some(meta.dev()),
+                None => cached.flatten(),
+            };
+            if cfg!(target_os = "macos") {
+                if let Some(device) = device {
+                    let first = *first_device.get_or_insert(device);
+                    if device != first && Some(device) != certain.get(&root).copied().flatten() {
+                        return true;
+                    }
+                }
+            }
+            at = step;
+            meta = step_meta;
+        }
+        match next_target {
+            None => return false,
+            Some(next) => target = next,
+        }
+    }
+    true
+}
+
+/// Node `path.resolve(base, ...parts)` on POSIX: lexical, `..` stops at `/`.
+#[cfg(unix)]
+fn resolve_path(base: &Path, parts: &[&std::ffi::OsStr]) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::from("/");
+    for part in std::iter::once(base.as_os_str()).chain(parts.iter().copied()) {
+        for component in Path::new(part).components() {
+            match component {
+                Component::RootDir => out = PathBuf::from("/"),
+                Component::ParentDir => {
+                    out.pop();
+                }
+                Component::Normal(name) => out.push(name),
+                Component::CurDir | Component::Prefix(_) => {}
+            }
+        }
+    }
+    out
 }
 
 /// TS `ky` (`Ku`, then `Ly`): the restrictive part of a managed file a
@@ -2004,42 +2287,112 @@ fn has_any_key(settings: &JsonMap) -> bool {
         .any(|key| !NOT_CONTENT.contains(&key.as_str()))
 }
 
-/// TS `Wa` / `Gl` on macOS: the first managed preference plist that holds
-/// policy, converted with `plutil`.
-async fn read_plists(plists: &[PathBuf]) -> PolicyDoc {
+/// TS `bl` on macOS with `sd`'s plist walk: the plists in order, up to the
+/// first one `plutil` answers for, policy or not. Returns the document, the
+/// label of the plist it came from, and whether a plist went unanswered
+/// (TS: an `unreadable` record without an errno, which `LR` retries).
+async fn read_plists(plists: &[PathBuf]) -> (PolicyDoc, Option<&'static str>, bool) {
+    const CONVERT: [&str; 5] = ["-convert", "json", "-o", "-", "--"];
+    const LINT: [&str; 3] = ["-lint", "-s", "--"];
     let mut doc = PolicyDoc::default();
-    for plist in plists {
-        match std::fs::metadata(plist) {
+    let mut unanswered = false;
+    for (index, plist) in plists.iter().enumerate() {
+        // An unreadable plist: no answer unless the failure has an errno.
+        let mut unreadable = |err: Option<std::io::Error>| {
+            doc.failed = true;
+            unanswered |= err.and_then(|err| err.raw_os_error()).is_none();
+        };
+        match readable(plist) {
+            Ok(()) => {}
             Err(err) if is_missing(&err) => continue,
-            Err(_) => {
-                doc.failed = true;
+            Err(err) => {
+                unreadable(Some(err));
                 continue;
             }
-            Ok(_) => {}
         }
-        let Some(stdout) = run(
-            "/usr/bin/plutil",
-            &["-convert", "json", "-o", "-", "--"],
-            plist,
-        )
-        .await
-        else {
-            doc.failed = true;
-            continue;
+        let stdout = match run("/usr/bin/plutil", &CONVERT, plist).await {
+            Run::Ok(stdout) if serde_json::from_str::<Value>(&stdout).is_ok() => Some(stdout),
+            // Rejected: a plist that lints is unconvertible (a date or data
+            // value); one that does not is read as an empty document,
+            // unless reading it fails.
+            Run::Exited => match run("/usr/bin/plutil", &LINT, plist).await {
+                Run::Exited => match first_byte(plist) {
+                    Ok(()) => None,
+                    Err(err) if is_missing(&err) => continue,
+                    Err(err) => {
+                        unreadable(Some(err));
+                        continue;
+                    }
+                },
+                _ => {
+                    unreadable(None);
+                    continue;
+                }
+            },
+            // Unfinished, or output that did not arrive whole.
+            _ => {
+                unreadable(None);
+                continue;
+            }
         };
-        // The first plist that converts ends the walk, policy or not.
-        match parse_policy_document(&stdout, true) {
+        // The walk ends here; a text that is not a JSON object did not load
+        // (TS `la`).
+        match stdout.and_then(|text| parse_policy_document(&text, true)) {
             Some(settings) => {
                 doc.settings = Some(settings).filter(has_any_key);
-                return doc;
+                // TS `Qp`: the device-level profile comes last.
+                let label = if index + 1 == plists.len() {
+                    "device-level managed preferences"
+                } else {
+                    "per-user managed preferences"
+                };
+                return (doc, Some(label), unanswered);
             }
-            None => doc.failed = true,
+            None => {
+                doc.failed = true;
+                return (doc, None, unanswered);
+            }
         }
     }
-    doc
+    (doc, None, unanswered)
 }
 
-async fn run(program: &str, args: &[&str], file: &Path) -> Option<String> {
+/// TS `accessSync(path, R_OK)`.
+fn readable(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        // SAFETY: `path` is a NUL-terminated string that outlives the call.
+        if unsafe { libc::access(path.as_ptr(), libc::R_OK) } == 0 {
+            return Ok(());
+        }
+        Err(std::io::Error::last_os_error())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::File::open(path).map(drop)
+    }
+}
+
+/// TS `lD`: open the file and read its first byte.
+fn first_byte(path: &Path) -> std::io::Result<()> {
+    use std::io::Read;
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read(&mut [0u8; 1]))
+        .map(drop)
+}
+
+/// How a `plutil` run ended (TS `Al`'s status, as `MS` reads it).
+enum Run {
+    Ok(String),
+    /// Exited with a code other than 0.
+    Exited,
+    /// Timed out, killed, not started, or more output than allowed.
+    Unfinished,
+}
+
+async fn run(program: &str, args: &[&str], file: &Path) -> Run {
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         tokio::process::Command::new(program)
@@ -2048,13 +2401,16 @@ async fn run(program: &str, args: &[&str], file: &Path) -> Option<String> {
             .kill_on_drop(true)
             .output(),
     )
-    .await
-    .ok()?
-    .ok()?;
-    if !output.status.success() || output.stdout.len() > 2 * 1024 * 1024 {
-        return None;
+    .await;
+    let Ok(Ok(output)) = output else {
+        return Run::Unfinished;
+    };
+    match output.status.code() {
+        _ if output.stdout.len() > 2 * 1024 * 1024 => Run::Unfinished,
+        Some(0) => Run::Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        Some(_) => Run::Exited,
+        None => Run::Unfinished,
     }
-    String::from_utf8(output.stdout).ok()
 }
 
 /// TS `Ki`: a policy document's text. A plist may carry the whole policy as
@@ -2099,10 +2455,16 @@ struct RegistryRead {
     both_absent: bool,
 }
 
+/// TS `sd`'s names for the registry documents (`Q`, `ce`).
+const HKLM_LABEL: &str = r"Registry: HKLM\SOFTWARE\Policies\ClaudeCode\Settings";
+const HKCU_LABEL: &str = r"Registry: HKCU\SOFTWARE\Policies\ClaudeCode\Settings";
+
 /// One MDM read (TS `sd`'s `mdm` and `hkcu`, with the read outcomes).
 #[derive(Debug, Default, Clone)]
 pub(crate) struct MdmReading {
     pub mdm: PolicyDoc,
+    /// The plist `mdm` came from (TS `plist`: `Qp`'s label), else HKLM.
+    pub plist: Option<&'static str>,
     pub hkcu: Option<JsonMap>,
     pub unanswered: bool,
     pub both_absent: bool,
@@ -2125,13 +2487,11 @@ async fn read_mdm(read: Option<&ReadRegistryPolicy>, roots: &PolicyRoots) -> Mdm
             ..PolicyDoc::default()
         }
     } else {
-        let doc = read_plists(plists).await;
-        // shortcut: a plist that `plutil` rejects counts as unanswered (TS
-        // tells a parse failure from no answer); upgrade if the retry
-        // timing of a broken profile matters.
+        let (doc, plist, unanswered) = read_plists(plists).await;
         return MdmReading {
-            unanswered: doc.failed,
+            unanswered,
             mdm: doc,
+            plist,
             hkcu: registry.user,
             ..Default::default()
         };
@@ -2592,7 +2952,7 @@ mod tests {
                 "sandbox": {"credentials": {"files": [{"path": "/k", "mode": "mask"}]}}
             }),
         )]);
-        let doc = read_managed_files(&dir, Some(&|_| true));
+        let doc = read_managed_files(&dir, Some(&|_, _| true));
         assert!(doc.held_only);
         assert_eq!(
             doc.settings.map(Value::Object),
@@ -2602,9 +2962,44 @@ mod tests {
                 "sandbox": {"credentials": {"files": [{"path": "/k", "mode": "deny"}]}}
             }))
         );
-        // The real check: this account can write its own temp folder.
-        assert!(could_change(&dir.join("managed-settings.json")));
+        // The real check: this account can write its own temp folder, and
+        // (unless root) not a root-owned file in a root-owned folder.
+        assert!(could_change(&dir, &dir.join("managed-settings.json")));
+        // SAFETY: takes no arguments and cannot fail.
+        #[cfg(unix)]
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(!could_change(Path::new("/etc"), Path::new("/etc/hosts")));
+        }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mode_bits_decide_who_could_write_a_managed_file() {
+        // Expected values: TS `xu` (with `mo`) run in node on the same input.
+        let ids = Ids {
+            uids: vec![501],
+            groups: vec![20, 80],
+        };
+        let owner = |uid, gid, mode| Some(Owner { uid, gid, mode });
+        let folder = owner(0, 0, 0o40755);
+        let cases = [
+            (owner(501, 0, 0o100444), folder, Some(true)),
+            (owner(0, 0, 0o100666), folder, Some(true)),
+            (owner(0, 80, 0o100664), folder, Some(true)),
+            (owner(0, 99, 0o100664), folder, Some(false)),
+            (owner(0, 0, 0o100644), owner(501, 0, 0o40555), Some(true)),
+            (owner(0, 0, 0o100644), folder, Some(false)),
+            (owner(0, 0, 0o100644), None, None),
+        ];
+        for (file, folder, expected) in cases {
+            assert_eq!(ids.can_write(file, folder), expected);
+        }
+        let two = Ids {
+            uids: vec![501, 502],
+            groups: Vec::new(),
+        };
+        assert_eq!(two.can_write(owner(502, 0, 0o100444), folder), Some(true));
     }
 
     #[test]
@@ -2619,14 +3014,16 @@ mod tests {
                 json!({"model": "haiku", "permissions": {"deny": ["Bash"]}}),
             ),
         ]);
-        let held = |file: &Path| file.ends_with("10-user.json");
+        let held = |_: &Path, file: &Path| file.ends_with("10-user.json");
         let doc = read_managed_files(&dir, Some(&held));
         assert!(!doc.held_only);
         assert_eq!(
             doc.settings.map(Value::Object),
             Some(json!({"model": "opus", "permissions": {"allow": ["Edit"], "deny": ["Bash"]}}))
         );
-        let whole = read_managed_files(&dir, Some(&|_| false)).settings.unwrap();
+        let whole = read_managed_files(&dir, Some(&|_, _| false))
+            .settings
+            .unwrap();
         assert_eq!(whole["model"], "haiku");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -2667,7 +3064,7 @@ mod tests {
             "permissions": {"allow": ["Edit"], "deny": ["WebFetch"]},
             "availableModels": ["a"]
         }));
-        let held: Held<'_> = Some(&|_| true);
+        let held: Held<'_> = Some(&|_, _| true);
         let result = resolve_policy_with(inputs(Some(&parent), None), &roots, held).await;
         let settings = result.settings.unwrap();
         assert_eq!(result.origin, Some("file"));
@@ -2716,7 +3113,7 @@ mod tests {
             managed_settings_override: None,
             read_registry_policy: None,
         };
-        let held = |file: &Path| file.ends_with("10-user.json");
+        let held = |_: &Path, file: &Path| file.ends_with("10-user.json");
         let result = resolve_policy_with(inputs, &roots, Some(&held)).await;
         let settings = result.settings.unwrap();
         assert_eq!(settings["model"], "opus");

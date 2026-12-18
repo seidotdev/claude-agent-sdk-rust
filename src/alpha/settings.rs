@@ -1254,6 +1254,58 @@ mod tests {
         assert!(!broken.effective.contains_key("model"));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn mdm_documents_are_named_by_the_source_read() {
+        // TS `sd` names each MDM document by the registry key or plist it
+        // read; `lu` seeds an unreadable AWS pair's placeholder with the
+        // name's FNV-1a hash (hashes from node, on TS's own expression).
+        let pair = r#""sandbox":{"credentials":{"awsPairs":[{"accessKeyIdVar":"AWS_ACCESS_KEY_ID","secretAccessKeyVar":"bad-name"}]}}"#;
+        let secret = |resolved: &ResolvedSettings| {
+            resolved.effective["sandbox"]["credentials"]["awsPairs"][0]["secretAccessKeyVar"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let opted = format!(r#"{{"wslInheritsWindowsSettings":true,{pair}}}"#);
+        let hklm = wsl_fixture(Some(&opted), None)
+            .resolve(ResolveSettingsOptions::default())
+            .await;
+        // `Registry: HKLM\SOFTWARE\Policies\ClaudeCode\Settings`
+        assert_eq!(secret(&hklm), "_INVALID_PAIR_SECRET_ACCESS_KEY_EA933797_1_");
+        let hkcu = wsl_fixture(Some(r#"{"wslInheritsWindowsSettings":true}"#), Some(&opted))
+            .resolve(ResolveSettingsOptions::default())
+            .await;
+        // `Registry: HKCU\SOFTWARE\Policies\ClaudeCode\Settings`
+        assert_eq!(secret(&hkcu), "_INVALID_PAIR_SECRET_ACCESS_KEY_880AEA90_1_");
+        #[cfg(target_os = "macos")]
+        for (user_profile, hash) in [(true, "A51038CF"), (false, "5809BB9F")] {
+            // `per-user managed preferences`, `device-level managed preferences`
+            let mut fx = Fixture::new();
+            let plist = |name: &str| {
+                fx.write(
+                    name,
+                    &format!(
+                        r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Settings</key><string>{{{}}}</string></dict></plist>"#,
+                        pair.replace('"', "&quot;")
+                    ),
+                )
+            };
+            let device = plist("prefs/device.plist");
+            let user = fx.dir.join("prefs/user.plist");
+            if user_profile {
+                plist("prefs/user.plist");
+            }
+            fx.roots.policy.plists = vec![user, device];
+            let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+            assert_eq!(
+                secret(&resolved),
+                format!("_INVALID_PAIR_SECRET_ACCESS_KEY_{hash}_1_")
+            );
+        }
+    }
+
     #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn a_managed_profile_is_read_with_plutil() {
@@ -1294,6 +1346,42 @@ mod tests {
             broken.machine_policy.did_not_load,
             [MachinePolicySource::Profile]
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_profile_plutil_rejects_ends_the_walk_unless_it_lints() {
+        // TS `bl`: a plist `plutil` cannot convert is linted. One that lints
+        // (a date value) is unconvertible: no answer, and the walk goes on
+        // to the device-level profile. One that does not lint is read as an
+        // empty document: it did not load, and the walk ends there.
+        let plist = |body: &str| {
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>{body}</dict></plist>"#
+            )
+        };
+        let device = plist("<key>model</key><string>device</string>");
+        for (user, model, failed) in [
+            (
+                plist("<key>d</key><date>2020-01-01T00:00:00Z</date>"),
+                "device",
+                true,
+            ),
+            ("not a plist".to_string(), "file", true),
+        ] {
+            let mut fx = Fixture::new();
+            let user = fx.write("prefs/user.plist", &user);
+            let device = fx.write("prefs/device.plist", &device);
+            fx.write("managed/managed-settings.json", r#"{"model":"file"}"#);
+            fx.roots.policy.plists = vec![user, device];
+            let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+            assert_eq!(resolved.effective["model"], model);
+            assert_eq!(
+                resolved.machine_policy.did_not_load == [MachinePolicySource::Profile],
+                failed
+            );
+        }
     }
 
     #[cfg(target_os = "macos")]
