@@ -3,7 +3,6 @@
 //! git worktrees.
 
 use crate::sessions::lite::{read_session_lite, recorded_cwd};
-use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 use unicode_normalization::UnicodeNormalization;
@@ -44,19 +43,6 @@ pub(crate) fn claude_config_home_dir() -> PathBuf {
     match env_nonempty("CLAUDE_CONFIG_DIR") {
         Some(dir) => PathBuf::from(nfc(&dir)),
         None => PathBuf::from(nfc(&home_dir().join(".claude").to_string_lossy())),
-    }
-}
-
-/// `<config dir>/projects`. `env_override` (an explicit `options.env`)
-/// replaces the process environment, so callers resolve the directory the
-/// subprocess uses.
-pub(crate) fn projects_dir(env_override: Option<&HashMap<String, String>>) -> PathBuf {
-    let Some(env) = env_override else {
-        return claude_config_home_dir().join("projects");
-    };
-    match env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(nfc(dir)).join("projects"),
-        None => PathBuf::from(nfc(&home_dir().join(".claude").to_string_lossy())).join("projects"),
     }
 }
 
