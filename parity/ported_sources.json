@@ -4897,7 +4897,7 @@
   },
   {
    "label": "Xoe",
-   "rust": "src/internal/cli_args.rs::sandbox_path_forms",
+   "rust": "src/internal/cli_args.rs::NodePaths::forms",
    "module": "sdk.mjs",
    "ts": "Xoe",
    "anchor": [
@@ -4908,7 +4908,7 @@
   },
   {
    "label": "Joe",
-   "rust": "src/internal/cli_args.rs::path_within",
+   "rust": "src/internal/cli_args.rs::NodePaths::within",
    "module": "sdk.mjs",
    "ts": "Joe",
    "anchor": [

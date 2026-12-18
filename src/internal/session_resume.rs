@@ -544,9 +544,14 @@ fn node_cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))
 }
 
-/// `os.homedir()`.
+/// `os.homedir()` (libuv `uv_os_homedir`): `HOME` (`USERPROFILE` on
+/// Windows) whenever it is set, even empty, else the account's home.
 pub(crate) fn node_homedir() -> PathBuf {
-    dirs::home_dir().unwrap_or_default()
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
+        .unwrap_or_default()
 }
 
 /// `os.tmpdir()`: `TMPDIR`, `TMP` or `TEMP`, else `/tmp`, without a

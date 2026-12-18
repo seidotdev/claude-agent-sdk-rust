@@ -172,44 +172,113 @@ fn overlay_sandbox(
     out
 }
 
-/// TS `Xoe`: the trimmed and start-trimmed forms of a sandbox path, with `~`
-/// expanded, a trailing `/**` cut to `/`, normalized and lowercased.
-// shortcut: POSIX path rules only (TS uses win32 rules on Windows), upgrade
-// when Windows sandbox paths matter.
-fn sandbox_path_forms(path: &str) -> [String; 2] {
-    [js_trim(path), js_trim_start(path)].map(|form| {
-        let home;
-        let form = match form.strip_prefix('~') {
-            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
-                home = format!(
-                    "{}{rest}",
-                    dirs::home_dir().unwrap_or_default().to_string_lossy()
-                );
-                home.as_str()
-            }
-            _ => form,
-        };
-        let form = match form
-            .strip_suffix("/**")
-            .or_else(|| form.strip_suffix("\\**"))
-        {
-            Some(head) => format!("{head}/"),
-            None => form.to_string(),
-        };
-        crate::alpha::netpath::normalize(&form).to_lowercase()
-    })
+/// Node's `path` module and `os.homedir()` as TS's sandbox merge sees them:
+/// `path.win32` on Windows, `path.posix` elsewhere.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+struct NodePaths {
+    win32: bool,
+    /// `process.cwd()`, for `path.win32.relative`.
+    cwd: String,
+    home: String,
 }
 
-/// TS `Joe(path, dir)`: `path` is `dir` or inside it, both resolved against
-/// the current directory.
-fn path_within(path: &str, dir: &str) -> bool {
-    use crate::alpha::netpath::resolve;
-    let (path, dir) = (resolve(path), resolve(dir));
-    path == dir
-        || dir == "/"
-        || path
-            .strip_prefix(&dir)
-            .is_some_and(|rest| rest.starts_with('/'))
+impl NodePaths {
+    fn here() -> Self {
+        Self {
+            win32: cfg!(windows),
+            cwd: std::env::current_dir()
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            home: super::session_resume::node_homedir()
+                .to_string_lossy()
+                .into_owned(),
+        }
+    }
+
+    /// TS `Xoe`: the trimmed and start-trimmed forms of a sandbox path, with
+    /// `~` expanded, a trailing `/**` cut to `/`, normalized and lowercased.
+    fn forms(&self, path: &str) -> [String; 2] {
+        [js_trim(path), js_trim_start(path)].map(|form| {
+            let expanded;
+            let form = match form.strip_prefix('~') {
+                Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+                    expanded = format!("{}{rest}", self.home);
+                    expanded.as_str()
+                }
+                _ => form,
+            };
+            let form = match form
+                .strip_suffix("/**")
+                .or_else(|| form.strip_suffix("\\**"))
+            {
+                Some(head) => format!("{head}/"),
+                None => form.to_string(),
+            };
+            self.normalize(&form).to_lowercase()
+        })
+    }
+
+    fn normalize(&self, path: &str) -> String {
+        #[cfg(any(windows, test))]
+        if self.win32 {
+            return crate::alpha::netpath::win32::normalize(path);
+        }
+        crate::alpha::netpath::normalize(path)
+    }
+
+    /// TS `Qoe` (`path.isAbsolute`).
+    fn is_absolute(&self, path: &str) -> bool {
+        #[cfg(any(windows, test))]
+        if self.win32 {
+            return crate::alpha::netpath::win32::is_absolute(path);
+        }
+        path.starts_with('/')
+    }
+
+    /// The `allowRead` entries TS `eR` keeps when the option's `denyRead`
+    /// covers part of them.
+    fn drop_denied(&self, deny_read: &[Value], allow_read: &mut Vec<Value>) {
+        let denied: Vec<String> = deny_read
+            .iter()
+            .filter_map(Value::as_str)
+            .flat_map(|path| self.forms(path))
+            .collect();
+        allow_read.retain(|entry| {
+            let Some(entry) = entry.as_str() else {
+                return true;
+            };
+            self.forms(entry).iter().all(|form| {
+                let base = glob_free_prefix(form);
+                !denied.iter().any(|deny| {
+                    !self.is_absolute(form)
+                        || self.within(base, deny)
+                        || (base != form && self.within(deny, base))
+                })
+            })
+        });
+    }
+
+    /// TS `Joe(path, dir)`: `path.relative(dir, path)` is not `..`, does not
+    /// start with `..` and a separator, and is not absolute.
+    fn within(&self, path: &str, dir: &str) -> bool {
+        #[cfg(any(windows, test))]
+        if self.win32 {
+            use crate::alpha::netpath::win32::{is_absolute, relative};
+            let rel = relative(dir, path, &self.cwd, &|drive| {
+                std::env::var_os(format!("={drive}")).map(|v| v.to_string_lossy().into_owned())
+            });
+            return rel != ".." && !rel.starts_with("..\\") && !is_absolute(&rel);
+        }
+        // `path.posix.relative` of two resolved paths leaves the folder only
+        // through a leading `..` segment.
+        use crate::alpha::netpath::resolve;
+        let (path, dir) = (resolve(path), resolve(dir));
+        path == dir
+            || dir == "/"
+            || path
+                .strip_prefix(&dir)
+                .is_some_and(|rest| rest.starts_with('/'))
+    }
 }
 
 /// `path` up to the start of the segment holding its first glob character
@@ -284,24 +353,7 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
         merged.get_mut("filesystem"),
     ) {
         if let Some(Value::Array(allow_read)) = fs.get_mut("allowRead") {
-            let denied: Vec<String> = deny_read
-                .iter()
-                .filter_map(Value::as_str)
-                .flat_map(sandbox_path_forms)
-                .collect();
-            allow_read.retain(|entry| {
-                let Some(entry) = entry.as_str() else {
-                    return true;
-                };
-                sandbox_path_forms(entry).iter().all(|form| {
-                    let base = glob_free_prefix(form);
-                    !denied.iter().any(|deny| {
-                        !form.starts_with('/')
-                            || path_within(base, deny)
-                            || (base != form && path_within(deny, base))
-                    })
-                })
-            });
+            NodePaths::here().drop_denied(deny_read, allow_read);
         }
     }
 
@@ -576,4 +628,44 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     }
 
     Ok(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// TS `eR`'s `allowRead` filter under node's `path.win32` (Windows):
+    /// drive letters and both separators, case-insensitive. Expected values
+    /// from node v26 running the copied TS `Xoe`/`Joe`/filter with
+    /// `path.win32` and this home.
+    #[test]
+    fn win32_deny_read_drops_covered_allow_read_entries() {
+        let paths = NodePaths {
+            win32: true,
+            cwd: "C:\\Work".into(),
+            home: "C:\\Users\\Me".into(),
+        };
+        let mut allow = serde_json::json!([
+            "c:/secret/sub",
+            "C:\\Secrets",
+            "D:\\secret",
+            "~\\.SSH\\config",
+            "C:\\Users\\me\\.ssh2",
+            "C:\\*\\x",
+            "rel\\dir",
+            "\\\\srv\\share\\x",
+            7
+        ]);
+        let deny = serde_json::json!(["C:\\Secret", "~/.ssh/**"]);
+        let allow_read = allow.as_array_mut().unwrap();
+        paths.drop_denied(deny.as_array().unwrap(), allow_read);
+        assert_eq!(
+            serde_json::to_string(allow_read).unwrap(),
+            r#"["C:\\Secrets","D:\\secret","C:\\Users\\me\\.ssh2","\\\\srv\\share\\x",7]"#
+        );
+        assert_eq!(
+            paths.forms(" ~\\Docs\\** "),
+            ["c:\\users\\me\\docs\\", "c:\\users\\me\\docs\\** "]
+        );
+    }
 }

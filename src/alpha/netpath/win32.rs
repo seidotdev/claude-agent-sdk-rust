@@ -305,7 +305,7 @@ fn unc_root(b: &[u8]) -> Option<(usize, usize, usize)> {
 }
 
 /// Node's `path.win32.normalize`.
-fn normalize(path: &str) -> String {
+pub(crate) fn normalize(path: &str) -> String {
     let b = path.as_bytes();
     let len = b.len();
     if len == 0 {
@@ -510,7 +510,9 @@ pub(crate) fn resolve(path: &str, cwd: &str, drive_cwd: &dyn Fn(&str) -> Option<
             path.to_string()
         } else if device.is_empty() {
             if (path.is_empty() || path == ".") && cwd.starts_with(['/', '\\']) {
-                return cwd.to_string();
+                // Node's fast path; off Windows it also turns `/` into a backslash
+                // (a Windows cwd has none).
+                return cwd.replace('/', "\\");
             }
             cwd.to_string()
         } else {
