@@ -8,7 +8,8 @@
    "anchor": [
     ",helper:void 0},!1).find"
    ],
-   "fingerprint": "727ec1767b8597a8"
+   "fingerprint": "727ec1767b8597a8",
+   "deep": "3ff3160677bfebc4"
   },
   {
    "label": "SO (0.3.350) / $O",
@@ -17,7 +18,8 @@
    "anchor": [
     "\" is only honored from managed settings and was ignored here."
    ],
-   "fingerprint": "01293a1088365c9d"
+   "fingerprint": "01293a1088365c9d",
+   "deep": "7085b53c5a23639d"
   },
   {
    "label": "Qi",
@@ -26,7 +28,8 @@
    "anchor": [
     "()===\"\")return{settings:"
    ],
-   "fingerprint": "068c37cfec8e3063"
+   "fingerprint": "068c37cfec8e3063",
+   "deep": "0b7f310559c68a92"
   },
   {
    "label": "xi (0.3.350)",
@@ -35,7 +38,8 @@
    "anchor": [
     ".permissions,defaultMode"
    ],
-   "fingerprint": "8e0173c921c766c0"
+   "fingerprint": "8e0173c921c766c0",
+   "deep": "4aff1af5a93c22ea"
   },
   {
    "label": "Ay (0.3.350)",
@@ -44,7 +48,8 @@
    "anchor": [
     "?.defaultMode===void 0&&"
    ],
-   "fingerprint": "0a55c1c74a410f74"
+   "fingerprint": "0a55c1c74a410f74",
+   "deep": "5d56935e0c18acae"
   },
   {
    "label": "iv (0.3.350)",
@@ -53,7 +58,8 @@
    "anchor": [
     ".availableModels=[..."
    ],
-   "fingerprint": "bdc03a93768151b2"
+   "fingerprint": "bdc03a93768151b2",
+   "deep": "96c0b50750009379"
   },
   {
    "label": "sL (0.3.350)",
@@ -62,7 +68,8 @@
    "anchor": [
     ");return[...new Map([..."
    ],
-   "fingerprint": "2431ee1bace1910e"
+   "fingerprint": "2431ee1bace1910e",
+   "deep": "30ced9a5a9748e66"
   },
   {
    "label": "Aw (0.3.350)",
@@ -71,7 +78,8 @@
    "anchor": [
     ".name))}catch("
    ],
-   "fingerprint": "16ac35bd506f59be"
+   "fingerprint": "16ac35bd506f59be",
+   "deep": "d89e95ff724f2dca"
   },
   {
    "label": "iL (0.3.350)",
@@ -80,7 +88,8 @@
    "anchor": [
     "[\"permissions\",\"sandbox\""
    ],
-   "fingerprint": "09fd23caf7a54e07"
+   "fingerprint": "09fd23caf7a54e07",
+   "deep": "aacce575baeae04d"
   },
   {
    "label": "Qu",
@@ -89,7 +98,8 @@
    "anchor": [
     "\"settings-checkout\""
    ],
-   "fingerprint": "5de918ffc7321f90"
+   "fingerprint": "5de918ffc7321f90",
+   "deep": "e5d287346409a12c"
   },
   {
    "label": "VO / AO (0.3.350)",
@@ -100,7 +110,8 @@
      "ref": "IO"
     }
    ],
-   "fingerprint": "8ed7977daf3b1628"
+   "fingerprint": "8ed7977daf3b1628",
+   "deep": "143e23674e65dc2e"
   },
   {
    "label": "sd",
@@ -109,7 +120,8 @@
    "anchor": [
     "\"a person writes this plist\""
    ],
-   "fingerprint": "6df10f541ef316a6"
+   "fingerprint": "6df10f541ef316a6",
+   "deep": "6fe17b68f9b16ec9"
   },
   {
    "label": "lu",
@@ -118,7 +130,8 @@
    "anchor": [
     "\"sandbox.credentials.awsPairs\""
    ],
-   "fingerprint": "9e3abcce34d04478"
+   "fingerprint": "9e3abcce34d04478",
+   "deep": "365abdc1d6304cae"
   },
   {
    "label": "bl",
@@ -127,7 +140,8 @@
    "anchor": [
     "\"EACCES: access denied\""
    ],
-   "fingerprint": "511c353fffdad97a"
+   "fingerprint": "511c353fffdad97a",
+   "deep": "629349e3e7abd62a"
   },
   {
    "label": "Bl (0.3.350)",
@@ -136,7 +150,8 @@
    "anchor": [
     "\"permissions.disableAutoMode\""
    ],
-   "fingerprint": "4f46c67e550c281d"
+   "fingerprint": "4f46c67e550c281d",
+   "deep": "9a326fbf9ae831d5"
   },
   {
    "label": "No (0.3.350) / qo",
@@ -145,7 +160,8 @@
    "anchor": [
     "[\"managedSourcesBehavior\",\"wslInheritsWindowsSettings\"]"
    ],
-   "fingerprint": "6af3e674de89570e"
+   "fingerprint": "6af3e674de89570e",
+   "deep": "ab1ab50b38be7d4b"
   },
   {
    "label": "Ur (0.3.350)",
@@ -154,7 +170,8 @@
    "anchor": [
     "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedProviders\"]"
    ],
-   "fingerprint": "a13c6cec3e8a9003"
+   "fingerprint": "a13c6cec3e8a9003",
+   "deep": "f90082241645ea19"
   },
   {
    "label": "_p (0.3.350)",
@@ -163,7 +180,8 @@
    "anchor": [
     "[\"disableRemoteControl\",\"disableAgentView\",\"disableWorkflows\",\"disableArtifact\"]"
    ],
-   "fingerprint": "9b565f582f7952cc"
+   "fingerprint": "9b565f582f7952cc",
+   "deep": "629f2f96420fb473"
   },
   {
    "label": "Ep (0.3.350)",
@@ -172,7 +190,8 @@
    "anchor": [
     "[\"enableWorkflows\",\"enableArtifact\"]"
    ],
-   "fingerprint": "9ab95d1a9004808b"
+   "fingerprint": "9ab95d1a9004808b",
+   "deep": "f62a812ccd879d69"
   },
   {
    "label": "Dp",
@@ -181,7 +200,8 @@
    "anchor": [
     "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedChannelPlugins\",\"allowedProviders\",\"allowedMarketplaces\",\"allowedHttpHookUrls\",\"httpHookAllowedEnvVars\"]"
    ],
-   "fingerprint": "c805445471d00806"
+   "fingerprint": "c805445471d00806",
+   "deep": "4d2b23c586f37a79"
   },
   {
    "label": "xl (0.3.350)",
@@ -190,7 +210,8 @@
    "anchor": [
     "\"attributionProjectPolicy\""
    ],
-   "fingerprint": "378b9bd3c10e0c2e"
+   "fingerprint": "378b9bd3c10e0c2e",
+   "deep": "d364ddf9cd23cf00"
   },
   {
    "label": "Sm (0.3.350)",
@@ -199,7 +220,8 @@
    "anchor": [
     "[\"cleanupPeriodDays\",\"desktopSessionCleanupPeriodDays\",\"enabledPlugins\",\"prependPlugins\",\"appendPlugins\",\"extraKnownMarketplaces\",\"additionalMarketplaces\",\"syncClaudeAiSkills\",\"syncClaudeAiPlugins\"]"
    ],
-   "fingerprint": "c087106d4008c832"
+   "fingerprint": "c087106d4008c832",
+   "deep": "f80ac45299dd0c0f"
   },
   {
    "label": "Fr",
@@ -208,7 +230,8 @@
    "anchor": [
     "\"/mnt/c/Windows/System32/reg.exe\""
    ],
-   "fingerprint": "7cdf5fcbe74c7c70"
+   "fingerprint": "7cdf5fcbe74c7c70",
+   "deep": "3a39dfa57d23d19b"
   },
   {
    "label": "co",
@@ -217,7 +240,8 @@
    "anchor": [
     "\"/mnt/c/Program Files/ClaudeCode\""
    ],
-   "fingerprint": "022ba8092f4e3670"
+   "fingerprint": "022ba8092f4e3670",
+   "deep": "eac7250cdd05a315"
   },
   {
    "label": "Qp (0.3.350)",
@@ -226,7 +250,8 @@
    "anchor": [
     "/[/\\x00-\\x1f\\x7f]/"
    ],
-   "fingerprint": "7a157e7b42fbff07"
+   "fingerprint": "7a157e7b42fbff07",
+   "deep": "cb6ddc2271f36ed7"
   },
   {
    "label": "zr",
@@ -235,7 +260,8 @@
    "anchor": [
     "(\"/proc/version\",\"utf8\")"
    ],
-   "fingerprint": "78838855f18f77e8"
+   "fingerprint": "78838855f18f77e8",
+   "deep": "641ecc0acc393e4e"
   },
   {
    "label": "Ou",
@@ -244,7 +270,8 @@
    "anchor": [
     ".isCoworkCloud===void 0)"
    ],
-   "fingerprint": "3e873af72dac3167"
+   "fingerprint": "3e873af72dac3167",
+   "deep": "23024e75098eaa92"
   },
   {
    "label": "ai",
@@ -253,7 +280,8 @@
    "anchor": [
     "[\"remote_cowork\",\"remote_cowork_trigger\"]"
    ],
-   "fingerprint": "a2fd5742ff2fd378"
+   "fingerprint": "a2fd5742ff2fd378",
+   "deep": "8fcf0159946142ad"
   },
   {
    "label": "jr (0.3.350)",
@@ -265,7 +293,8 @@
     },
     "])=>!"
    ],
-   "fingerprint": "001254e5de3f3115"
+   "fingerprint": "001254e5de3f3115",
+   "deep": "3ef404b263a744bb"
   },
   {
    "label": "hr (0.3.350) / as",
@@ -275,7 +304,8 @@
     ")&&Object.values(",
     "){return"
    ],
-   "fingerprint": "9030727d714ccf39"
+   "fingerprint": "9030727d714ccf39",
+   "deep": "f3b6c91438654822"
   },
   {
    "label": "Ys",
@@ -287,7 +317,8 @@
     },
     "))}"
    ],
-   "fingerprint": "adfb59c35e31d934"
+   "fingerprint": "adfb59c35e31d934",
+   "deep": "237538cae71d3704"
   },
   {
    "label": "ym (0.3.350)",
@@ -296,7 +327,8 @@
    "anchor": [
     "&&{enabledPlugins:Object"
    ],
-   "fingerprint": "e6e779c20aefcb52"
+   "fingerprint": "e6e779c20aefcb52",
+   "deep": "30eaf782e2f3be5e"
   },
   {
    "label": "hO",
@@ -305,7 +337,8 @@
    "anchor": [
     "mdm?.()?.heldDocuments??"
    ],
-   "fingerprint": "154ce07b48923fbc"
+   "fingerprint": "154ce07b48923fbc",
+   "deep": "048f56b11760e0a5"
   },
   {
    "label": "UO",
@@ -314,7 +347,8 @@
    "anchor": [
     "()===\"wsl\"&&(!"
    ],
-   "fingerprint": "5e19d719e4db4c95"
+   "fingerprint": "5e19d719e4db4c95",
+   "deep": "b6e5a01ffb32c1a5"
   },
   {
    "label": "HO",
@@ -326,7 +360,8 @@
     },
     "(!0"
    ],
-   "fingerprint": "896c1e8f894770b2"
+   "fingerprint": "896c1e8f894770b2",
+   "deep": "d78e72c4a6fedc8d"
   },
   {
    "label": "Hi (0.3.350) / ea",
@@ -335,7 +370,8 @@
    "anchor": [
     "return{admin:null,merged"
    ],
-   "fingerprint": "baf5349cd4a93aa2"
+   "fingerprint": "baf5349cd4a93aa2",
+   "deep": "7c3a359955757656"
   },
   {
    "label": "cp",
@@ -344,7 +380,8 @@
    "anchor": [
     "===null)return-1;if("
    ],
-   "fingerprint": "d8ed97b75b51ed86"
+   "fingerprint": "d8ed97b75b51ed86",
+   "deep": "a1286683d320796f"
   },
   {
    "label": "sa",
@@ -353,7 +390,8 @@
    "anchor": [
     ".settings)&&!"
    ],
-   "fingerprint": "8ce0b9fbad81d15e"
+   "fingerprint": "8ce0b9fbad81d15e",
+   "deep": "e3259e31b6728771"
   },
   {
    "label": "zk (0.3.350)",
@@ -362,7 +400,8 @@
    "anchor": [
     "\" is only honored from the organization's managed settings sources (server-managed, MDM, managed-settings.json), not from settings a host passes in, and was ignored here."
    ],
-   "fingerprint": "cbc025a6cbbe994f"
+   "fingerprint": "cbc025a6cbbe994f",
+   "deep": "dc7d757f5b26fd94"
   },
   {
    "label": "wO",
@@ -371,7 +410,8 @@
    "anchor": [
     "]===void 0).map((["
    ],
-   "fingerprint": "2246352a115ed241"
+   "fingerprint": "2246352a115ed241",
+   "deep": "daa68754c0c1ae1f"
   },
   {
    "label": "jl",
@@ -380,7 +420,8 @@
    "anchor": [
     "\" from the parent process's managed settings: a rule starting with \"!\" removes paths from the rules listed before it instead of restricting anything, so it is not merged into the policy rules. Spell the deny without the exception instead."
    ],
-   "fingerprint": "a9fbf718759136eb"
+   "fingerprint": "a9fbf718759136eb",
+   "deep": "56c2fc677f258abe"
   },
   {
    "label": "us",
@@ -389,7 +430,8 @@
    "anchor": [
     "\"macos\"?\"plist\":\"hklm\"}"
    ],
-   "fingerprint": "99a69f42d5f9fa90"
+   "fingerprint": "99a69f42d5f9fa90",
+   "deep": "8c50696fce64ae08"
   },
   {
    "label": "TO (0.3.350)",
@@ -398,7 +440,8 @@
    "anchor": [
     "?.disableLocalMcpServers"
    ],
-   "fingerprint": "305c2a5b85489c25"
+   "fingerprint": "305c2a5b85489c25",
+   "deep": "0b999530443fc6ad"
   },
   {
    "label": "tp",
@@ -407,7 +450,8 @@
    "anchor": [
     "0)?.allowedMcpServers}"
    ],
-   "fingerprint": "70ecbde9767fb129"
+   "fingerprint": "70ecbde9767fb129",
+   "deep": "0279c2d1a0488262"
   },
   {
    "label": "Lo (0.3.350)",
@@ -416,7 +460,8 @@
    "anchor": [
     "/^(?:Read|Edit)\\((?:\\.\\/)?!/"
    ],
-   "fingerprint": "8f8f6fa056cb761b"
+   "fingerprint": "8f8f6fa056cb761b",
+   "deep": "cfdc7da06a8d03d0"
   },
   {
    "label": "fo (0.3.350)",
@@ -425,7 +470,8 @@
    "anchor": [
     "]);return Object.entries"
    ],
-   "fingerprint": "6c64ca2809e825c9"
+   "fingerprint": "6c64ca2809e825c9",
+   "deep": "7a4b0d914bb93cfe"
   },
   {
    "label": "wr",
@@ -434,7 +480,8 @@
    "anchor": [
     "[\"AWS_ACCESS_KEY_ID\",\"AWS_SECRET_ACCESS_KEY\",\"AWS_SESSION_TOKEN\"]"
    ],
-   "fingerprint": "626ec1cfa6621c4f"
+   "fingerprint": "626ec1cfa6621c4f",
+   "deep": "e005d321eb6d7c0c"
   },
   {
    "label": "IO",
@@ -443,7 +490,8 @@
    "anchor": [
     ".sessionTokenVar].filter"
    ],
-   "fingerprint": "6ec8fd53dad45083"
+   "fingerprint": "6ec8fd53dad45083",
+   "deep": "1b4915d5acb8b1fd"
   },
   {
    "label": "Ro",
@@ -452,7 +500,8 @@
    "anchor": [
     "\"disableDeepLinkRegistration\""
    ],
-   "fingerprint": "fd2e9024870a8ff1"
+   "fingerprint": "fd2e9024870a8ff1",
+   "deep": "89370b11c0cf54ab"
   },
   {
    "label": "fL (0.3.350)",
@@ -461,7 +510,8 @@
    "anchor": [
     "={};for(let{path:"
    ],
-   "fingerprint": "9958f3d80d47e431"
+   "fingerprint": "9958f3d80d47e431",
+   "deep": "ca5ece0d992db9c1"
   },
   {
    "label": "yR",
@@ -470,7 +520,8 @@
    "anchor": [
     "\"modelCatalogPublicKey\""
    ],
-   "fingerprint": "e556feb8bca74a93"
+   "fingerprint": "e556feb8bca74a93",
+   "deep": "dff8ab9da4634692"
   },
   {
    "label": "Wk",
@@ -479,7 +530,8 @@
    "anchor": [
     "\"onlyWhereNeeded\""
    ],
-   "fingerprint": "fb3db3503a577a7d"
+   "fingerprint": "fb3db3503a577a7d",
+   "deep": "f46e9a796b877c60"
   },
   {
    "label": "QO",
@@ -488,7 +540,8 @@
    "anchor": [
     "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedChannelPlugins\",\"allowedProviders\"]"
    ],
-   "fingerprint": "ee82bd5e4ef85248"
+   "fingerprint": "ee82bd5e4ef85248",
+   "deep": "720a771543cf2e3f"
   },
   {
    "label": "nv",
@@ -497,7 +550,8 @@
    "anchor": [
     "[\"awsPairs\",\"ripgrep\"]"
    ],
-   "fingerprint": "4b631a04f1d63ac3"
+   "fingerprint": "4b631a04f1d63ac3",
+   "deep": "6f65f98e2e7689b1"
   },
   {
    "label": "ev",
@@ -506,7 +560,8 @@
    "anchor": [
     "modelOverrides!==void 0)"
    ],
-   "fingerprint": "0a1590614d4275e0"
+   "fingerprint": "0a1590614d4275e0",
+   "deep": "c3d988234dbfc329"
   },
   {
    "label": "mp",
@@ -517,7 +572,8 @@
      "ref": "nv"
     }
    ],
-   "fingerprint": "81fcca895032088b"
+   "fingerprint": "81fcca895032088b",
+   "deep": "42b7838a994d486e"
   },
   {
    "label": "eR",
@@ -526,7 +582,8 @@
    "anchor": [
     "\"awsPairs\"&&Array.isArray"
    ],
-   "fingerprint": "834c3d077d57795c"
+   "fingerprint": "834c3d077d57795c",
+   "deep": "a8ced09c6c3f7b77"
   },
   {
    "label": "LO",
@@ -535,7 +592,8 @@
    "anchor": [
     "-1));if(Number.isFinite("
    ],
-   "fingerprint": "f2f41069fcc0e31e"
+   "fingerprint": "f2f41069fcc0e31e",
+   "deep": "3b848fe119c8b7ac"
   },
   {
    "label": "ev (0.3.350)",
@@ -544,7 +602,8 @@
    "anchor": [
     ".trim()===\"\")continue;if"
    ],
-   "fingerprint": "b76da6402351e895"
+   "fingerprint": "b76da6402351e895",
+   "deep": "b40e0a7918d3c0c7"
   },
   {
    "label": "Zi",
@@ -553,7 +612,8 @@
    "anchor": [
     "managed-settings.d read failed: "
    ],
-   "fingerprint": "a9fc89402da34a94"
+   "fingerprint": "a9fc89402da34a94",
+   "deep": "bcdc6ab53473095c"
   },
   {
    "label": "Jl",
@@ -562,7 +622,8 @@
    "anchor": [
     "\" was ignored in "
    ],
-   "fingerprint": "0531e42e4585352a"
+   "fingerprint": "0531e42e4585352a",
+   "deep": "dd43ff2104105e99"
   },
   {
    "label": "ky",
@@ -571,7 +632,8 @@
    "anchor": [
     ".lastIndexOf(\"@\")+1))==="
    ],
-   "fingerprint": "2ab41df8771474f4"
+   "fingerprint": "2ab41df8771474f4",
+   "deep": "46137e7bf890a825"
   },
   {
    "label": "pk",
@@ -580,7 +642,8 @@
    "anchor": [
     "That substitute is not applied: \""
    ],
-   "fingerprint": "c7548da0f974d359"
+   "fingerprint": "c7548da0f974d359",
+   "deep": "e80216a9d58e3e0a"
   },
   {
    "label": "tf",
@@ -590,7 +653,8 @@
     ".CLAUDE_CODE_ENTRYPOINT;return",
     "!==void 0&&"
    ],
-   "fingerprint": "cc6cfe83df3972ea"
+   "fingerprint": "cc6cfe83df3972ea",
+   "deep": "f862ecdf7c5eacd0"
   },
   {
    "label": "Xl",
@@ -599,7 +663,8 @@
    "anchor": [
     "===\"unverified\")return!0"
    ],
-   "fingerprint": "1be20e0a012e8981"
+   "fingerprint": "1be20e0a012e8981",
+   "deep": "f05c62b06a987895"
   },
   {
    "label": "xu",
@@ -608,7 +673,8 @@
    "anchor": [
     ",posix:!0,euid:"
    ],
-   "fingerprint": "e44f5ba54c6328a2"
+   "fingerprint": "e44f5ba54c6328a2",
+   "deep": "4246dd7fddd4a743"
   },
   {
    "label": "ah",
@@ -617,7 +683,8 @@
    "anchor": [
     "\"outside\""
    ],
-   "fingerprint": "e64b48ce2ff0124c"
+   "fingerprint": "e64b48ce2ff0124c",
+   "deep": "b5ccd908da949e56"
   },
   {
    "label": "up",
@@ -626,7 +693,8 @@
    "anchor": [
     "policy.writableNow??=new"
    ],
-   "fingerprint": "4394e78816eee1fc"
+   "fingerprint": "4394e78816eee1fc",
+   "deep": "4cfc509d2abc2882"
   },
   {
    "label": "uh",
@@ -635,7 +703,8 @@
    "anchor": [
     "?.isSymbolicLink()){let"
    ],
-   "fingerprint": "49e4bd58a66ac223"
+   "fingerprint": "49e4bd58a66ac223",
+   "deep": "efac42b9e8c22a45"
   },
   {
    "label": "yO",
@@ -644,7 +713,8 @@
    "anchor": [
     ".managedFileProtections,"
    ],
-   "fingerprint": "aa1ffcb6293ce38a"
+   "fingerprint": "aa1ffcb6293ce38a",
+   "deep": "338bdbcc5e33c7d7"
   },
   {
    "label": "ch",
@@ -653,7 +723,8 @@
    "anchor": [
     "],groups:()=>[...process"
    ],
-   "fingerprint": "bf1e0574c0965ac6"
+   "fingerprint": "bf1e0574c0965ac6",
+   "deep": "1a0cf3baee855116"
   },
   {
    "label": "mo",
@@ -662,7 +733,8 @@
    "anchor": [
     ".mode&2)!==0)return!0;if"
    ],
-   "fingerprint": "c7866df507653b28"
+   "fingerprint": "c7866df507653b28",
+   "deep": "25200eab66326fee"
   },
   {
    "label": "Mu",
@@ -671,7 +743,8 @@
    "anchor": [
     ".W_OK),\"yes\"}catch("
    ],
-   "fingerprint": "1ec9b0660a1d395a"
+   "fingerprint": "1ec9b0660a1d395a",
+   "deep": "986c954361cf831d"
   },
   {
    "label": "dh",
@@ -680,7 +753,8 @@
    "anchor": [
     ":case\"EPERM\":case\"EROFS\""
    ],
-   "fingerprint": "1b3ca682c2b9deeb"
+   "fingerprint": "1b3ca682c2b9deeb",
+   "deep": "8377c941f8c58fbb"
   },
   {
    "label": "wu",
@@ -689,7 +763,8 @@
    "anchor": [
     ":\"networkJunction\",path:"
    ],
-   "fingerprint": "d0a23abdfc8bc11c"
+   "fingerprint": "d0a23abdfc8bc11c",
+   "deep": "0d019dbef9fade6f"
   },
   {
    "label": "po",
@@ -701,7 +776,8 @@
     },
     "{return"
    ],
-   "fingerprint": "06f71835aaeca0d5"
+   "fingerprint": "06f71835aaeca0d5",
+   "deep": "8b3af1b4ead86766"
   },
   {
    "label": "fn",
@@ -710,7 +786,8 @@
    "anchor": [
     ".kind===\"lstat\")return"
    ],
-   "fingerprint": "3f2f028ae953b68d"
+   "fingerprint": "3f2f028ae953b68d",
+   "deep": "778d8e2b60fe14f2"
   },
   {
    "label": "Ku",
@@ -719,7 +796,8 @@
    "anchor": [
     "\"enable\""
    ],
-   "fingerprint": "8b8f63814f14d904"
+   "fingerprint": "8b8f63814f14d904",
+   "deep": "361428d9e688c1b2"
   },
   {
    "label": "Ly",
@@ -728,7 +806,8 @@
    "anchor": [
     ",void 0);for(let{path:"
    ],
-   "fingerprint": "56cae1620c3f2375"
+   "fingerprint": "56cae1620c3f2375",
+   "deep": "9baf09aa04193a66"
   },
   {
    "label": "uy",
@@ -737,7 +816,8 @@
    "anchor": [
     "\"disableReplyCheck\""
    ],
-   "fingerprint": "3ddef4b4a54f6afc"
+   "fingerprint": "3ddef4b4a54f6afc",
+   "deep": "2388bb74644bb145"
   },
   {
    "label": "rL",
@@ -746,7 +826,8 @@
    "anchor": [
     "[\"allowedMcpServers\",\"deniedMcpServers\",\"allowManagedMcpServersOnly\",\"disabledMcpjsonServers\",\"allowManagedHooksOnly\",\"allowedHttpHookUrls\",\"strictKnownMarketplaces\",\"allowedMarketplaces\",\"blockedMarketplaces\",\"strictPluginOnlyCustomization\",\"availableModels\",\"enforceAvailableModels\",\"availableModelsMatch\",\"deniedModels\",\"allowedProviders\"]"
    ],
-   "fingerprint": "4bf41d78f9ee596b"
+   "fingerprint": "4bf41d78f9ee596b",
+   "deep": "feb34cd0c8d0c4bf"
   },
   {
    "label": "py",
@@ -755,7 +836,8 @@
    "anchor": [
     "[\"accessKeyIdVar\",\"secretAccessKeyVar\",\"sessionTokenVar\"]"
    ],
-   "fingerprint": "da1b176b27acda3d"
+   "fingerprint": "da1b176b27acda3d",
+   "deep": "75463f95656f1148"
   },
   {
    "label": "Mr",
@@ -764,7 +846,8 @@
    "anchor": [
     "===\"false\"?!1:"
    ],
-   "fingerprint": "7a3f8d8c0002433c"
+   "fingerprint": "7a3f8d8c0002433c",
+   "deep": "c29d333f42768563"
   },
   {
    "label": "ks (0.3.350)",
@@ -776,7 +859,8 @@
     },
     "return Object.keys"
    ],
-   "fingerprint": "7214ed0ef4a55ec0"
+   "fingerprint": "7214ed0ef4a55ec0",
+   "deep": "1f86cf5825c1d5fd"
   },
   {
    "label": "LR",
@@ -785,7 +869,8 @@
    "anchor": [
     "MDM re-read for resolveSettings failed ("
    ],
-   "fingerprint": "f09cd1c21d08c4f9"
+   "fingerprint": "f09cd1c21d08c4f9",
+   "deep": "3a8c796275220313"
   },
   {
    "label": "la / Ki (0.3.350)",
@@ -794,7 +879,8 @@
    "anchor": [
     ", which the user account can write."
    ],
-   "fingerprint": "ccb8d0237c22cbb8"
+   "fingerprint": "ccb8d0237c22cbb8",
+   "deep": "4b2a77937d93721c"
   },
   {
    "label": "lD",
@@ -803,7 +889,8 @@
    "anchor": [
     ",Buffer.alloc(1),0,1,0),"
    ],
-   "fingerprint": "58a8afa40afa13d5"
+   "fingerprint": "58a8afa40afa13d5",
+   "deep": "feea2f03d8e98ecb"
   },
   {
    "label": "Al",
@@ -812,7 +899,8 @@
    "anchor": [
     "now();return new Promise"
    ],
-   "fingerprint": "03d3549c7d891df1"
+   "fingerprint": "03d3549c7d891df1",
+   "deep": "40d29c22bec9eb6b"
   },
   {
    "label": "MS",
@@ -821,7 +909,8 @@
    "anchor": [
     ".exitCode!==null}"
    ],
-   "fingerprint": "e1069d03e02d71c4"
+   "fingerprint": "e1069d03e02d71c4",
+   "deep": "47d958a16a2f0f4b"
   },
   {
    "label": "PR",
@@ -830,7 +919,8 @@
    "anchor": [
     "?.status===\"exited\"&&"
    ],
-   "fingerprint": "b896fb04e796cab6"
+   "fingerprint": "b896fb04e796cab6",
+   "deep": "7b9dd9582ac30e64"
   },
   {
    "label": "ou",
@@ -839,7 +929,8 @@
    "anchor": [
     "===null)return\"disarmed\""
    ],
-   "fingerprint": "00e3079e4bd13059"
+   "fingerprint": "00e3079e4bd13059",
+   "deep": "0afd22f7a770bd0a"
   },
   {
    "label": "gM",
@@ -848,7 +939,8 @@
    "anchor": [
     "void 0)return\"disarmed\";"
    ],
-   "fingerprint": "d869648de0b50cca"
+   "fingerprint": "d869648de0b50cca",
+   "deep": "a52ea6f4a8d54728"
   },
   {
    "label": "fM",
@@ -860,7 +952,8 @@
     },
     "&&await"
    ],
-   "fingerprint": "b61fbb8adbd8d279"
+   "fingerprint": "b61fbb8adbd8d279",
+   "deep": "66f7fa1677d496ce"
   },
   {
    "label": "wR",
@@ -869,7 +962,8 @@
    "anchor": [
     "MDM settings load completed in "
    ],
-   "fingerprint": "fb2d18ca8de9d4fc"
+   "fingerprint": "fb2d18ca8de9d4fc",
+   "deep": "dcafa9a629fc1afe"
   },
   {
    "label": "eM",
@@ -878,7 +972,8 @@
    "anchor": [
     "readOutcomes?.hkcu??null"
    ],
-   "fingerprint": "1a2bc18aa881d14c"
+   "fingerprint": "1a2bc18aa881d14c",
+   "deep": "2bc85b09a383eaf8"
   },
   {
    "label": "nM",
@@ -887,7 +982,8 @@
    "anchor": [
     "\"the per-user plist\""
    ],
-   "fingerprint": "315956e70ca92a57"
+   "fingerprint": "315956e70ca92a57",
+   "deep": "52297c4efa386ac6"
   },
   {
    "label": "$l (0.3.350)",
@@ -896,7 +992,8 @@
    "anchor": [
     "[ \\\\t]+REG_(?:EXPAND_)?SZ[ \\\\t]+([\\\\s\\\\S]*)"
    ],
-   "fingerprint": "5c8ef836e541cc26"
+   "fingerprint": "5c8ef836e541cc26",
+   "deep": "dfc1025c39aa8b08"
   },
   {
    "label": "_k",
@@ -905,7 +1002,8 @@
    "anchor": [
     ":\"didNotLoad\",removed:[]"
    ],
-   "fingerprint": "cb7fb719d1eb70ee"
+   "fingerprint": "cb7fb719d1eb70ee",
+   "deep": "4beafde34bf490b5"
   },
   {
    "label": "hE",
@@ -914,7 +1012,8 @@
    "anchor": [
     "new Set([\"remoteTools\",\"remoteControl\"])"
    ],
-   "fingerprint": "57bf8e48f2aa91fe"
+   "fingerprint": "57bf8e48f2aa91fe",
+   "deep": "975b701d9299f234"
   },
   {
    "label": "Vc",
@@ -923,7 +1022,8 @@
    "anchor": [
     "\" was present but not an object; treating its locks as their restrictive values ("
    ],
-   "fingerprint": "9c01f423a2c54780"
+   "fingerprint": "9c01f423a2c54780",
+   "deep": "94a5c971353f5fac"
   },
   {
    "label": "ks",
@@ -932,7 +1032,8 @@
    "anchor": [
     "(()=>new Map("
    ],
-   "fingerprint": "9d9ce9bc034df1c3"
+   "fingerprint": "9d9ce9bc034df1c3",
+   "deep": "80ac5ce03fdb3505"
   },
   {
    "label": "tu",
@@ -941,7 +1042,8 @@
    "anchor": [
     "0]===\"disableAllHooks\"||"
    ],
-   "fingerprint": "d6ce817b2ffadf76"
+   "fingerprint": "d6ce817b2ffadf76",
+   "deep": "dcb6c563ff8e52dc"
   },
   {
    "label": "il",
@@ -950,7 +1052,8 @@
    "anchor": [
     "}.`))return!0;return!1}"
    ],
-   "fingerprint": "a3f3e7d316fbe2fb"
+   "fingerprint": "a3f3e7d316fbe2fb",
+   "deep": "652e1835de0ec694"
   },
   {
    "label": "iu",
@@ -959,7 +1062,8 @@
    "anchor": [
     ".unwrap();return"
    ],
-   "fingerprint": "4745a6a4e535aed4"
+   "fingerprint": "4745a6a4e535aed4",
+   "deep": "4de36b05765b01f1"
   },
   {
    "label": "wI",
@@ -968,7 +1072,8 @@
    "anchor": [
     "\"sandbox.filesystem\""
    ],
-   "fingerprint": "44b7bb84aa1e3227"
+   "fingerprint": "44b7bb84aa1e3227",
+   "deep": "5c401a0397a8e6f0"
   },
   {
    "label": "tI",
@@ -977,7 +1082,8 @@
    "anchor": [
     "(\"@\");return{marketplace"
    ],
-   "fingerprint": "833c2d3c31fd6a38"
+   "fingerprint": "833c2d3c31fd6a38",
+   "deep": "83f91061c4a48fc5"
   },
   {
    "label": "LI",
@@ -986,7 +1092,8 @@
    "anchor": [
     "Invalid entry was ignored ("
    ],
-   "fingerprint": "e76f2fbe427a771b"
+   "fingerprint": "e76f2fbe427a771b",
+   "deep": "4900f425334b70b7"
   },
   {
    "label": "su",
@@ -995,7 +1102,8 @@
    "anchor": [
     "\" was withheld because "
    ],
-   "fingerprint": "0e502046eac514cd"
+   "fingerprint": "0e502046eac514cd",
+   "deep": "4820e516c45605ea"
   },
   {
    "label": "Kc",
@@ -1004,7 +1112,8 @@
    "anchor": [
     "\" was set to false; reading it as absent (the key's only value is \"disable\"). Remove the key instead."
    ],
-   "fingerprint": "dcef145a766047b0"
+   "fingerprint": "dcef145a766047b0",
+   "deep": "3f81f8cd8ece3885"
   },
   {
    "label": "UE",
@@ -1016,7 +1125,8 @@
     },
     "else"
    ],
-   "fingerprint": "5ab870a314c8c812"
+   "fingerprint": "5ab870a314c8c812",
+   "deep": "15a4eb5626eabcc3"
   },
   {
    "label": "ol",
@@ -1025,7 +1135,8 @@
    "anchor": [
     "\" was invalid; enforcing an empty allowlist ("
    ],
-   "fingerprint": "aae42df64bcf6ee0"
+   "fingerprint": "aae42df64bcf6ee0",
+   "deep": "893e358c83bbaa72"
   },
   {
    "label": "Fa",
@@ -1034,7 +1145,8 @@
    "anchor": [
     "\"Plugin ID must be in format: plugin@marketplace\""
    ],
-   "fingerprint": "57caccbbeb0dd795"
+   "fingerprint": "57caccbbeb0dd795",
+   "deep": "b3e232e0a4cdeb35"
   },
   {
    "label": "ru",
@@ -1043,7 +1155,8 @@
    "anchor": [
     ": regex does not compile; the entry cannot be enforced"
    ],
-   "fingerprint": "8497b137191789c1"
+   "fingerprint": "8497b137191789c1",
+   "deep": "c81c46b564919eaf"
   },
   {
    "label": "E_",
@@ -1052,7 +1165,8 @@
    "anchor": [
     "0}).includes(\"*\"))return"
    ],
-   "fingerprint": "b0d85f82e23aa457"
+   "fingerprint": "b0d85f82e23aa457",
+   "deep": "51752d434c8af6aa"
   },
   {
    "label": "Ft",
@@ -1061,7 +1175,8 @@
    "anchor": [
     "/^([A-Za-z0-9][A-Za-z0-9+.-]*):\\/\\//"
    ],
-   "fingerprint": "80bafde056b95809"
+   "fingerprint": "80bafde056b95809",
+   "deep": "3394fabdbbbc3fed"
   },
   {
    "label": "mn",
@@ -1070,7 +1185,8 @@
    "anchor": [
     "return decodeURIComponent"
    ],
-   "fingerprint": "a930988aa19cc174"
+   "fingerprint": "a930988aa19cc174",
+   "deep": "44612ae8c59210c8"
   },
   {
    "label": "ns",
@@ -1079,7 +1195,8 @@
    "anchor": [
     "/^[\\x00-\\x20]+/"
    ],
-   "fingerprint": "2dcec4e2d59ae4d2"
+   "fingerprint": "2dcec4e2d59ae4d2",
+   "deep": "c62e5fbbe875ab07"
   },
   {
    "label": "Ht",
@@ -1088,7 +1205,8 @@
    "anchor": [
     "===\"file\")return null;if"
    ],
-   "fingerprint": "bdc91976d584b634"
+   "fingerprint": "bdc91976d584b634",
+   "deep": "974e7ca1e09f328e"
   },
   {
    "label": "dm",
@@ -1098,7 +1216,8 @@
     ".length;while(",
     "-1]===\".\")"
    ],
-   "fingerprint": "1ecf25c146d6fcd0"
+   "fingerprint": "1ecf25c146d6fcd0",
+   "deep": "ac0a75edd65d7caa"
   },
   {
    "label": "_i",
@@ -1107,7 +1226,8 @@
    "anchor": [
     "replace(/[\\t\\n\\r]/g,\"\")."
    ],
-   "fingerprint": "b3a8df52ad14c124"
+   "fingerprint": "b3a8df52ad14c124",
+   "deep": "e6bddbd62b227e40"
   },
   {
    "label": "oc",
@@ -1116,7 +1236,8 @@
    "anchor": [
     "\"www.\""
    ],
-   "fingerprint": "944d9faf1f31f093"
+   "fingerprint": "944d9faf1f31f093",
+   "deep": "c348730624792d19"
   },
   {
    "label": "Cc",
@@ -1127,7 +1248,8 @@
      "ref": "nP"
     }
    ],
-   "fingerprint": "5d02fcf78971cf39"
+   "fingerprint": "5d02fcf78971cf39",
+   "deep": "9d596a6c988b1a2c"
   },
   {
    "label": "ir",
@@ -1138,7 +1260,8 @@
      "ref": "cm"
     }
    ],
-   "fingerprint": "40e59a8a84b9876e"
+   "fingerprint": "40e59a8a84b9876e",
+   "deep": "c9f6e5d76f35dfa5"
   },
   {
    "label": "Da",
@@ -1147,7 +1270,8 @@
    "anchor": [
     "return\"bitbucket\";return"
    ],
-   "fingerprint": "ccc72bbee5d7d321"
+   "fingerprint": "ccc72bbee5d7d321",
+   "deep": "d5fad369a025a0c8"
   },
   {
    "label": "sc",
@@ -1159,7 +1283,8 @@
     },
     "){let"
    ],
-   "fingerprint": "31399ad93e0eee41"
+   "fingerprint": "31399ad93e0eee41",
+   "deep": "af6f2bfb2d899917"
   },
   {
    "label": "__",
@@ -1168,7 +1293,8 @@
    "anchor": [
     "!==\"\").join(\"/\")}"
    ],
-   "fingerprint": "2c10a6a1e2eb3687"
+   "fingerprint": "2c10a6a1e2eb3687",
+   "deep": "96ce25db79a6ee3e"
   },
   {
    "label": "bc",
@@ -1177,7 +1303,8 @@
    "anchor": [
     ".length;for(;;){let"
    ],
-   "fingerprint": "6f910cef5928adca"
+   "fingerprint": "6f910cef5928adca",
+   "deep": "15652ffdc7b95d38"
   },
   {
    "label": "um",
@@ -1186,7 +1313,8 @@
    "anchor": [
     "/^https?$/i"
    ],
-   "fingerprint": "d5ec35770f436418"
+   "fingerprint": "d5ec35770f436418",
+   "deep": "b734809d55e7f867"
   },
   {
    "label": "aP",
@@ -1195,7 +1323,8 @@
    "anchor": [
     "/\\.+$/"
    ],
-   "fingerprint": "69e19c11c18728f3"
+   "fingerprint": "69e19c11c18728f3",
+   "deep": "ba3838e30cfed5b6"
   },
   {
    "label": "rc",
@@ -1204,7 +1333,8 @@
    "anchor": [
     "/^(?:[^@]+@)?([^:]+):/"
    ],
-   "fingerprint": "a780df5efbfe264f"
+   "fingerprint": "a780df5efbfe264f",
+   "deep": "289a89a5871a5974"
   },
   {
    "label": "IE",
@@ -1213,7 +1343,8 @@
    "anchor": [
     ").omit({path:!0}).extend"
    ],
-   "fingerprint": "034a02f67303aca4"
+   "fingerprint": "034a02f67303aca4",
+   "deep": "1a083930ea537b24"
   },
   {
    "label": "Fs",
@@ -1222,7 +1353,8 @@
    "anchor": [
     ",{keepWholeFieldInvalid:"
    ],
-   "fingerprint": "f64c5899f51ed7ce"
+   "fingerprint": "f64c5899f51ed7ce",
+   "deep": "76a8dfeaf7e718cd"
   },
   {
    "label": "Si",
@@ -1231,7 +1363,8 @@
    "anchor": [
     "new Set([\"PreToolUse\",\"PermissionRequest\",\"PreSkillShellCommand\"])"
    ],
-   "fingerprint": "59df327457df1baa"
+   "fingerprint": "59df327457df1baa",
+   "deep": "4f277f56ed57968c"
   },
   {
    "label": "Zm",
@@ -1240,7 +1373,8 @@
    "anchor": [
     "\"modelSettings\""
    ],
-   "fingerprint": "dd590919b3b64336"
+   "fingerprint": "dd590919b3b64336",
+   "deep": "a646ae61829b017d"
   },
   {
    "label": "De",
@@ -1249,7 +1383,8 @@
    "anchor": [
     "\"UserPromptExpansion\""
    ],
-   "fingerprint": "9761b3feaab18aab"
+   "fingerprint": "9761b3feaab18aab",
+   "deep": "9e4855cc678f8f39"
   },
   {
    "label": "cl",
@@ -1258,7 +1393,8 @@
    "anchor": [
     "=>[\"strictKnownMarketplaces\""
    ],
-   "fingerprint": "78b97e05f3028e62"
+   "fingerprint": "78b97e05f3028e62",
+   "deep": "3778692384c9456e"
   },
   {
    "label": "Hs",
@@ -1267,7 +1403,8 @@
    "anchor": [
     ". Reduce the nesting under \""
    ],
-   "fingerprint": "52396a14b8c18275"
+   "fingerprint": "52396a14b8c18275",
+   "deep": "3b3c0fd268933771"
   },
   {
    "label": "ts",
@@ -1276,7 +1413,8 @@
    "anchor": [
     "\"settings document has too many objects to copy\""
    ],
-   "fingerprint": "a25c0ff1f3db6415"
+   "fingerprint": "a25c0ff1f3db6415",
+   "deep": "ff1871611387821d"
   },
   {
    "label": "vT",
@@ -1285,7 +1423,8 @@
    "anchor": [
     ".pop()){if(Array.isArray"
    ],
-   "fingerprint": "fafc8ed6f06cb74a"
+   "fingerprint": "fafc8ed6f06cb74a",
+   "deep": "30a6ed9d4d39d2f2"
   },
   {
    "label": "gE",
@@ -1294,7 +1433,8 @@
    "anchor": [
     "Object.freeze({type:"
    ],
-   "fingerprint": "83d79a65b71413d2"
+   "fingerprint": "83d79a65b71413d2",
+   "deep": "818cf1b201bab797"
   },
   {
    "label": "Gm",
@@ -1303,7 +1443,8 @@
    "anchor": [
     ".container:Object.values"
    ],
-   "fingerprint": "d0a788a8e203b588"
+   "fingerprint": "d0a788a8e203b588",
+   "deep": "4c325f7183702e35"
   },
   {
    "label": "bE",
@@ -1313,7 +1454,8 @@
     "!==\"object\"||Array.isArray(",
     "]===void 0)}"
    ],
-   "fingerprint": "56baf5c85bf9ada8"
+   "fingerprint": "56baf5c85bf9ada8",
+   "deep": "e56169bc63cd2c26"
   },
   {
    "label": "Ns",
@@ -1322,7 +1464,8 @@
    "anchor": [
     "\"customEndpoint\""
    ],
-   "fingerprint": "3703aeb3dd558c03"
+   "fingerprint": "3703aeb3dd558c03",
+   "deep": "622f60ba0fc33503"
   },
   {
    "label": "x_",
@@ -1331,7 +1474,8 @@
    "anchor": [
     "/^(?:[\\w+]+:\\/\\/)?([\\w.*:[\\]-]*[\\w.*\\]-])(?:[/?#]|$)/"
    ],
-   "fingerprint": "c4077913d5a01732"
+   "fingerprint": "c4077913d5a01732",
+   "deep": "7d81efc2db92f64e"
   },
   {
    "label": "F_",
@@ -1340,7 +1484,8 @@
    "anchor": [
     "\"maskDuplicates\""
    ],
-   "fingerprint": "134cc6ca2eadaf02"
+   "fingerprint": "134cc6ca2eadaf02",
+   "deep": "e3f376301fa3c773"
   },
   {
    "label": "U_",
@@ -1349,7 +1494,8 @@
    "anchor": [
     "\"maskClaims must name at least one non-empty claim — omit maskClaims for whole-token masking.\""
    ],
-   "fingerprint": "92af6154c73ead13"
+   "fingerprint": "92af6154c73ead13",
+   "deep": "8b8a4686ae052bc0"
   },
   {
    "label": "H_",
@@ -1358,7 +1504,8 @@
    "anchor": [
     "extract is not a valid regular expression: "
    ],
-   "fingerprint": "1eff643d37fa4f29"
+   "fingerprint": "1eff643d37fa4f29",
+   "deep": "f66d37d7dff1aa6e"
   },
   {
    "label": "Za",
@@ -1367,7 +1514,8 @@
    "anchor": [
     "return/^[A-Za-z0-9_-]+$/"
    ],
-   "fingerprint": "9f4d1370effa3f94"
+   "fingerprint": "9f4d1370effa3f94",
+   "deep": "a018888c9c29facf"
   },
   {
    "label": "Z_",
@@ -1376,7 +1524,8 @@
    "anchor": [
     "in Object.prototype&&"
    ],
-   "fingerprint": "eb5c77380226e44e"
+   "fingerprint": "eb5c77380226e44e",
+   "deep": "a1921d6aa27f0dc5"
   },
   {
    "label": "Rm",
@@ -1385,7 +1534,8 @@
    "anchor": [
     "/^https?:\\/\\/[^/\\\\]/i"
    ],
-   "fingerprint": "26089da9ad677c86"
+   "fingerprint": "26089da9ad677c86",
+   "deep": "fdcc7492c86dcc62"
   },
   {
    "label": "ka",
@@ -1396,7 +1546,8 @@
      "ref": "uc"
     }
    ],
-   "fingerprint": "aa3cb60be486a42d"
+   "fingerprint": "aa3cb60be486a42d",
+   "deep": "46a67a279f6a714a"
   },
   {
    "label": "wm",
@@ -1405,7 +1556,8 @@
    "anchor": [
     "\"--plugin-dir session plugins\""
    ],
-   "fingerprint": "d25eb3ac448b7804"
+   "fingerprint": "d25eb3ac448b7804",
+   "deep": "d52d53992d6f9216"
   },
   {
    "label": "Nm",
@@ -1414,7 +1566,8 @@
    "anchor": [
     ".toLowerCase()))return!1"
    ],
-   "fingerprint": "c92b575ac6fb9b4c"
+   "fingerprint": "c92b575ac6fb9b4c",
+   "deep": "4d1e4367c938ff2a"
   },
   {
    "label": "ym",
@@ -1423,7 +1576,8 @@
    "anchor": [
     "\".compute.internal\""
    ],
-   "fingerprint": "7a04b785cfc1f39e"
+   "fingerprint": "7a04b785cfc1f39e",
+   "deep": "cfdf5e045c96b126"
   },
   {
    "label": "fT",
@@ -1432,7 +1586,8 @@
    "anchor": [
     ".slice(12,16));return"
    ],
-   "fingerprint": "228eb1cc12f4b784"
+   "fingerprint": "228eb1cc12f4b784",
+   "deep": "c0b3fb993d7fcbb2"
   },
   {
    "label": "aI",
@@ -1441,7 +1596,8 @@
    "anchor": [
     "/^([A-Za-z]:)?\\\\$/"
    ],
-   "fingerprint": "fb00be82734eecc3"
+   "fingerprint": "fb00be82734eecc3",
+   "deep": "65b6ccf5e34678ee"
   },
   {
    "label": "sI",
@@ -1450,7 +1606,8 @@
    "anchor": [
     "/^\\/network\\/servers(\\/|$)/i"
    ],
-   "fingerprint": "535e412b488f1526"
+   "fingerprint": "535e412b488f1526",
+   "deep": "c80c8a8537b4d60e"
   },
   {
    "label": "$c",
@@ -1459,7 +1616,8 @@
    "anchor": [
     "\"Malformed Tool(content) rule\""
    ],
-   "fingerprint": "63b86229cfdb6620"
+   "fingerprint": "63b86229cfdb6620",
+   "deep": "e1fdcb0c1242dff9"
   },
   {
    "label": "ii",
@@ -1468,7 +1626,8 @@
    "anchor": [
     "\"bare\""
    ],
-   "fingerprint": "b77a6bfb5fc46c7d"
+   "fingerprint": "b77a6bfb5fc46c7d",
+   "deep": "610bc5a2904e4492"
   },
   {
    "label": "si",
@@ -1477,7 +1636,8 @@
    "anchor": [
     "();return Object.hasOwn("
    ],
-   "fingerprint": "4bdeccff73aeb415"
+   "fingerprint": "4bdeccff73aeb415",
+   "deep": "7d53a4c650c73a83"
   },
   {
    "label": "Ni",
@@ -1486,7 +1646,8 @@
    "anchor": [
     "toolName:void 0}:null}if"
    ],
-   "fingerprint": "c698faa0aca80e4f"
+   "fingerprint": "c698faa0aca80e4f",
+   "deep": "d5f178161b6158d1"
   },
   {
    "label": "ga",
@@ -1495,7 +1656,8 @@
    "anchor": [
     "toolName)return{toolName"
    ],
-   "fingerprint": "7be8f65862e60f3e"
+   "fingerprint": "7be8f65862e60f3e",
+   "deep": "eef771ae1d358219"
   },
   {
    "label": "jP",
@@ -1505,7 +1667,8 @@
     "function",
     ",\"(\")!=="
    ],
-   "fingerprint": "3eff709263f9d887"
+   "fingerprint": "3eff709263f9d887",
+   "deep": "2d66518c9e703f33"
   },
   {
    "label": "WP",
@@ -1514,7 +1677,8 @@
    "anchor": [
     "/^\\s*(?!https?:\\/\\/|[a-z]:\\\\)[\\w.-]+\\s*:\\s*\\S/i"
    ],
-   "fingerprint": "d0b92395054f0819"
+   "fingerprint": "d0b92395054f0819",
+   "deep": "491735b8f3c3373b"
   },
   {
    "label": "Yp",
@@ -1523,7 +1687,8 @@
    "anchor": [
     "\" value was ignored. Use only \""
    ],
-   "fingerprint": "9fcb1d8f10a8f1cc"
+   "fingerprint": "9fcb1d8f10a8f1cc",
+   "deep": "575ec30f648857e2"
   },
   {
    "label": "EN",
@@ -1532,7 +1697,8 @@
    "anchor": [
     ").includes(null))return;"
    ],
-   "fingerprint": "cc4874db86337d45"
+   "fingerprint": "cc4874db86337d45",
+   "deep": "36184d561ec9f14a"
   },
   {
    "label": "zN",
@@ -1542,7 +1708,8 @@
     "))return;for(let",
     "===\"string\"&&"
    ],
-   "fingerprint": "93e1381010107617"
+   "fingerprint": "93e1381010107617",
+   "deep": "133dbc9885a5f74a"
   },
   {
    "label": "BN",
@@ -1551,7 +1718,8 @@
    "anchor": [
     ".disableDeepLinkRegistration"
    ],
-   "fingerprint": "f6be7b88f5e808e1"
+   "fingerprint": "f6be7b88f5e808e1",
+   "deep": "c136b5e7501d0f73"
   },
   {
    "label": "pN",
@@ -1560,7 +1728,8 @@
    "anchor": [
     "PreToolUse/PermissionRequest hooks are declared outside \"hooks\" (at the top level or under another key) — "
    ],
-   "fingerprint": "946ba72a4226951e"
+   "fingerprint": "946ba72a4226951e",
+   "deep": "24ed733c84a24652"
   },
   {
    "label": "PN",
@@ -1569,7 +1738,8 @@
    "anchor": [
     ".crossSessionInbound;if("
    ],
-   "fingerprint": "dfb6f49000b53915"
+   "fingerprint": "dfb6f49000b53915",
+   "deep": "2deb24a8d377af34"
   },
   {
    "label": "UN",
@@ -1578,7 +1748,8 @@
    "anchor": [
     " (its only key is \"shareHostProfile\")"
    ],
-   "fingerprint": "5c96667bbea5e331"
+   "fingerprint": "5c96667bbea5e331",
+   "deep": "b7067c824588e0d2"
   },
   {
    "label": "xN",
@@ -1587,7 +1758,8 @@
    "anchor": [
     "\"teammateMode\" must be one of "
    ],
-   "fingerprint": "c99d356ad1364e0c"
+   "fingerprint": "c99d356ad1364e0c",
+   "deep": "6647309643e620a7"
   },
   {
    "label": "mN",
@@ -1596,7 +1768,8 @@
    "anchor": [
     "\" must be an array; received "
    ],
-   "fingerprint": "a1ab6ab554473560"
+   "fingerprint": "a1ab6ab554473560",
+   "deep": "8d3c3baa047f12c2"
   },
   {
    "label": "lN",
@@ -1605,7 +1778,8 @@
    "anchor": [
     "Invalid permission rule \""
    ],
-   "fingerprint": "f84def47f857d2d5"
+   "fingerprint": "f84def47f857d2d5",
+   "deep": "3f0f877b17f881c8"
   },
   {
    "label": "AN",
@@ -1614,7 +1788,8 @@
    "anchor": [
     "\" must match the settings source name \""
    ],
-   "fingerprint": "d1b0c04deb5c1ce4"
+   "fingerprint": "d1b0c04deb5c1ce4",
+   "deep": "ab967d34125950e8"
   },
   {
    "label": "CN",
@@ -1623,7 +1798,8 @@
    "anchor": [
     ".replaceBuiltInOptions"
    ],
-   "fingerprint": "e1f64556c87ff8bd"
+   "fingerprint": "e1f64556c87ff8bd",
+   "deep": "6f285e4681f8c43e"
   },
   {
    "label": "bN",
@@ -1632,7 +1808,8 @@
    "anchor": [
     "Invalid pricing row was ignored ("
    ],
-   "fingerprint": "2538f469f2742e03"
+   "fingerprint": "2538f469f2742e03",
+   "deep": "a953d3a05c48173a"
   },
   {
    "label": "fN",
@@ -1641,7 +1818,8 @@
    "anchor": [
     "; entry ignored. Valid types: "
    ],
-   "fingerprint": "86432d07255a5669"
+   "fingerprint": "86432d07255a5669",
+   "deep": "c339d9d11ef24338"
   },
   {
    "label": "qm",
@@ -1650,7 +1828,8 @@
    "anchor": [
     "))return!1;return Object"
    ],
-   "fingerprint": "c864d83c34e3194b"
+   "fingerprint": "c864d83c34e3194b",
+   "deep": "27f480789a13274e"
   },
   {
    "label": "Ma",
@@ -1659,7 +1838,8 @@
    "anchor": [
     ")return!1;if(!(\"matcher\""
    ],
-   "fingerprint": "94497a6437446e3c"
+   "fingerprint": "94497a6437446e3c",
+   "deep": "6f5f79a7eb7c1cf9"
   },
   {
    "label": "rs",
@@ -1668,7 +1848,8 @@
    "anchor": [
     "!==\"object\")return!1;if("
    ],
-   "fingerprint": "ee7d41b106381192"
+   "fingerprint": "ee7d41b106381192",
+   "deep": "33b1ddb6220c5f65"
   },
   {
    "label": "yc",
@@ -1677,7 +1858,8 @@
    "anchor": [
     "return!0;if(Array.isArray"
    ],
-   "fingerprint": "ff73eb30e51ab9c4"
+   "fingerprint": "ff73eb30e51ab9c4",
+   "deep": "f4155ede22fb48c3"
   },
   {
    "label": "uN",
@@ -1686,7 +1868,8 @@
    "anchor": [
     ".array)if(Array.isArray("
    ],
-   "fingerprint": "f18c8078d4927046"
+   "fingerprint": "f18c8078d4927046",
+   "deep": "0c88ee7d7e547387"
   },
   {
    "label": "Qm",
@@ -1695,7 +1878,8 @@
    "anchor": [
     "Invalid hook matcher ("
    ],
-   "fingerprint": "ed5bb136bee4ae53"
+   "fingerprint": "ed5bb136bee4ae53",
+   "deep": "da6f77f3ada922e1"
   },
   {
    "label": "zo (0.3.350) / Gn / wn / Jo / Es / kt / rn / Bp / $p / dd / Wp / ni",
@@ -1704,7 +1888,8 @@
    "anchor": [
     "\"unconfirmed\""
    ],
-   "fingerprint": "70fa13241d99071e"
+   "fingerprint": "70fa13241d99071e",
+   "deep": "9a326fbf9ae831d5"
   },
   {
    "label": "gq (0.3.350)",
@@ -1713,7 +1898,8 @@
    "anchor": [
     "\"registry\""
    ],
-   "fingerprint": "2bea368df962da42"
+   "fingerprint": "2bea368df962da42",
+   "deep": "77f24dac1e52c039"
   },
   {
    "label": "gd",
@@ -1722,7 +1908,8 @@
    "anchor": [
     "/^[ \\t\\n\\v\\f\\r]*[+-]?\\d+$/"
    ],
-   "fingerprint": "57db2a3a1b9e106c"
+   "fingerprint": "57db2a3a1b9e106c",
+   "deep": "827e77164406ace3"
   },
   {
    "label": "pd",
@@ -1731,7 +1918,8 @@
    "anchor": [
     "ssh://["
    ],
-   "fingerprint": "29f7f04e3256ed2e"
+   "fingerprint": "29f7f04e3256ed2e",
+   "deep": "411a7f7d6ad00633"
   },
   {
    "label": "fd",
@@ -1740,7 +1928,8 @@
    "anchor": [
     "+1);return{open:"
    ],
-   "fingerprint": "a09e3339a25dc9d0"
+   "fingerprint": "a09e3339a25dc9d0",
+   "deep": "7fae79c0f9ba2947"
   },
   {
    "label": "SE",
@@ -1749,7 +1938,8 @@
    "anchor": [
     "\"failed validation\"}`}),"
    ],
-   "fingerprint": "f7bb8ef541b0a75f"
+   "fingerprint": "f7bb8ef541b0a75f",
+   "deep": "b6ca46bb1e5a5148"
   },
   {
    "label": "EE",
@@ -1758,7 +1948,8 @@
    "anchor": [
     "'Every entry of \"blockedMarketplaces\" was invalid; none of them can be enforced until it is fixed.'"
    ],
-   "fingerprint": "eabe87a7058e1bb2"
+   "fingerprint": "eabe87a7058e1bb2",
+   "deep": "1f92dac5a2858006"
   },
   {
    "label": "ml",
@@ -1767,7 +1958,8 @@
    "anchor": [
     ".dropped.filter(({key:"
    ],
-   "fingerprint": "4bddaf54d1a8fb40"
+   "fingerprint": "4bddaf54d1a8fb40",
+   "deep": "3f4e276a594a5d80"
   },
   {
    "label": "g_",
@@ -1776,7 +1968,8 @@
    "anchor": [
     "){try{return new RegExp("
    ],
-   "fingerprint": "148e9905dd9c816d"
+   "fingerprint": "148e9905dd9c816d",
+   "deep": "4066b946814cc48d"
   },
   {
    "label": "Hu",
@@ -1785,7 +1978,8 @@
    "anchor": [
     "\"opaque-except-devices\""
    ],
-   "fingerprint": "40f1d78ccc1e0c82"
+   "fingerprint": "40f1d78ccc1e0c82",
+   "deep": "5bf6223f94bf520e"
   },
   {
    "label": "Sb (0.3.350)",
@@ -1794,7 +1988,8 @@
    "anchor": [
     "[\"policyHelper\",\"policyHelpers\"]"
    ],
-   "fingerprint": "3fb8591d19193707"
+   "fingerprint": "3fb8591d19193707",
+   "deep": "22db61ece196f253"
   },
   {
    "label": "uc",
@@ -1803,7 +1998,8 @@
    "anchor": [
     "\"claude-for-financial-services\""
    ],
-   "fingerprint": "0682d479630e84d2"
+   "fingerprint": "0682d479630e84d2",
+   "deep": "5cdaa6b3e506d1c1"
   },
   {
    "label": "bm",
@@ -1812,7 +2008,8 @@
    "anchor": [
     "\"claude-plugins-community\""
    ],
-   "fingerprint": "50dbf9e9dbaeabc6"
+   "fingerprint": "50dbf9e9dbaeabc6",
+   "deep": "42f290d212a71f6e"
   },
   {
    "label": "_T",
@@ -1821,7 +2018,8 @@
    "anchor": [
     "\"claude-plugin-directory\""
    ],
-   "fingerprint": "b1b23de8af8a0691"
+   "fingerprint": "b1b23de8af8a0691",
+   "deep": "fc91d1122000fee4"
   },
   {
    "label": "Cm",
@@ -1830,7 +2028,8 @@
    "anchor": [
     "\"healthcare\""
    ],
-   "fingerprint": "8829a2ffdd616170"
+   "fingerprint": "8829a2ffdd616170",
+   "deep": "3d3c181139f513ff"
   },
   {
    "label": "mT",
@@ -1839,7 +2038,8 @@
    "anchor": [
     "\"anthropic-plugin-directory\""
    ],
-   "fingerprint": "f49e45d4171fca60"
+   "fingerprint": "f49e45d4171fca60",
+   "deep": "a73dd806167a961e"
   },
   {
    "label": "Yl",
@@ -1848,7 +2048,8 @@
    "anchor": [
     ",\"proxyAuthHelper\"]"
    ],
-   "fingerprint": "e7a7f8ef569c45c8"
+   "fingerprint": "e7a7f8ef569c45c8",
+   "deep": "a92c6b3e508c2e57"
   },
   {
    "label": "Vl",
@@ -1857,7 +2058,8 @@
    "anchor": [
     "[\"apiKeyHelper\",\"awsAuthRefresh\",\"awsCredentialExport\",\"gcpAuthRefresh\"]"
    ],
-   "fingerprint": "11ba84053fcd8a96"
+   "fingerprint": "11ba84053fcd8a96",
+   "deep": "54039c2b8826a8b6"
   },
   {
    "label": "lo",
@@ -1866,7 +2068,8 @@
    "anchor": [
     "\"github.com\""
    ],
-   "fingerprint": "a4984c280151b998"
+   "fingerprint": "a4984c280151b998",
+   "deep": "eb4fc8cbb1a16b4f"
   },
   {
    "label": "nP",
@@ -1875,7 +2078,8 @@
    "anchor": [
     "\"ssh.github.com\""
    ],
-   "fingerprint": "3de3f57c1b0aa842"
+   "fingerprint": "3de3f57c1b0aa842",
+   "deep": "e6a646986e5061b1"
   },
   {
    "label": "cm",
@@ -1887,7 +2091,8 @@
     },
     ")==="
    ],
-   "fingerprint": "90565d98330a4f81"
+   "fingerprint": "90565d98330a4f81",
+   "deep": "5b299f5905fac730"
   },
   {
    "label": "FO",
@@ -1898,7 +2103,8 @@
      "ref": "_k"
     }
    ],
-   "fingerprint": "40853337287b9103"
+   "fingerprint": "40853337287b9103",
+   "deep": "3b9b1359d06e8bf3"
   },
   {
    "label": "B",
@@ -1907,7 +2113,8 @@
    "anchor": [
     "/^[\\\\/]{2}/"
    ],
-   "fingerprint": "668269aa4d33213f"
+   "fingerprint": "668269aa4d33213f",
+   "deep": "6faaaf4f52c62b88"
   },
   {
    "label": "Bt",
@@ -1916,7 +2123,8 @@
    "anchor": [
     "\"win32\")return!1;return"
    ],
-   "fingerprint": "907ef696fbf190f0"
+   "fingerprint": "907ef696fbf190f0",
+   "deep": "e92b297d23a5f2e8"
   },
   {
    "label": "ir (darwin)",
@@ -1925,7 +2133,8 @@
    "anchor": [
     "\"darwin\")return!1;return"
    ],
-   "fingerprint": "a98f5774278025bf"
+   "fingerprint": "a98f5774278025bf",
+   "deep": "e3d9c8eb6e5e7b0f"
   },
   {
    "label": "Ne",
@@ -1934,7 +2143,8 @@
    "anchor": [
     "/^\\.(?:vol|file|nofollow|resolve)$/i"
    ],
-   "fingerprint": "1e7f981130eca7a6"
+   "fingerprint": "1e7f981130eca7a6",
+   "deep": "c5c5dbef02153d09"
   },
   {
    "label": "zr (URL escapes)",
@@ -1943,7 +2153,8 @@
    "anchor": [
     "/%([0-9A-Fa-f]{2})/g"
    ],
-   "fingerprint": "efd2fc53369db4f3"
+   "fingerprint": "efd2fc53369db4f3",
+   "deep": "8f105dbf3df78d16"
   },
   {
    "label": "qo (netpath)",
@@ -1953,7 +2164,8 @@
     ".includes(\"??\")&&",
     "){return"
    ],
-   "fingerprint": "55e9ba2cb42e3e7a"
+   "fingerprint": "55e9ba2cb42e3e7a",
+   "deep": "614d6dfe68f592fb"
   },
   {
    "label": "Ee",
@@ -1962,7 +2174,8 @@
    "anchor": [
     "0&&!(process.platform==="
    ],
-   "fingerprint": "5499264633c8caf7"
+   "fingerprint": "5499264633c8caf7",
+   "deep": "2f9b56f13f59397c"
   },
   {
    "label": "up (netpath)",
@@ -1971,7 +2184,8 @@
    "anchor": [
     "/^\\.{0,2}[. ]*$/"
    ],
-   "fingerprint": "7f32d84a8115e1df"
+   "fingerprint": "7f32d84a8115e1df",
+   "deep": "6a8b059f024d6c0e"
   },
   {
    "label": "yl",
@@ -1980,7 +2194,8 @@
    "anchor": [
     "/[\\u200c-\\u200f\\u202a-\\u202e\\u206a-\\u206f\\ufeff]/g"
    ],
-   "fingerprint": "3144c24139f2ebef"
+   "fingerprint": "3144c24139f2ebef",
+   "deep": "d3bf33fc3799ef31"
   },
   {
    "label": "_l",
@@ -1989,7 +2204,8 @@
    "anchor": [
     "\"servers\""
    ],
-   "fingerprint": "0a9c2777459d0b7d"
+   "fingerprint": "0a9c2777459d0b7d",
+   "deep": "3f923cee3c38cf9d"
   },
   {
    "label": "zo (netpath)",
@@ -1998,7 +2214,8 @@
    "anchor": [
     "(\"/\"))return null;if("
    ],
-   "fingerprint": "98c3ff2ce1883545"
+   "fingerprint": "98c3ff2ce1883545",
+   "deep": "c332c4f98aaf0bd3"
   },
   {
    "label": "se",
@@ -2010,7 +2227,8 @@
     },
     ")!=="
    ],
-   "fingerprint": "cd43df7f2f725e69"
+   "fingerprint": "cd43df7f2f725e69",
+   "deep": "8b53d8857cbaa5b2"
   },
   {
    "label": "sr",
@@ -2019,7 +2237,8 @@
    "anchor": [
     "(\"/\"))return null;let"
    ],
-   "fingerprint": "d2f1aeb5f7e4ad70"
+   "fingerprint": "d2f1aeb5f7e4ad70",
+   "deep": "76b355e2502812bb"
   },
   {
    "label": "Yt",
@@ -2028,7 +2247,8 @@
    "anchor": [
     "startsWith(\"/\"))return!1;if"
    ],
-   "fingerprint": "7db2971cc59c342f"
+   "fingerprint": "7db2971cc59c342f",
+   "deep": "d2cea0c7ae48c816"
   },
   {
    "label": "vn",
@@ -2037,7 +2257,8 @@
    "anchor": [
     "0].toLowerCase()===\"net\""
    ],
-   "fingerprint": "d49f75df764af5ec"
+   "fingerprint": "d49f75df764af5ec",
+   "deep": "538f15328a36b499"
   },
   {
    "label": "wt",
@@ -2046,7 +2267,8 @@
    "anchor": [
     "/(^|[\\\\/])\\.{1,2}[. ]*([\\\\/]|$)/"
    ],
-   "fingerprint": "e263e6e9197ec9e3"
+   "fingerprint": "e263e6e9197ec9e3",
+   "deep": "992f6755756e0156"
   },
   {
    "label": "nf",
@@ -2055,7 +2277,8 @@
    "anchor": [
     "/^(?:[A-Za-z]:(?![\\\\/])|[\\\\/](?![\\\\/]))/"
    ],
-   "fingerprint": "5ee792c06bb26c1c"
+   "fingerprint": "5ee792c06bb26c1c",
+   "deep": "848c66408e3b4e99"
   },
   {
    "label": "sa (netpath)",
@@ -2064,7 +2287,8 @@
    "anchor": [
     "/\\/+$/"
    ],
-   "fingerprint": "b730c071190c4098"
+   "fingerprint": "b730c071190c4098",
+   "deep": "09e8ea8e9318ea0b"
   },
   {
    "label": "Mu (netpath)",
@@ -2076,7 +2300,8 @@
     },
     ",[]"
    ],
-   "fingerprint": "602264c7bf61d743"
+   "fingerprint": "602264c7bf61d743",
+   "deep": "7276e1d99c7ab23e"
   },
   {
    "label": "ss",
@@ -2085,7 +2310,8 @@
    "anchor": [
     "===\"..\")){if("
    ],
-   "fingerprint": "073b5c4918fae144"
+   "fingerprint": "073b5c4918fae144",
+   "deep": "9ea415457dafb04b"
   },
   {
    "label": "Fu",
@@ -2096,7 +2322,8 @@
      "ref": "ef"
     }
    ],
-   "fingerprint": "36cb4cf3833faad5"
+   "fingerprint": "36cb4cf3833faad5",
+   "deep": "b3a069674c2077ea"
   },
   {
    "label": "ef",
@@ -2105,7 +2332,8 @@
    "anchor": [
     "/^\\/+/"
    ],
-   "fingerprint": "d008523183c3735b"
+   "fingerprint": "d008523183c3735b",
+   "deep": "d266d7c1667aeeba"
   },
   {
    "label": "ra",
@@ -2114,7 +2342,8 @@
    "anchor": [
     "/([\\\\/]+)/"
    ],
-   "fingerprint": "d82b9660eb37a1c1"
+   "fingerprint": "d82b9660eb37a1c1",
+   "deep": "3b03dc6f79384159"
   },
   {
    "label": "Iu",
@@ -2123,7 +2352,8 @@
    "anchor": [
     "?.unreadableAncestry!=="
    ],
-   "fingerprint": "1b5e8cfc4a29f2e4"
+   "fingerprint": "1b5e8cfc4a29f2e4",
+   "deep": "02508ca832a777f7"
   },
   {
    "label": "Ce",
@@ -2132,7 +2362,8 @@
    "anchor": [
     "\"\\x00unverified-ancestry\""
    ],
-   "fingerprint": "31936f8836ea8d59"
+   "fingerprint": "31936f8836ea8d59",
+   "deep": "f6b0e0c8f0bf7784"
   },
   {
    "label": "_t",
@@ -2141,7 +2372,8 @@
    "anchor": [
     "\"\\x00opaque-link-text\""
    ],
-   "fingerprint": "fc6c1b6b7c1c57d9"
+   "fingerprint": "fc6c1b6b7c1c57d9",
+   "deep": "2996281bbe40e6c1"
   },
   {
    "label": "Me",
@@ -2150,7 +2382,8 @@
    "anchor": [
     ".startsWith(\"\\\\\\\\?\\\\\")&&"
    ],
-   "fingerprint": "d3145feab50e03c3"
+   "fingerprint": "d3145feab50e03c3",
+   "deep": "cf1aaa14f8c354c4"
   },
   {
    "label": "ih",
@@ -2159,7 +2392,8 @@
    "anchor": [
     "literalLinkText:\"opaque\""
    ],
-   "fingerprint": "fe4cfa06ea555a48"
+   "fingerprint": "fe4cfa06ea555a48",
+   "deep": "7b81f365f3e85591"
   },
   {
    "label": "ol (netpath)",
@@ -2168,7 +2402,8 @@
    "anchor": [
     ".join(\"/\")}return null}"
    ],
-   "fingerprint": "9652ea97c38bcdc3"
+   "fingerprint": "9652ea97c38bcdc3",
+   "deep": "89448cc4de5bd6b4"
   },
   {
    "label": "sl",
@@ -2177,7 +2412,8 @@
    "anchor": [
     "()===\"network\")return!0}"
    ],
-   "fingerprint": "aa005f8a39a0ca97"
+   "fingerprint": "aa005f8a39a0ca97",
+   "deep": "e9bf4411a3992eaa"
   },
   {
    "label": "tn",
@@ -2186,7 +2422,8 @@
    "anchor": [
     "/(^|[\\\\/])\\.\\.([\\\\/]|$)/"
    ],
-   "fingerprint": "0096e5216d572c2b"
+   "fingerprint": "0096e5216d572c2b",
+   "deep": "b328baa6a6f34a56"
   },
   {
    "label": "tf (netpath)",
@@ -2195,7 +2432,8 @@
    "anchor": [
     "/^(?:\\.\\.?(?:[\\\\/]+|$))+/"
    ],
-   "fingerprint": "ea89954662bcc0b8"
+   "fingerprint": "ea89954662bcc0b8",
+   "deep": "7e0bc0706c0ce86b"
   },
   {
    "label": "sf",
@@ -2204,7 +2442,8 @@
    "anchor": [
     ".errno}:void 0)}}"
    ],
-   "fingerprint": "2047adb78800fb24"
+   "fingerprint": "2047adb78800fb24",
+   "deep": "89d2c6e27ac82397"
   },
   {
    "label": "MD",
@@ -2213,7 +2452,8 @@
    "anchor": [
     "()}case\"networkJunction\""
    ],
-   "fingerprint": "937aaab2b39bf359"
+   "fingerprint": "937aaab2b39bf359",
+   "deep": "8f0d5f9dde3aea64"
   }
  ]
 }

@@ -155,8 +155,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `parity/ported_sources.json` and `parity/check_ported_sources.mjs`: a
   fingerprint of each TS function and constant table that `src/alpha` ports by
   hand (240 entries, found in the bundle by a string or code anchor, not by
-  minified name). The check exits 3 naming each entry whose source changed,
-  is missing or is ambiguous; `--update` rewrites the baseline. The daily sync
+  minified name). Each entry also has a `deep` fingerprint over every
+  declaration it uses, transitively. The check exits 3 naming each entry whose
+  source or callees changed, or that is missing or ambiguous; `--against
+  <old-package-dir>` names the changed declarations; `--update` rewrites the
+  baseline. The daily sync
   runs it on every new TS version, so a change to hand-ported logic is noticed
   even when `sdk.d.ts` does not change. `parity/bundle.mjs` holds the acorn
   parsing and fingerprint code it shares with `extract_settings_schema.mjs`.

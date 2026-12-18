@@ -9,23 +9,29 @@
 // identifier-free piece of code in its source, or {"ref": <label>}, another
 // entry's declaration that it uses. Its `fingerprint` is that declaration's
 // syntax with every bound identifier renamed in order of appearance (global
-// names such as `process` kept). A declaration's own fingerprint does not
-// cover the functions it calls: each ported callee has its own entry.
+// names such as `process` kept). `deep` hashes the fingerprints of every
+// declaration it uses, transitively, so a change in a callee no entry names
+// is still caught.
 // `label` is the TS name the src/alpha comments cite (0.3.350 names where
 // a comment predates 0.3.352), `rust` the items that port it, `ts` its name
 // in the build the fingerprint was taken from.
 //
 // Usage:
-//   ACORN=<acorn.mjs> node parity/check_ported_sources.mjs <package-dir> [--update]
+//   ACORN=<acorn.mjs> node parity/check_ported_sources.mjs <package-dir> [--update] [--against <old-package-dir>]
 // Exit 0: every entry found once with its fingerprint. Exit 3: the entries
 // that changed, are missing or are ambiguous, listed. `--update` writes the
 // found entries' new fingerprints (and `ts`, their current names) back.
+// `--against` names, for each flagged entry, the declarations in its closure
+// whose fingerprint the old build does not have: what a reviewer must read.
 import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { bindings, fingerprint, loadModules } from "./bundle.mjs";
 
 const args = process.argv.slice(2);
 const update = args.includes("--update");
-const dir = args.find((a) => a !== "--update");
+const againstAt = args.indexOf("--against");
+const against = againstAt >= 0 ? args[againstAt + 1] : undefined;
+const dir = args.find((a, i) => a !== "--update" && (againstAt < 0 || (i !== againstAt && i !== againstAt + 1)));
 if (!dir) {
   console.error("usage: check_ported_sources.mjs <package-dir> [--update]");
   process.exit(1);
@@ -63,6 +69,13 @@ function declOf(mod, name, hops = 0) {
   return target && hops < 8 ? declOf(target, target.exports.get(imp.name) ?? imp.name, hops + 1) : undefined;
 }
 const refs = (d) => (d.refs ??= new Set([...d.names].map((n) => declOf(d.mod, n)).filter(Boolean)));
+function closure(d) {
+  const seen = new Set([d]);
+  const stack = [d];
+  while (stack.length) for (const r of refs(stack.pop())) if (!seen.has(r)) seen.add(r), stack.push(r);
+  return seen;
+}
+const deep = (d) => (d.deep ??= createHash("sha256").update([...closure(d)].map((c) => c.fingerprint).sort().join()).digest("hex").slice(0, 16));
 
 // The declarations an anchor finds. A string part must occur in the
 // source; a {"ref": label} part, for glue code with no string of its own,
@@ -89,6 +102,27 @@ function target(label) {
   return memo.get(label);
 }
 
+// Fingerprints of every declaration in the old build, for --against.
+let oldFingerprints;
+if (against) {
+  oldFingerprints = new Set();
+  for (const mod of loadModules(against).values())
+    for (const [, node] of mod.decls) {
+      if (!node) continue;
+      const locals = bindings(node);
+      const renamed = new Map();
+      oldFingerprints.add(
+        fingerprint(node, (name) => {
+          if (!locals.has(name) && !mod.decls.has(name) && !mod.imports.has(name) && !mod.zod.has(name)) return name;
+          if (!renamed.has(name)) renamed.set(name, `v${renamed.size}`);
+          return renamed.get(name);
+        }),
+      );
+    }
+}
+const newIn = (d) =>
+  [...closure(d)].filter((c) => !oldFingerprints.has(c.fingerprint)).map((c) => `${c.mod.file}:${c.name}`).join(", ");
+
 const problems = [];
 for (const entry of baseline.entries) {
   const found = find(entry.anchor);
@@ -97,8 +131,12 @@ for (const entry of baseline.entries) {
   else if (found.length > 1) problems.push(`ambiguous  ${entry.label} (${entry.rust}): ${where}`);
   else {
     const fp = found[0].fingerprint;
-    if (fp !== entry.fingerprint) problems.push(`changed    ${entry.label} (${entry.rust}): now ${where}`);
-    if (update) Object.assign(entry, { ts: found[0].name, fingerprint: fp });
+    const dp = deep(found[0]);
+    const what = oldFingerprints ? ` [new: ${newIn(found[0])}]` : "";
+    if (fp !== entry.fingerprint) problems.push(`changed    ${entry.label} (${entry.rust}): now ${where}${what}`);
+    else if (dp !== entry.deep)
+      problems.push(`callee     ${entry.label} (${entry.rust}): a declaration it uses changed (${closure(found[0]).size} in its closure)${what}`);
+    if (update) Object.assign(entry, { ts: found[0].name, fingerprint: fp, deep: dp });
   }
 }
 if (update) {

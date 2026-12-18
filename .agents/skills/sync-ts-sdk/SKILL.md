@@ -84,9 +84,12 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
   ACORN="$a/node_modules/acorn/dist/acorn.mjs" node parity/check_ported_sources.mjs "$d/package"
   ```
 
-  Exit 3 lists each entry of `parity/ported_sources.json` whose TS source changed, is missing or
-  is ambiguous, with the Rust item that ports it. Read the old and new TS source (unpack the
-  pinned version beside the new one, as in step 2), port the change, then run the same command
+  Exit 3 lists each entry of `parity/ported_sources.json` whose TS source changed (`changed`),
+  whose callees changed (`callee`: a declaration it uses, at any depth, even one no entry names),
+  or that is missing or ambiguous, with the Rust item that ports it. Unpack the pinned version
+  beside the new one (as in step 2) and rerun with `--against "<pinned>/package"`: each flagged
+  line then names the new declarations to read. Read each, port what changes the behavior of the
+  Rust item, and say in the PR body which ones needed no port and why. Then run the same command
   with `--update`. A missing or ambiguous entry needs a new
   `anchor` (a string literal or identifier-free piece of code that only that declaration holds,
   or `{"ref": <label>}` for a declaration it uses) before `--update` can take it. Any other

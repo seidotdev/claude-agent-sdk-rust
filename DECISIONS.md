@@ -260,7 +260,7 @@
 **Chosen:** `access(2)`.
 **Decided-by:** assumed
 **Justification:** Smaller, and it answers the question TS asks. Listed as a known gap on the `resolveSettings` row.
-**Outcome:** applied
+**Outcome:** superseded by Q31
 **Ref:** 6ef7fc5
 
 ## Q27 — sdk/07-settings — source-of-truth
@@ -270,7 +270,7 @@
 **Chosen:** Port by hand. Its constant tables (withheld grants, allowed providers, AWS variable names, `NEVER_SYNTHESIZED`) live in `managed.rs`, so the daily schema regeneration does not update them; a sync that changes `lu` must port it by hand.
 **Decided-by:** assumed
 **Justification:** `lu` is code, not schema data; the data it reads is already in `settings_schema.json`.
-**Outcome:** applied
+**Outcome:** superseded by Q34
 **Ref:** 1b60592
 
 ## Q28 — sdk/07-settings — scope
@@ -290,5 +290,56 @@
 **Chosen:** A fatal hook entry drops the whole `hooks` block, and the git-URL wildcard check reads only the host. Both carry `shortcut:` comments. MDM and HKCU use fixed labels where TS names the key it read; that only changes repaired AWS pair placeholder names.
 **Decided-by:** assumed
 **Justification:** Narrow effects inside an alpha API; the comments say when to upgrade.
-**Outcome:** applied
+**Outcome:** superseded by Q31
 **Ref:** 1b60592, d141b33
+
+## Q30 — sdk/08-regex — parity
+
+**Question:** Do credential-mask and marketplace patterns compile exactly as TS `new RegExp(p)` (no flags) does?
+**Options considered:** `fancy-regex` / `regress` alone / `regress` plus non-Unicode-mode rules / `oxc_regular_expression`
+**Chosen:** `regress` 0.12 behind one helper (`js_capture_groups`), fed by a small tokenizer that applies the non-Unicode-mode rules, each citing ES2025 §22.2 or Annex B.1.2: code-unit source, `\u{` as identity escape, surrogate escapes as single units, and no quantifier after `\b`/`\B`.
+**Decided-by:** advisor
+**Justification:** Node rejected or accepted 31 of 73 corpus patterns differently from `fancy-regex`. After the fix, 0 mismatches in about 1.7M fuzzed patterns against node v26.15.0. `oxc_regular_expression` needs Rust 1.98 and a large dependency tree.
+**Outcome:** applied
+**Ref:** 1b75056, db25e68
+
+## Q31 — sdk/08-settings — parity
+
+**Question:** The Q26 and Q29 approximations are not approved parity exceptions. What replaces them?
+**Options considered:** keep as documented shortcuts / port the pinned TS behavior
+**Chosen:** Port TS: hook entries drop at TS granularity (`fN`, `pN`, `Qm`, `_k`, `lu`); full git-URL wildcard check (`ru`, `E_` and its URL helpers) via the `url` crate's WHATWG setters; real MDM/HKCU source keys (`sd`, `DS`); the account-writable walk `Xl` (`xu`, `mo`, `ch`, `ah`, `up`/`Mu`, `uh`) with its network-path classification `wu` (`po`, `fn`/`Hu`). Also ported the plist lint split of `bl`. `Ft`'s lookahead is a `regex` match plus a next-character check, exact because the pattern can match only one way.
+**Decided-by:** advisor
+**Justification:** Node runs of the copied pure TS functions agree with Rust: 0 mismatches on about 60,000 git URLs, 708 ownership paths, 600,000 lexical network paths, and 49 of 50 link fixtures (the one difference, `/dev/fd/3`, depends on each process's open descriptors).
+**Outcome:** applied
+**Ref:** a29cc6f, a444c7a
+
+## Q32 — sdk/08-settings — scope
+
+**Question:** The extractor's fallback for an unnamed zod function (`schema.rs`) accepts the value. Keep it?
+**Options considered:** keep / remove
+**Chosen:** Keep. It pairs with the extractor's exit 2, which makes the daily sync port the function; the pinned `settings_schema.json` has no `unported:` entry, so it is unreachable on 0.3.352.
+**Decided-by:** assumed
+**Justification:** It is a sync signal, not a parity gap on the pinned build.
+**Outcome:** applied
+**Ref:** a29cc6f
+
+## Q33 — sdk/08-process — workflow
+
+**Question:** How do sub-agents land their work?
+**Options considered:** PR with exact-head merge / push the checked commit to main
+**Chosen:** Land worktrees on main directly: run every gate on the exact commit, rebase, re-run the gates if the rebase changed it, `git push origin HEAD:main`, never force. The unattended daily sync keeps its PR flow, so needs-review changes still wait for a human.
+**Decided-by:** user
+**Justification:** User instruction, 2026-12-18.
+**Outcome:** applied
+**Ref:** a444c7a, d795beb
+
+## Q34 — sdk/08-sync — source-of-truth
+
+**Question:** How does the daily sync notice a change to hand-ported TS logic when `sdk.d.ts` does not change?
+**Options considered:** nothing / per-entry fingerprints only / fingerprints plus a transitive closure hash
+**Chosen:** `parity/ported_sources.json` holds 240 entries, each found by a string or code anchor, with a fingerprint of its own declaration and a `deep` hash over every declaration it uses, transitively. `check_ported_sources.mjs` exits 3 on any change; `--against <old>` names the changed declarations. Any change to the baseline makes the sync PR needs-review.
+**Decided-by:** advisor
+**Justification:** Own fingerprints alone miss callees no Rust comment cites. With `deep`, tampering one uncited callee (`Tn`) exits 3 and names it. One release step (0.3.351 to 0.3.352) flags 10 entries by their own code and 45 by callees, so a release that touches this area is needs-review either way.
+**Outcome:** applied
+**Ref:** d795beb, (pending)
+
