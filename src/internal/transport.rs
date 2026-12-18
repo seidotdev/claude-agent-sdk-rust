@@ -836,10 +836,20 @@ pub(crate) async fn probe_cli_version(
         .env_clear()
         .envs(build_process_env(process_env(), options))
         .kill_on_drop(true);
-    let output = tokio::time::timeout(Duration::from_secs(10), cmd.output())
-        .await
-        .ok()?
-        .ok()?;
+    // Retry ETXTBSY as spawn does: a busy script must not read as "unknown".
+    let mut output = None;
+    for attempt in 0..=5u64 {
+        match tokio::time::timeout(Duration::from_secs(10), cmd.output()).await {
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 5 => {
+                tokio::time::sleep(Duration::from_millis(10 * (attempt + 1))).await;
+            }
+            result => {
+                output = result.ok()?.ok();
+                break;
+            }
+        }
+    }
+    let output = output?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     crate::internal::cli_discovery::parse_version_prefix(stdout.trim())
 }
