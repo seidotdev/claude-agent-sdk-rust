@@ -7,7 +7,7 @@ use sei_claude_agent_sdk::{
     ElicitationHookSpecificOutput, HookCallback, HookDecision, HookEffort, HookEvent, HookInput,
     HookJSONOutput, HookMatcher, HookOnFailure, HookPermissionDecision, HookSpecificOutput,
     MessageDisplayHookSpecificOutput, PermissionBehavior, PermissionDeniedHookSpecificOutput,
-    PermissionMode, PermissionResult, PermissionRuleValue, PermissionUpdate,
+    PermissionMode, PermissionResult, PermissionUpdate,
     PermissionUpdateDestination, PermissionUpdateType, PostToolUseHookSpecificOutput,
     PreModelSwitchHookSpecificOutput, PreToolUseHookSpecificOutput, SessionCronSummary,
     SessionStartHookSpecificOutput, SkillsConfig, SyncHookJSONOutput,
@@ -493,136 +493,6 @@ fn hook_json_output_uses_cli_keys() {
 
 // --- permission updates ------------------------------------------------------
 
-fn update(kind: &str) -> PermissionUpdate {
-    PermissionUpdate {
-        r#type: kind.into(),
-        rules: None,
-        behavior: None,
-        mode: None,
-        directories: None,
-        destination: None,
-    }
-}
-
-#[test]
-fn permission_update_wire_shape() {
-    let rules = PermissionUpdate {
-        rules: Some(vec![
-            PermissionRuleValue {
-                tool_name: "Bash".into(),
-                rule_content: Some("npm test".into()),
-            },
-            PermissionRuleValue {
-                tool_name: "Read".into(),
-                rule_content: None,
-            },
-        ]),
-        behavior: Some("allow".into()),
-        // Fields the type does not use are left out.
-        mode: Some(PermissionMode::Plan.into()),
-        directories: Some(vec!["/x".into()]),
-        ..update("addRules")
-    };
-    assert_eq!(
-        rules.to_dict().unwrap(),
-        json!({
-            "type": "addRules",
-            "destination": "session",
-            "rules": [{"toolName": "Bash", "ruleContent": "npm test"}, {"toolName": "Read"}],
-            "behavior": "allow"
-        })
-    );
-
-    let mode = PermissionUpdate {
-        mode: Some(PermissionMode::AcceptEdits.into()),
-        destination: Some("localSettings".into()),
-        behavior: Some("deny".into()),
-        ..update("setMode")
-    };
-    assert_eq!(
-        mode.to_dict().unwrap(),
-        json!({"type": "setMode", "destination": "localSettings", "mode": "acceptEdits"})
-    );
-
-    let dirs = PermissionUpdate {
-        directories: Some(vec!["/a".into()]),
-        ..update("removeDirectories")
-    };
-    assert_eq!(
-        dirs.to_dict().unwrap(),
-        json!({"type": "removeDirectories", "destination": "session", "directories": ["/a"]})
-    );
-}
-
-#[test]
-fn permission_update_to_dict_validates_required_fields() {
-    let err = |u: PermissionUpdate| u.to_dict().unwrap_err().to_string();
-
-    assert_eq!(
-        err(update("replaceRules")),
-        "PermissionUpdate(type='replaceRules') has no rules. Set rules to a list of PermissionRuleValue."
-    );
-    assert_eq!(
-        err(PermissionUpdate {
-            rules: Some(vec![]),
-            ..update("removeRules")
-        }),
-        "PermissionUpdate(type='removeRules') has no behavior. Set behavior to 'allow', 'deny' or 'ask'."
-    );
-    assert_eq!(
-        err(update("setMode")),
-        "PermissionUpdate(type='setMode') has no mode. Set mode to a permission mode such as 'acceptEdits'."
-    );
-    assert_eq!(
-        err(update("addDirectories")),
-        "PermissionUpdate(type='addDirectories') has no directories. Set directories to a list of paths."
-    );
-    assert_eq!(
-        err(update("futureType")),
-        "PermissionUpdate has type 'futureType', which this version of the SDK cannot send. \
-         Use one of addRules, replaceRules, removeRules, setMode, addDirectories or \
-         removeDirectories, or upgrade the SDK if this update came from Claude Code."
-    );
-}
-
-#[test]
-fn permission_update_from_dict_is_lenient_inverse() {
-    let parsed = PermissionUpdate::from_dict(&json!({
-        "type": "addRules",
-        "rules": [{"toolName": "Bash", "ruleContent": "ls"}, {"toolName": "Read"}],
-        "behavior": "ask"
-    }))
-    .unwrap();
-    assert_eq!(parsed.r#type, "addRules");
-    assert!(parsed.destination.is_none());
-    assert_eq!(parsed.behavior.as_ref().map(|b| b.as_str()), Some("ask"));
-    let rules = parsed.rules.as_ref().unwrap();
-    assert_eq!(rules[1].tool_name, "Read");
-    assert!(rules[1].rule_content.is_none());
-    assert_eq!(
-        parsed.to_dict().unwrap(),
-        json!({
-            "type": "addRules",
-            "destination": "session",
-            "rules": [{"toolName": "Bash", "ruleContent": "ls"}, {"toolName": "Read"}],
-            "behavior": "ask"
-        })
-    );
-
-    // Unknown type and behavior are kept verbatim.
-    let future = PermissionUpdate::from_dict(&json!({
-        "type": "addHosts", "behavior": "maybe", "destination": "cloudSettings"
-    }))
-    .unwrap();
-    assert_eq!(future.r#type, "addHosts");
-    assert_eq!(future.behavior.as_ref().map(|b| b.as_str()), Some("maybe"));
-    assert_eq!(
-        future.destination.as_ref().map(|d| d.as_str()),
-        Some("cloudSettings")
-    );
-
-    assert!(PermissionUpdate::from_dict(&json!({"behavior": "allow"})).is_err());
-}
 
 #[test]
 fn permission_enums_round_trip_with_other_fallback() {
@@ -642,6 +512,7 @@ fn permission_enums_round_trip_with_other_fallback() {
         ),
         (PermissionUpdateDestination::LocalSettings, "localSettings"),
         (PermissionUpdateDestination::Session, "session"),
+        (PermissionUpdateDestination::CliArg, "cliArg"),
     ] {
         assert_eq!(serde_json::to_value(&dest).unwrap(), json!(wire));
         assert_eq!(PermissionUpdateDestination::from(wire), dest);
@@ -663,12 +534,12 @@ fn permission_enums_round_trip_with_other_fallback() {
         behavior: Some(PermissionBehavior::Deny),
         rules: Some(vec![]),
         destination: Some(PermissionUpdateDestination::ProjectSettings),
-        ..update(PermissionUpdateType::AddRules.as_str())
+        ..PermissionUpdate::new(PermissionUpdateType::AddRules)
     };
     assert_eq!(
-        typed.to_dict().unwrap(),
-        json!({"type": "addRules", "destination": "projectSettings", "rules": [],
-               "behavior": "deny"})
+        serde_json::to_value(&typed).unwrap(),
+        json!({"type": "addRules", "rules": [], "behavior": "deny",
+               "destination": "projectSettings"})
     );
 }
 
@@ -684,6 +555,7 @@ fn with_callback(allowed: &[&str]) -> ClaudeAgentOptions {
 
 #[test]
 fn can_use_tool_shadowed_warning_cases() {
+    // Expected texts from TS `kpt` (sdk.mjs 0.3.352) run under node.
     // No callback: never warns.
     let options = ClaudeAgentOptions {
         allowed_tools: vec!["Read".into()],
@@ -699,7 +571,7 @@ fn can_use_tool_shadowed_warning_cases() {
     assert_eq!(
         can_use_tool_shadowed_warning(&bypass),
         Some(CanUseToolShadowedWarning {
-            message: "can_use_tool will not be invoked: permission_mode 'bypassPermissions' \
+            message: "canUseTool will not be invoked: permissionMode 'bypassPermissions' \
                       auto-approves every tool call (except explicit deny rules) before the \
                       callback is consulted. To gate every tool call, use a PreToolUse hook \
                       instead."
@@ -707,6 +579,7 @@ fn can_use_tool_shadowed_warning_cases() {
         })
     );
 
+    // Only non-empty entries without `(` count, kept in order with repeats.
     let shadowed = with_callback(&[
         "Read",
         "Read()",
@@ -715,41 +588,26 @@ fn can_use_tool_shadowed_warning_cases() {
         "   ",
         "(x)",
         "Edit(",
+        "Read",
+        "",
     ]);
     assert_eq!(
         can_use_tool_shadowed_warning(&shadowed).unwrap().message,
-        "can_use_tool will not be invoked for: Read, Write. An allowed_tools entry that allows \
-         a whole tool auto-approves it before the callback is consulted. To gate every tool \
-         call, use a PreToolUse hook; or narrow the entry so calls fall through to \
-         can_use_tool. Allow rules from settings files can also shadow the callback but are \
-         not visible here."
+        "canUseTool will not be invoked for: Read,    , Read. Bare allowedTools entries \
+         auto-approve the whole tool before the callback is consulted. To gate every tool \
+         call, use a PreToolUse hook; or remove the bare names from allowedTools so they fall \
+         through to canUseTool. Allow rules from settings files can also shadow the callback \
+         but are not visible here."
     );
 
     assert_eq!(
         can_use_tool_shadowed_warning(&with_callback(&["Bash(git:*)"])),
         None
     );
-
-    // skills = All implies a bare "Skill" entry.
+    // `skills` does not add an implicit entry.
     let skills = ClaudeAgentOptions {
         skills: Some(SkillsConfig::All),
         ..with_callback(&["Bash(ls)"])
     };
-    assert!(can_use_tool_shadowed_warning(&skills)
-        .unwrap()
-        .message
-        .starts_with("can_use_tool will not be invoked for: Skill. "));
-    let skills_listed = ClaudeAgentOptions {
-        skills: Some(SkillsConfig::All),
-        ..with_callback(&["Skill", "Read"])
-    };
-    assert!(can_use_tool_shadowed_warning(&skills_listed)
-        .unwrap()
-        .message
-        .starts_with("can_use_tool will not be invoked for: Skill, Read. "));
-    let skill_names = ClaudeAgentOptions {
-        skills: Some(SkillsConfig::Names(vec!["pdf".into()])),
-        ..with_callback(&[])
-    };
-    assert_eq!(can_use_tool_shadowed_warning(&skill_names), None);
+    assert_eq!(can_use_tool_shadowed_warning(&skills), None);
 }

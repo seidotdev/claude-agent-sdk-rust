@@ -647,8 +647,6 @@ fn permission_update_fields_are_typed_and_keep_unknown_values() {
         Some(PermissionUpdateMode::Other("superAuto".into()))
     );
     assert_eq!(serde_json::to_value(&parsed).unwrap(), future);
-    assert_eq!(parsed.to_dict().unwrap(), future);
-    assert_eq!(PermissionUpdate::from_dict(&future).unwrap(), parsed);
 
     let known = PermissionUpdate {
         mode: Some(PermissionMode::Plan.into()),
@@ -658,10 +656,6 @@ fn permission_update_fields_are_typed_and_keep_unknown_values() {
     assert_eq!(
         known.mode.as_ref().unwrap().known(),
         Some(PermissionMode::Plan)
-    );
-    assert_eq!(
-        known.to_dict().unwrap(),
-        serde_json::json!({"type": "setMode", "destination": "session", "mode": "plan"})
     );
 }
 

@@ -10,7 +10,7 @@
 use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
 use crate::internal::sdk_mcp::{answer_mcp_control_request_in, SdkMcpTable};
 use crate::internal::transport::Transport;
-use crate::types::config::{permission_suggestions_from_values, permission_updates_to_wire};
+use crate::types::config::permission_suggestions_from_values;
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
 use crate::types::{
     AbortSignal, CanUseToolCallback, ClaudeAgentOptions, ControlRequestOptions, ElicitationAction,
@@ -656,7 +656,7 @@ async fn answer_can_use_tool(
             .and_then(|v| v.as_array())
             .map(Vec::as_slice)
             .unwrap_or_default(),
-    )?;
+    );
     let tool_name = request
         .get("tool_name")
         .and_then(|v| v.as_str())
@@ -736,15 +736,11 @@ fn permission_result_response(
             if let Some(input) = updated_input.or(original_input) {
                 response.insert("updatedInput".to_string(), serde_json::Value::Object(input));
             }
-            // All or nothing: a failed conversion drops every update (and is
-            // logged), but the allow still goes through.
-            if let Some(updates) = updated_permissions
-                .as_deref()
-                .and_then(permission_updates_to_wire)
-            {
+            // Sent as given, as TS spreads the callback's result.
+            if let Some(updates) = updated_permissions {
                 response.insert(
                     "updatedPermissions".to_string(),
-                    serde_json::Value::Array(updates),
+                    serde_json::to_value(updates).expect("JSON values always serialize"),
                 );
             }
             (response, decision_classification)

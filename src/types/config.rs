@@ -468,13 +468,14 @@ open_string_enum! {
 }
 
 open_string_enum! {
-    /// Where a permission update applies and is kept. `None` on a
-    /// [`PermissionUpdate`](super::PermissionUpdate) is sent as `"session"`.
+    /// Where a permission update applies and is kept (TS
+    /// `PermissionUpdateDestination`).
     PermissionUpdateDestination {
         UserSettings => "userSettings",
         ProjectSettings => "projectSettings",
         LocalSettings => "localSettings",
         Session => "session",
+        CliArg => "cliArg",
     }
 }
 
@@ -573,195 +574,17 @@ impl<'de> Deserialize<'de> for PermissionUpdateMode {
     }
 }
 
-impl super::PermissionUpdate {
-    /// Convert to the control-protocol dict format, validating it first.
-    ///
-    /// Claude Code rejects
-    /// an update that lacks a field its type needs, or whose `ruleContent` is
-    /// `null`, and then ignores every update in the same response. So this:
-    ///
-    /// - leaves `ruleContent` out when `rule_content` is `None`;
-    /// - sends `"session"` when `destination` is `None`;
-    /// - emits only the fields the `type` uses;
-    /// - errors when a field the type needs is `None` (`rules` and `behavior`
-    ///   for `addRules`/`replaceRules`/`removeRules`, `mode` for `setMode`,
-    ///   `directories` for `addDirectories`/`removeDirectories`), or when the
-    ///   type is none of those six.
-    pub fn to_dict(&self) -> crate::error::Result<serde_json::Value> {
-        use crate::error::ClaudeSDKError;
-        let kind = self.r#type.as_str();
-        let mut result = serde_json::Map::new();
-        result.insert("type".to_string(), serde_json::json!(kind));
-        result.insert(
-            "destination".to_string(),
-            serde_json::json!(self
-                .destination
-                .as_ref()
-                .map(PermissionUpdateDestination::as_str)
-                .filter(|d| !d.is_empty())
-                .unwrap_or("session")),
-        );
-
-        match &self.r#type {
-            PermissionUpdateType::AddRules
-            | PermissionUpdateType::ReplaceRules
-            | PermissionUpdateType::RemoveRules => {
-                let Some(rules) = &self.rules else {
-                    return Err(ClaudeSDKError::Other(format!(
-                        "PermissionUpdate(type='{kind}') has no rules. \
-                         Set rules to a list of PermissionRuleValue."
-                    )));
-                };
-                let Some(behavior) = &self.behavior else {
-                    return Err(ClaudeSDKError::Other(format!(
-                        "PermissionUpdate(type='{kind}') has no behavior. \
-                         Set behavior to 'allow', 'deny' or 'ask'."
-                    )));
-                };
-                let wire_rules: Vec<serde_json::Value> = rules
-                    .iter()
-                    .map(|rule| {
-                        let mut wire_rule = serde_json::Map::new();
-                        wire_rule.insert("toolName".to_string(), serde_json::json!(rule.tool_name));
-                        if let Some(content) = &rule.rule_content {
-                            wire_rule.insert("ruleContent".to_string(), serde_json::json!(content));
-                        }
-                        serde_json::Value::Object(wire_rule)
-                    })
-                    .collect();
-                result.insert("rules".to_string(), serde_json::Value::Array(wire_rules));
-                result.insert("behavior".to_string(), serde_json::json!(behavior.as_str()));
-            }
-            PermissionUpdateType::SetMode => {
-                let Some(mode) = &self.mode else {
-                    return Err(ClaudeSDKError::Other(
-                        "PermissionUpdate(type='setMode') has no mode. \
-                         Set mode to a permission mode such as 'acceptEdits'."
-                            .to_string(),
-                    ));
-                };
-                result.insert("mode".to_string(), serde_json::json!(mode.as_str()));
-            }
-            PermissionUpdateType::AddDirectories | PermissionUpdateType::RemoveDirectories => {
-                let Some(directories) = &self.directories else {
-                    return Err(ClaudeSDKError::Other(format!(
-                        "PermissionUpdate(type='{kind}') has no directories. \
-                         Set directories to a list of paths."
-                    )));
-                };
-                result.insert("directories".to_string(), serde_json::json!(directories));
-            }
-            PermissionUpdateType::Other(_) => {
-                return Err(ClaudeSDKError::Other(format!(
-                    "PermissionUpdate has type '{kind}', which this version of the SDK \
-                     cannot send. Use one of addRules, replaceRules, removeRules, setMode, \
-                     addDirectories or removeDirectories, or upgrade the SDK if this update \
-                     came from Claude Code."
-                )));
-            }
-        }
-
-        Ok(serde_json::Value::Object(result))
-    }
-
-    /// Construct from the control-protocol dict format (inverse of
-    /// [`to_dict`](Self::to_dict)).
-    ///
-    /// Lenient: only `type` (and
-    /// `toolName` on each rule) is required; every other field is taken as-is
-    /// and `destination` stays `None` when absent. Unknown `type`, `behavior`,
-    /// `mode` and `destination` strings are kept verbatim (`Other`).
-    pub fn from_dict(data: &serde_json::Value) -> crate::error::Result<Self> {
-        use crate::error::ClaudeSDKError;
-        let kind = data.get("type").and_then(|v| v.as_str()).ok_or_else(|| {
-            ClaudeSDKError::Other("PermissionUpdate dict has no string 'type'".to_string())
-        })?;
-        let rules = match data.get("rules") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(serde_json::Value::Array(items)) => Some(
-                items
-                    .iter()
-                    .map(|rule| {
-                        let tool_name =
-                            rule.get("toolName")
-                                .and_then(|v| v.as_str())
-                                .ok_or_else(|| {
-                                    ClaudeSDKError::Other(
-                                        "PermissionUpdate rule has no string 'toolName'"
-                                            .to_string(),
-                                    )
-                                })?;
-                        Ok(super::PermissionRuleValue {
-                            tool_name: tool_name.to_string(),
-                            rule_content: rule
-                                .get("ruleContent")
-                                .and_then(|v| v.as_str())
-                                .map(String::from),
-                        })
-                    })
-                    .collect::<crate::error::Result<Vec<_>>>()?,
-            ),
-            Some(_) => {
-                return Err(ClaudeSDKError::Other(
-                    "PermissionUpdate 'rules' is not a list".to_string(),
-                ))
-            }
-        };
-        let string_field = |key: &str| data.get(key).and_then(|v| v.as_str());
-        Ok(Self {
-            r#type: kind.into(),
-            rules,
-            behavior: string_field("behavior").map(Into::into),
-            mode: string_field("mode").map(Into::into),
-            directories: data.get("directories").and_then(|v| {
-                v.as_array().map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| item.as_str().map(String::from))
-                        .collect()
-                })
-            }),
-            destination: string_field("destination").map(Into::into),
-        })
-    }
-}
-
-/// Convert the permission updates of a `can_use_tool` allow result.
-///
-/// Returns `None`, and logs a
-/// warning, if any update cannot be converted. The updates are sent all
-/// together or not at all, because the one that failed may be a restriction
-/// the others were meant to come with. An empty slice yields `Some([])`.
-pub(crate) fn permission_updates_to_wire(
-    updates: &[super::PermissionUpdate],
-) -> Option<Vec<serde_json::Value>> {
-    let mut wire = Vec::with_capacity(updates.len());
-    for (index, update) in updates.iter().enumerate() {
-        match update.to_dict() {
-            Ok(value) => wire.push(value),
-            Err(error) => {
-                tracing::warn!(
-                    "The can_use_tool callback allowed the tool call, but none of its \
-                     permission updates were applied, because updated_permissions[{index}] \
-                     cannot be sent: {error}"
-                );
-                return None;
-            }
-        }
-    }
-    Some(wire)
-}
-
-/// Parse `permission_suggestions` from a `can_use_tool` control request with
-/// [`PermissionUpdate::from_dict`](super::PermissionUpdate::from_dict)
-/// semantics. Upstream raises (and answers the request with an error) when a
-/// suggestion cannot be parsed.
+/// The `permission_suggestions` of a `can_use_tool` request, as the
+/// callback's `suggestions`. TS (`processControlRequest`) hands the raw array
+/// to the callback and never fails the request over it; here an entry that
+/// does not decode as a [`PermissionUpdate`](super::PermissionUpdate) is
+/// skipped.
 pub(crate) fn permission_suggestions_from_values(
     values: &[serde_json::Value],
-) -> crate::error::Result<Vec<super::PermissionUpdate>> {
+) -> Vec<super::PermissionUpdate> {
     values
         .iter()
-        .map(super::PermissionUpdate::from_dict)
+        .filter_map(|value| serde_json::from_value(value.clone()).ok())
         .collect()
 }
 
@@ -785,75 +608,45 @@ impl std::fmt::Display for CanUseToolShadowedWarning {
     }
 }
 
-/// The tool an `allowed_tools` entry allows outright, if any.
-///
-/// Mirrors the CLI's rule parser: an entry allows a whole tool when it has no
-/// `(...)` specifier (`"Read"`), or when the specifier is empty or a lone
-/// wildcard (`"Read()"`, `"Read(*)"`). A real specifier (`"Bash(ls:*)"`) only
-/// allows matching invocations. Malformed entries match nothing.
-pub(crate) fn whole_tool_allowed(entry: &str) -> Option<&str> {
-    if entry.trim().is_empty() {
-        return None;
-    }
-    let Some(open_index) = entry.find('(') else {
-        return Some(entry);
-    };
-    if open_index == 0 || !entry.ends_with(')') {
-        return None;
-    }
-    let inner = &entry[open_index + 1..entry.len() - 1];
-    matches!(inner, "" | "*").then(|| &entry[..open_index])
-}
-
+/// TS `kpt`: the advisory for `permission_mode` and `allowed_tools` (the
+/// option as given). An entry counts when it is non-empty and has no `(`.
 fn shadowed_warning_message(
     permission_mode: Option<PermissionMode>,
     allowed_tools: &[String],
 ) -> Option<String> {
     if permission_mode == Some(PermissionMode::BypassPermissions) {
         return Some(
-            "can_use_tool will not be invoked: permission_mode 'bypassPermissions' \
-             auto-approves every tool call (except explicit deny rules) before the \
-             callback is consulted. To gate every tool call, use a PreToolUse hook instead."
+            "canUseTool will not be invoked: permissionMode 'bypassPermissions' auto-approves \
+             every tool call (except explicit deny rules) before the callback is consulted. To \
+             gate every tool call, use a PreToolUse hook instead."
                 .to_string(),
         );
     }
-    let mut shadowed: Vec<&str> = Vec::new();
-    for tool in allowed_tools.iter().filter_map(|e| whole_tool_allowed(e)) {
-        if !shadowed.contains(&tool) {
-            shadowed.push(tool);
-        }
-    }
-    if shadowed.is_empty() {
+    let bare: Vec<&str> = allowed_tools
+        .iter()
+        .map(String::as_str)
+        .filter(|entry| !entry.is_empty() && !entry.contains('('))
+        .collect();
+    if bare.is_empty() {
         return None;
     }
     Some(format!(
-        "can_use_tool will not be invoked for: {}. An allowed_tools entry that allows a \
-         whole tool auto-approves it before the callback is consulted. To gate every tool \
-         call, use a PreToolUse hook; or narrow the entry so calls fall through to \
-         can_use_tool. Allow rules from settings files can also shadow the callback but \
-         are not visible here.",
-        shadowed.join(", ")
+        "canUseTool will not be invoked for: {}. Bare allowedTools entries auto-approve the \
+         whole tool before the callback is consulted. To gate every tool call, use a \
+         PreToolUse hook; or remove the bare names from allowedTools so they fall through to \
+         canUseTool. Allow rules from settings files can also shadow the callback but are not \
+         visible here.",
+        bare.join(", ")
     ))
 }
 
-/// The [`CanUseToolShadowedWarning`] these options would produce, if any.
-///
-/// Returns `None` unless `can_use_tool` is set. With
-/// `permission_mode = BypassPermissions` every call is shadowed; otherwise each
-/// `allowed_tools` entry that allows a whole tool is named (plus an implicit
-/// `Skill` when `skills` is [`SkillsConfig::All`], since the transport appends
-/// a bare `Skill` to the effective allowed tools).
+/// The [`CanUseToolShadowedWarning`] these options would produce, if any
+/// (TS `_ie`): `None` unless `can_use_tool` is set.
 pub fn can_use_tool_shadowed_warning(
     options: &super::ClaudeAgentOptions,
 ) -> Option<CanUseToolShadowedWarning> {
     options.can_use_tool.as_ref()?;
-    let mut allowed_tools = options.allowed_tools.clone();
-    if matches!(options.skills, Some(SkillsConfig::All))
-        && !allowed_tools.iter().any(|t| t == "Skill")
-    {
-        allowed_tools.push("Skill".to_string());
-    }
-    shadowed_warning_message(options.permission_mode, &allowed_tools)
+    shadowed_warning_message(options.permission_mode, &options.allowed_tools)
         .map(|message| CanUseToolShadowedWarning { message })
 }
 
@@ -895,64 +688,20 @@ open_string_enum! {
 
 #[cfg(test)]
 mod tests {
-    use super::super::PermissionUpdate;
     use super::*;
 
     #[test]
-    fn whole_tool_allowed_forms() {
-        assert_eq!(whole_tool_allowed("Read"), Some("Read"));
-        assert_eq!(whole_tool_allowed("Read()"), Some("Read"));
-        assert_eq!(whole_tool_allowed("Read(*)"), Some("Read"));
-        assert_eq!(whole_tool_allowed("Bash(ls:*)"), None);
-        assert_eq!(whole_tool_allowed("   "), None);
-        assert_eq!(whole_tool_allowed(""), None);
-        assert_eq!(whole_tool_allowed("(Read)"), None);
-        assert_eq!(whole_tool_allowed("Read(x"), None);
-    }
-
-    #[test]
-    fn permission_updates_to_wire_is_all_or_nothing() {
-        let good = PermissionUpdate {
-            directories: Some(vec!["/a".into()]),
-            ..PermissionUpdate::new(PermissionUpdateType::AddDirectories)
-        };
-        let bad = PermissionUpdate {
-            r#type: PermissionUpdateType::SetMode,
-            ..good.clone()
-        };
-        assert_eq!(
-            permission_updates_to_wire(std::slice::from_ref(&good)),
-            Some(vec![serde_json::json!({
-                "type": "addDirectories",
-                "destination": "session",
-                "directories": ["/a"]
-            })])
-        );
-        assert_eq!(permission_updates_to_wire(&[good, bad]), None);
-        assert_eq!(permission_updates_to_wire(&[]), Some(vec![]));
-    }
-
-    #[test]
-    fn suggestions_parse_leniently() {
+    fn suggestions_skip_entries_that_do_not_decode() {
         let parsed = permission_suggestions_from_values(&[
             serde_json::json!({"type": "setMode", "mode": "futureMode"}),
+            serde_json::json!({"mode": "plan"}),
             serde_json::json!({"type": "futureType", "extra": 1}),
-        ])
-        .unwrap();
+        ]);
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].r#type, PermissionUpdateType::SetMode);
-        // Unknown modes pass through, so serialization still sends them.
         assert_eq!(
             parsed[0].mode,
             Some(PermissionUpdateMode::Other("futureMode".into()))
         );
-        assert_eq!(
-            parsed[0].to_dict().unwrap(),
-            serde_json::json!({"type": "setMode", "destination": "session", "mode": "futureMode"})
-        );
         assert_eq!(parsed[1].r#type, "futureType");
-        assert!(
-            permission_suggestions_from_values(&[serde_json::json!({"mode": "plan"})]).is_err()
-        );
     }
 }

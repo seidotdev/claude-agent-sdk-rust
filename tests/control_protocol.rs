@@ -518,7 +518,7 @@ fn initialize_request_skips_events_without_matchers() {
 #[tokio::test]
 async fn can_use_tool_permission_updates_wire_shape() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, context| async move {
-        // Suggestions are parsed with PermissionUpdate.from_dict semantics.
+        // An entry that does not decode is skipped, not an error.
         assert_eq!(context.suggestions.len(), 1);
         Ok(PermissionResult::Allow {
             updated_input: None,
@@ -541,7 +541,7 @@ async fn can_use_tool_permission_updates_wire_shape() {
                 "type": "addRules",
                 "rules": [{"toolName": "Bash"}],
                 "behavior": "allow"
-            }]
+            }, {"behavior": "allow"}]
         }
     })]);
     let _ = send_control_request_with_callbacks(
@@ -557,7 +557,6 @@ async fn can_use_tool_permission_updates_wire_shape() {
         response["response"]["response"]["updatedPermissions"],
         serde_json::json!([{
             "type": "addRules",
-            "destination": "session",
             "rules": [{"toolName": "Bash"}],
             "behavior": "allow"
         }])
@@ -565,7 +564,7 @@ async fn can_use_tool_permission_updates_wire_shape() {
 }
 
 #[tokio::test]
-async fn invalid_permission_update_drops_all_updates_but_still_allows() {
+async fn incomplete_permission_update_is_sent_as_given() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
         Ok(PermissionResult::Allow {
             updated_input: None,
@@ -600,7 +599,7 @@ async fn invalid_permission_update_drops_all_updates_but_still_allows() {
         serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
     assert_eq!(
         response["response"]["response"],
-        serde_json::json!({"behavior": "allow", "updatedInput": {}})
+        serde_json::json!({"behavior": "allow", "updatedInput": {}, "updatedPermissions": [{"type": "setMode"}]})
     );
 }
 

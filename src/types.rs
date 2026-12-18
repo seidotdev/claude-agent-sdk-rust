@@ -453,8 +453,9 @@ pub struct PermissionRuleValue {
 /// A permission update (TS `PermissionUpdate`).
 ///
 /// Every enum-typed field keeps values from a newer CLI verbatim (`Other`), so
-/// suggestions round-trip unchanged. Use [`PermissionUpdate::to_dict`] to
-/// build the validated control-protocol form.
+/// suggestions round-trip unchanged. An update a `can_use_tool` callback
+/// returns is sent as it serializes (only the fields that are set), as TS
+/// sends the callback's object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionUpdate {
