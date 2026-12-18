@@ -692,18 +692,24 @@ impl Shared {
         S: Stream<Item = Value>,
     {
         if let Err(error) = self.stream_input(stream).await {
-            *lock(&self.refusal) = Some(error);
-            let (reply, rx) = oneshot::channel();
-            if self
-                .cmd_tx
-                .send(IoCommand::Close {
-                    graceful: false,
-                    reply,
-                })
-                .is_ok()
-            {
-                let _ = rx.await;
-            }
+            self.refuse(error).await;
+        }
+    }
+
+    /// TS `cleanup(error, {refused: true})`: `error` ends the message stream
+    /// and the transport is closed at once (TS `closeNow`).
+    async fn refuse(&self, error: ClaudeSDKError) {
+        *lock(&self.refusal) = Some(error);
+        let (reply, rx) = oneshot::channel();
+        if self
+            .cmd_tx
+            .send(IoCommand::Close {
+                graceful: false,
+                reply,
+            })
+            .is_ok()
+        {
+            let _ = rx.await;
         }
     }
 
@@ -928,22 +934,55 @@ impl Runtime {
     }
 
     /// Wait for the initialize response and check that a fail-closed hook
-    /// configuration is honored. A `deadline` (see `initialize_deadline`)
-    /// ends the wait with its error.
+    /// configuration and the delivered fields are honored (TS
+    /// `initialize({first: true})`). A `deadline` (see
+    /// `initialize_deadline`) ends the wait with its error. A failed check or
+    /// the deadline closes the transport at once, as TS
+    /// `cleanup(error, {refused: true})`; other failures leave the close to
+    /// the caller.
     pub(crate) async fn finish_initialize(
         &self,
         init: InitCall,
         deadline: Option<(Duration, &'static str)>,
     ) -> Result<JsonMap> {
-        let answer = self.shared().finish_control_request(init.call?, None);
+        let shared = self.shared();
+        let answer = shared.finish_control_request(init.call?, None);
         let response = match deadline {
-            Some((limit, message)) => tokio::time::timeout(limit, answer)
-                .await
-                .unwrap_or_else(|_| Err(ClaudeSDKError::Other(message.to_string())))?,
+            Some((limit, message)) => match tokio::time::timeout(limit, answer).await {
+                Ok(answer) => answer?,
+                Err(_) => {
+                    let error = ClaudeSDKError::Other(message.to_string());
+                    shared.refuse(clone_error(&error)).await;
+                    return Err(error);
+                }
+            },
             None => answer.await?,
         };
-        self.shared().check_initialize(&response, true)?;
+        if let Err(error) = shared.check_initialize(&response, true) {
+            shared.refuse(clone_error(&error)).await;
+            return Err(error);
+        }
         Ok(response)
+    }
+
+    /// TS `initialize` when no prompt waits for it: the answer is checked in
+    /// the background, a failed check ends the session (TS `cleanup(error,
+    /// {refused: true})`), and an error answer changes nothing.
+    pub(crate) fn spawn_initialize(&self, init: InitCall) {
+        let shared = Arc::clone(self.shared());
+        self.spawn_background(async move {
+            let Ok(call) = init.call else {
+                return;
+            };
+            match shared.finish_control_request(call, None).await {
+                Ok(response) => {
+                    if let Err(error) = shared.check_initialize(&response, true) {
+                        shared.refuse(error).await;
+                    }
+                }
+                Err(error) => tracing::debug!("initialize failed: {error}"),
+            }
+        });
     }
 
     /// Stream the parsed messages as they arrive. With `stop_at_result` the

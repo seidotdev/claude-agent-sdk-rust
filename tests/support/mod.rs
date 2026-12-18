@@ -254,6 +254,11 @@ impl Transport for MockTransport {
         self.notify.notify_one();
         Ok(())
     }
+
+    async fn abort(&mut self) -> Result<()> {
+        self.lock().log.push("abort".to_string());
+        self.close().await
+    }
 }
 
 pub fn assistant(text: &str) -> Value {

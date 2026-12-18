@@ -11,7 +11,7 @@
 
 use crate::client::user_message;
 use crate::error::Result;
-use crate::internal::control::initialize_deadline;
+use crate::internal::control::{initialize_deadline, initialize_holds_prompt};
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
@@ -270,9 +270,13 @@ struct QuerySession {
 }
 
 impl QuerySession {
-    /// Everything up to the prompt: validate,
-    /// materialize a store-backed resume (default transport only), connect,
-    /// start the reader and initialize. Tears everything down on failure.
+    /// Everything up to the prompt: validate, materialize a store-backed
+    /// resume (default transport only), connect, start the reader and send
+    /// initialize. As TS, the prompt waits for the initialize answer only
+    /// when a hook blocks on failure or settings or MCP servers go in
+    /// initialize; otherwise the answer is checked in the background and an
+    /// error answer does not stop the query. Tears everything down on
+    /// failure.
     async fn open(
         options: ClaudeAgentOptions,
         transport: Option<Box<dyn Transport>>,
@@ -309,6 +313,11 @@ impl QuerySession {
             RuntimeConfig::from_options(&options, !custom_transport),
         );
         let runtime = session.runtime.insert(runtime);
+        // TS `promptHold`: only then does the prompt wait for the answer.
+        if !initialize_holds_prompt(&options) {
+            runtime.spawn_initialize(init);
+            return Ok(session);
+        }
         let initialized = runtime
             .finish_initialize(init, initialize_deadline(&options))
             .await;

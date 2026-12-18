@@ -341,6 +341,16 @@ pub(crate) fn control_timeout_error(subtype: &str) -> ClaudeSDKError {
     ClaudeSDKError::Other(format!("Control request timeout: {subtype}"))
 }
 
+/// Whether the prompt waits for the initialize answer (TS `promptHold`:
+/// `hasHookSetToBlock() || sendsLaunchFields()`). Otherwise it follows the
+/// initialize request at once.
+pub(crate) fn initialize_holds_prompt(options: &ClaudeAgentOptions) -> bool {
+    let fields = initialize_fields(options);
+    hooks_block_on_failure(&options.hooks)
+        || fields.contains_key("settings")
+        || fields.contains_key("mcpServers")
+}
+
 /// How long `query` waits for the initialize answer, and the error it ends
 /// with, as the TS `Query` constructor: `dh + _se` (660 s) when a hook is set
 /// to block on failure or launch fields go in initialize, which hold the
