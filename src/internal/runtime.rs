@@ -16,7 +16,7 @@
 //! * the **router task** routes every frame: `control_response` frames
 //!   complete the matching pending request, each `control_request` is
 //!   answered in its own task (so a slow hook or tool never stalls the
-//!   reader, and `control_cancel_request` can abort it), `transcript_mirror`
+//!   reader, and `control_cancel_request` can signal it), `transcript_mirror`
 //!   frames go to the session-store batcher, and every other frame is parsed
 //!   and queued for the consumer as soon as it arrives.
 //!
@@ -339,6 +339,13 @@ impl InflightRequest {
         self.abort.send_replace(true);
         self.task.abort();
     }
+
+    /// TS `handleControlCancelRequest`: fire the handler's signal only. The
+    /// handler keeps running and its answer is still written; close stops it.
+    fn cancel(self, shared: &Shared) {
+        self.abort.send_replace(true);
+        shared.keep_until_close(self.task);
+    }
 }
 
 /// State shared by the runtime handle, the router and the handler tasks.
@@ -621,10 +628,14 @@ impl Shared {
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        let task = tokio::spawn(future);
+        self.keep_until_close(tokio::spawn(future).abort_handle());
+    }
+
+    /// Abort `task` when the runtime closes.
+    fn keep_until_close(&self, task: AbortHandle) {
         let mut background = lock(&self.background);
         background.retain(|task| !task.is_finished());
-        background.push(task.abort_handle());
+        background.push(task);
     }
 
     /// TS `sendStream`'s checks of one item: the one-time `Sse` history
@@ -1529,10 +1540,10 @@ async fn route_frame(
         // TS consumes keep-alives; they never reach the caller.
         Some("keep_alive") => return Ok(()),
         Some("control_cancel_request") => {
-            if let Some(id) = value.get("request_id").and_then(Value::as_str) {
-                if let Some(request) = lock(&shared.inflight_requests).remove(id) {
-                    request.abort();
-                }
+            let key = inflight_key(value.get("request_id"));
+            let request = lock(&shared.inflight_requests).remove(&key);
+            if let Some(request) = request {
+                request.cancel(shared);
             }
             return Ok(());
         }
@@ -1668,43 +1679,41 @@ const REPLAY_DROPPED_PERMISSION_FIELDS: [&str; 8] = [
 ];
 
 /// Answer one `control_request` in its own task, tracked by request id so a
-/// `control_cancel_request` can abort it (no response is written then). As
-/// TS `handleControlRequest`, nothing runs once the session is closed or
-/// while a request with the same id is in flight.
+/// `control_cancel_request` can fire its signal. As TS
+/// `handleControlRequest`, nothing runs once the session is closed or while a
+/// request with the same id is in flight, and nothing is written once it is
+/// closed.
 fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
-    let Some(request_id) = value
-        .get("request_id")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-    else {
-        return;
-    };
+    let key = inflight_key(value.get("request_id"));
     let subtype = value.pointer("/request/subtype").and_then(Value::as_str);
     if shared.is_closed() {
-        tracing::debug!("control request {request_id} ({subtype:?}) arrived after close; skipping");
+        tracing::debug!("control request {key} ({subtype:?}) arrived after close; skipping");
         return;
     }
     // Hold the table lock across the spawn so the task's own removal cannot
     // run before its entry exists.
     let mut inflight = lock(&shared.inflight_requests);
-    if inflight.contains_key(&request_id) {
+    if inflight.contains_key(&key) {
         tracing::debug!(
-            "duplicate delivery of in-flight control request {request_id} ({subtype:?}); skipping"
+            "duplicate delivery of in-flight control request {key} ({subtype:?}); skipping"
         );
         return;
     }
     let (abort, signal) = AbortSignal::new();
     let task_shared = Arc::clone(shared);
-    let id = request_id.clone();
+    let id = key.clone();
     let task = tokio::spawn(async move {
         let callbacks = Arc::clone(&task_shared.callbacks);
         let response = AssertUnwindSafe(control_request_response(&callbacks, &value, signal))
             .catch_unwind()
             .await
             .unwrap_or_else(|panic| {
-                Some(control_error_response_payload(&id, &panic_message(&panic)))
+                Some(control_error_response_payload(
+                    value.get("request_id"),
+                    &panic_message(&panic),
+                ))
             });
-        if let Some(response) = response {
+        if let Some(response) = response.filter(|_| !task_shared.is_closed()) {
             if let Err(error) = task_shared.write_json(&response).await {
                 tracing::debug!("could not write control response for {id}: {error}");
             }
@@ -1718,12 +1727,27 @@ fn spawn_control_handler(shared: &Arc<Shared>, value: Value) {
         }
     });
     inflight.insert(
-        request_id,
+        key,
         InflightRequest {
             task: task.abort_handle(),
             abort,
         },
     );
+}
+
+/// The in-flight table key of a `request_id` as TS's `cancelControllers` map
+/// compares it (SameValueZero): a string by its text, a number by value,
+/// `null`, `true`, `false` and absent (`undefined`) as themselves. An object
+/// or array id gets a fresh key: TS compares it by identity, so no other
+/// frame matches it.
+fn inflight_key(id: Option<&Value>) -> String {
+    match id {
+        None => "undefined".to_string(),
+        Some(Value::Object(_) | Value::Array(_)) => format!("#{}", uuid::Uuid::new_v4()),
+        // Unquoted, so no number collides with a string's JSON text.
+        Some(number @ Value::Number(_)) => crate::sessions::js::to_string(Some(number)),
+        Some(other) => other.to_string(),
+    }
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {

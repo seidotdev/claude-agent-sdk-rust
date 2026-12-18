@@ -574,21 +574,6 @@ impl<'de> Deserialize<'de> for PermissionUpdateMode {
     }
 }
 
-/// The `permission_suggestions` of a `can_use_tool` request, as the
-/// callback's `suggestions`. TS (`processControlRequest`) hands the raw array
-/// to the callback and never fails the request over it. A
-/// [`PermissionUpdate`](super::PermissionUpdate) keeps what its typed fields
-/// do not hold, so an entry round-trips; one that is not an object with a
-/// string `type` is skipped.
-pub(crate) fn permission_suggestions_from_values(
-    values: &[serde_json::Value],
-) -> Vec<super::PermissionUpdate> {
-    values
-        .iter()
-        .filter_map(|value| serde_json::from_value(value.clone()).ok())
-        .collect()
-}
-
 // ---------------------------------------------------------------------------
 // can_use_tool shadowing advisory.
 // ---------------------------------------------------------------------------
@@ -684,25 +669,5 @@ open_string_enum! {
     SandboxNetworkAppliesTo {
         Commands => "commands",
         Everything => "everything",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn suggestions_skip_entries_that_do_not_decode() {
-        let parsed = permission_suggestions_from_values(&[
-            serde_json::json!({"type": "setMode", "mode": "futureMode"}),
-            serde_json::json!({"mode": "plan"}),
-            serde_json::json!({"type": "futureType", "extra": 1}),
-        ]);
-        assert_eq!(parsed.len(), 2);
-        assert_eq!(
-            parsed[0].mode,
-            Some(PermissionUpdateMode::Other("futureMode".into()))
-        );
-        assert_eq!(parsed[1].r#type, "futureType");
     }
 }

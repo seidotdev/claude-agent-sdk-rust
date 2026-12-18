@@ -325,9 +325,10 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
         serde_json::json!({"path": "/w", "computer_name": "mac"})
     );
 
-    // Each value fails TS's type check, so each field stays unset.
+    // Each value fails TS's type check, so each field stays unset. TS still
+    // calls back with a non-string `tool_name`.
     let untyped = permission_context(serde_json::json!({
-        "subtype": "can_use_tool", "tool_name": "Bash", "input": {},
+        "subtype": "can_use_tool", "tool_name": 5, "input": {}, "title": 7,
         "decision_reason_type": 1, "decision_reason_code": null,
         "server_policy_ask_only": "true", "plan_floor_ask_only": 0,
         "checked_call_ask_only": null, "ask_only_false_cause": false,
@@ -356,6 +357,10 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
     assert_eq!(untyped.requires_user_interaction, None);
     assert_eq!(untyped.server_prompt, None);
     assert_eq!(untyped.computer_folder, None);
+    // A public field TS passes as it comes is in `request` as sent.
+    assert_eq!(untyped.title, None);
+    assert_eq!(untyped.request["title"], 7);
+    assert_eq!(untyped.request["tool_name"], 5);
 }
 
 #[tokio::test]
@@ -607,13 +612,11 @@ fn initialize_request_skips_events_without_matchers() {
 }
 
 #[tokio::test]
-async fn can_use_tool_permission_updates_wire_shape() {
+async fn can_use_tool_suggestions_echo_back_unchanged() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, context| async move {
-        // An entry that does not decode is skipped, not an error.
-        assert_eq!(context.suggestions.len(), 1);
         Ok(PermissionResult::Allow {
             updated_input: None,
-            updated_permissions: Some(context.suggestions),
+            updated_permissions: context.suggestions,
             decision_classification: None,
         })
     });
@@ -621,78 +624,41 @@ async fn can_use_tool_permission_updates_wire_shape() {
         can_use_tool: Some(callback),
         ..ControlCallbacks::default()
     };
-    let mut transport = MockTransport::with_reads(vec![serde_json::json!({
-        "type": "control_request",
-        "request_id": "permission_1",
-        "request": {
-            "subtype": "can_use_tool",
-            "tool_name": "Bash",
-            "input": {"command": "ls"},
-            "permission_suggestions": [{
-                "type": "addRules",
-                "rules": [{"toolName": "Bash"}],
-                "behavior": "allow"
-            }, {"behavior": "allow"}]
+    // TS passes `permission_suggestions` as sent, malformed entries included.
+    let suggestions = serde_json::json!([
+        {"type": "addRules", "rules": [{"toolName": "Bash"}], "behavior": "allow"},
+        {"behavior": "allow"},
+        {"type": 5, "mode": null},
+        "addRules"
+    ]);
+    for (sent, echoed) in [
+        (Some(suggestions.clone()), Some(suggestions)),
+        (Some(serde_json::Value::Null), Some(serde_json::Value::Null)),
+        (None, None),
+    ] {
+        let mut request = serde_json::json!({
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}
+        });
+        if let Some(sent) = sent {
+            request["permission_suggestions"] = sent;
         }
-    })]);
-    let _ = send_control_request_with_callbacks(
-        &mut transport,
-        serde_json::json!({"subtype": "initialize"}),
-        &callbacks,
-    )
-    .await
-    .unwrap();
-    let response: serde_json::Value =
-        serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
-    assert_eq!(
-        response["response"]["response"]["updatedPermissions"],
-        serde_json::json!([{
-            "type": "addRules",
-            "rules": [{"toolName": "Bash"}],
-            "behavior": "allow"
-        }])
-    );
-}
-
-#[tokio::test]
-async fn incomplete_permission_update_is_sent_as_given() {
-    let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
-        Ok(PermissionResult::Allow {
-            updated_input: None,
-            updated_permissions: Some(vec![sei_claude_agent_sdk::PermissionUpdate {
-                extra: Default::default(),
-                r#type: "setMode".into(),
-                rules: None,
-                behavior: None,
-                mode: None,
-                directories: None,
-                destination: None,
-            }]),
-            decision_classification: None,
-        })
-    });
-    let callbacks = ControlCallbacks {
-        can_use_tool: Some(callback),
-        ..ControlCallbacks::default()
-    };
-    let mut transport = MockTransport::with_reads(vec![serde_json::json!({
-        "type": "control_request",
-        "request_id": "permission_1",
-        "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {}}
-    })]);
-    let _ = send_control_request_with_callbacks(
-        &mut transport,
-        serde_json::json!({"subtype": "initialize"}),
-        &callbacks,
-    )
-    .await
-    .unwrap();
-    let response: serde_json::Value =
-        serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
-    assert_eq!(
-        response["response"]["response"],
-        serde_json::json!({"behavior": "allow", "updatedPermissions": [{"type": "setMode"}]})
-    );
+        let mut transport = MockTransport::with_reads(vec![serde_json::json!({
+            "type": "control_request", "request_id": "permission_1", "request": request
+        })]);
+        let _ = send_control_request_with_callbacks(
+            &mut transport,
+            serde_json::json!({"subtype": "initialize"}),
+            &callbacks,
+        )
+        .await
+        .unwrap();
+        let response: serde_json::Value =
+            serde_json::from_slice(&transport.state.lock().unwrap().writes[1]).unwrap();
+        assert_eq!(
+            response["response"]["response"].get("updatedPermissions"),
+            echoed.as_ref()
+        );
+    }
 }
 
 #[tokio::test]
@@ -810,13 +776,18 @@ async fn elicitation_request_decodes_and_returns_the_callback_result() {
     let callbacks = ControlCallbacks::from_options(
         &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
             .on_elicitation(|request, options| async move {
-                assert_eq!(request.server_name, "srv");
-                assert_eq!(request.message, "Your name?");
+                assert_eq!(request.server_name.as_deref(), Some("srv"));
+                assert_eq!(request.message.as_deref(), Some("Your name?"));
                 assert_eq!(request.mode.as_deref(), Some("form"));
                 assert_eq!(request.requested_schema.unwrap()["type"], "object");
                 assert_eq!(request.display_name.as_deref(), Some("Srv"));
                 assert_eq!(options.request_id, "in_1");
+                // TS sends the result as given, `_meta` included.
                 Ok(Some(ElicitationResult {
+                    extra: serde_json::Map::from_iter([(
+                        "_meta".to_string(),
+                        serde_json::json!({"k": 1}),
+                    )]),
                     action: ElicitationAction::Accept,
                     content: Some(serde_json::Map::from_iter([(
                         "name".to_string(),
@@ -845,7 +816,7 @@ async fn elicitation_request_decodes_and_returns_the_callback_result() {
             "response": {
                 "subtype": "success",
                 "request_id": "in_1",
-                "response": {"action": "accept", "content": {"name": "Ada"}}
+                "response": {"_meta": {"k": 1}, "action": "accept", "content": {"name": "Ada"}}
             }
         })]
     );
@@ -867,6 +838,53 @@ async fn elicitation_without_a_callback_declines_as_ts() {
 }
 
 #[tokio::test]
+async fn elicitation_and_dialog_requests_of_any_shape_reach_the_callback() {
+    // TS passes each value as it comes: a missing key is `undefined`, a value
+    // of another type is passed as is.
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (elicited, dialogs) = (seen.clone(), seen.clone());
+    let callbacks = ControlCallbacks::from_options(
+        &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+            .on_elicitation(move |request, _| {
+                elicited.lock().unwrap().push(serde_json::json!([
+                    request.server_name,
+                    request.message,
+                    request.title,
+                    request.extra
+                ]));
+                async { Ok(None) }
+            })
+            .on_user_dialog(move |request, _| {
+                dialogs.lock().unwrap().push(serde_json::json!([
+                    request.dialog_kind,
+                    request.payload,
+                    request.extra
+                ]));
+                async { Ok(Some(UserDialogResult::Cancelled)) }
+            })
+            .build(),
+    );
+    answer_incoming(
+        &callbacks,
+        serde_json::json!({"subtype": "elicitation", "title": 5}),
+    )
+    .await;
+    let written = answer_incoming(
+        &callbacks,
+        serde_json::json!({"subtype": "request_user_dialog", "payload": "p"}),
+    )
+    .await;
+    assert_eq!(written[0]["response"]["subtype"], "success");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            serde_json::json!([null, null, null, {"subtype": "elicitation", "title": 5}]),
+            serde_json::json!([null, null, {"subtype": "request_user_dialog", "payload": "p"}]),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn request_user_dialog_answers_with_the_callback_or_stays_silent() {
     let request = serde_json::json!({
         "subtype": "request_user_dialog",
@@ -877,8 +895,11 @@ async fn request_user_dialog_answers_with_the_callback_or_stays_silent() {
     let callbacks = ControlCallbacks::from_options(
         &sei_claude_agent_sdk::ClaudeAgentOptions::builder()
             .on_user_dialog(|request, _| async move {
-                assert_eq!(request.dialog_kind, "refusal_fallback_prompt");
-                assert_eq!(request.payload["model"], "m");
+                assert_eq!(
+                    request.dialog_kind.as_deref(),
+                    Some("refusal_fallback_prompt")
+                );
+                assert_eq!(request.payload.unwrap()["model"], "m");
                 assert_eq!(request.tool_use_id.as_deref(), Some("tu_1"));
                 Ok(Some(UserDialogResult::Completed {
                     result: serde_json::json!({"choice": "retry"}),

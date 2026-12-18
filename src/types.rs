@@ -537,10 +537,8 @@ impl TryFrom<JsonObject> for PermissionRuleValue {
 ///
 /// Every enum-typed field keeps values from a newer CLI verbatim (`Other`).
 /// Decoding keeps whatever the typed fields do not hold (other keys, `null`s,
-/// values of another shape) in `extra`, so a suggestion returned as
-/// `updated_permissions` reaches the CLI as it came, as TS sends it. An update
-/// a `can_use_tool` callback builds is sent as it serializes (only the fields
-/// that are set), as TS sends the callback's object.
+/// values of another shape) in `extra`, so a decoded update serializes back
+/// as it came. An update serializes with only the fields that are set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "JsonObject")]
 pub struct PermissionUpdate {
@@ -594,9 +592,9 @@ impl PermissionUpdate {
 
 /// TS `AbortSignal` for a callback answering a CLI control request. It
 /// fires when the CLI withdraws the request (`control_cancel_request`) or the
-/// session closes. The handler's future is dropped at that point too, so
-/// this matters only for work the callback hands to other tasks. The
-/// `Default` signal never fires.
+/// session closes. A withdrawn request's callback keeps running and its
+/// answer is still sent, as TS does; on close the callback's future is
+/// dropped and nothing is sent. The `Default` signal never fires.
 #[derive(Debug, Clone)]
 pub struct AbortSignal(tokio::sync::watch::Receiver<bool>);
 
@@ -638,11 +636,22 @@ pub struct MatchedAskRule {
 }
 
 /// The `options` TS passes to `canUseTool`.
+///
+/// TS passes `suggestions` and the request's public fields (`blocked_path`,
+/// `decision_reason`, `title`, `display_name`, `description`,
+/// `default_to_no`, `suppress_always_allow_rule`, `tool_use_id`, `agent_id`,
+/// the keys of `mcp_server` and `matched_ask_rule`) as they come. A typed
+/// field here is set only when the value has the declared JSON type; a value
+/// of another type is in [`Self::request`], as TS's callback sees it.
 #[derive(Debug, Clone, Default)]
 pub struct ToolPermissionContext {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: AbortSignal,
-    pub suggestions: Vec<PermissionUpdate>,
+    /// The request's `permission_suggestions` as sent (`None` when absent),
+    /// as TS passes it. Return it as `updated_permissions` to apply every
+    /// suggestion as given; `Vec::<PermissionUpdate>::deserialize` reads
+    /// well-formed entries.
+    pub suggestions: Option<serde_json::Value>,
     pub tool_use_id: Option<String>,
     pub agent_id: Option<String>,
     pub blocked_path: Option<String>,
@@ -661,7 +670,8 @@ pub struct ToolPermissionContext {
     /// Offer no persistent "don't ask again" choice.
     pub suppress_always_allow_rule: Option<bool>,
     /// The control request's `request_id`, for an answer sent out-of-band
-    /// (see [`PermissionResult::NoResponse`]).
+    /// (see [`PermissionResult::NoResponse`]). A non-string id (the CLI
+    /// sends none) is its JSON text; an absent one is empty.
     pub request_id: String,
     /// Set when a user ask rule forced this prompt.
     pub matched_ask_rule: Option<MatchedAskRule>,
@@ -708,6 +718,11 @@ pub struct ToolPermissionContext {
     pub server_prompt: Option<String>,
     /// `computer_folder`, when its `path` and `computer_name` are strings.
     pub computer_folder: Option<ComputerFolder>,
+    /// The `can_use_tool` request as received (a `reinitialize` replay
+    /// without the keys TS clears): every value TS builds its options from,
+    /// including `tool_name` and `input` when they are not a string and an
+    /// object (the callback then gets `""` and `{}`).
+    pub request: JsonObject,
 }
 
 /// A `can_use_tool` request's `link_outside` (TS passes the object as is).
@@ -743,7 +758,11 @@ open_string_enum! {
 pub enum PermissionResult {
     Allow {
         updated_input: Option<serde_json::Map<String, serde_json::Value>>,
-        updated_permissions: Option<Vec<PermissionUpdate>>,
+        /// Sent as given, as TS spreads the callback's result:
+        /// [`ToolPermissionContext::suggestions`] to apply every
+        /// suggestion, or a list of [`PermissionUpdate`]s
+        /// (`serde_json::json!([update])`).
+        updated_permissions: Option<serde_json::Value>,
         decision_classification: Option<PermissionDecisionClassification>,
     },
     Deny {
@@ -781,59 +800,108 @@ pub struct ControlRequestOptions {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: AbortSignal,
     /// The control request's `request_id`, for an answer sent out-of-band
-    /// (return `None` from the callback then).
+    /// (return `None` from the callback then). A non-string id (the CLI
+    /// sends none) is its JSON text; an absent one is empty.
     pub request_id: String,
 }
 
 /// An MCP server asks for user input (TS `ElicitationRequest`). Decoded from
-/// the `elicitation` control request.
+/// the `elicitation` control request, whatever its shape: TS passes each
+/// value as it comes, so a typed field is `None` when the key is absent or
+/// its value has another JSON type, and `extra` keeps such a value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "JsonObject")]
 pub struct ElicitationRequest {
+    /// The request's other keys (`subtype` included) and the values the
+    /// typed fields do not hold. Serialized first, so a typed field wins.
+    #[serde(flatten)]
+    pub extra: JsonObject,
     /// Wire `mcp_server_name`.
-    #[serde(rename = "mcp_server_name")]
-    pub server_name: String,
-    pub message: String,
+    #[serde(rename = "mcp_server_name", skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     /// `form` (structured input) or `url` (browser-based auth).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub elicitation_id: Option<String>,
     /// JSON Schema of the requested input (`form` mode).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requested_schema: Option<serde_json::Map<String, serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requested_schema: Option<JsonObject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
+impl From<JsonObject> for ElicitationRequest {
+    fn from(mut extra: JsonObject) -> Self {
+        Self {
+            server_name: take_typed(&mut extra, "mcp_server_name"),
+            message: take_typed(&mut extra, "message"),
+            mode: take_typed(&mut extra, "mode"),
+            url: take_typed(&mut extra, "url"),
+            elicitation_id: take_typed(&mut extra, "elicitation_id"),
+            requested_schema: take_typed(&mut extra, "requested_schema"),
+            title: take_typed(&mut extra, "title"),
+            display_name: take_typed(&mut extra, "display_name"),
+            description: take_typed(&mut extra, "description"),
+            extra,
+        }
+    }
+}
+
 /// The answer to an [`ElicitationRequest`] (TS `ElicitationResult`, the MCP
-/// `ElicitResult`).
+/// `ElicitResult`). Sent as given, as TS sends the callback's result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ElicitationResult {
+    /// Other keys, such as `_meta` (MCP `ElicitResult` passes unknown keys
+    /// through). Serialized first, so a typed field wins.
+    #[serde(flatten)]
+    pub extra: JsonObject,
     pub action: ElicitationAction,
     /// Form values; only with `Accept`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content: Option<serde_json::Map<String, serde_json::Value>>,
+    pub content: Option<JsonObject>,
 }
 
 /// The CLI asks the host to render a blocking dialog (TS
 /// `UserDialogRequest`). Decoded from the `request_user_dialog` control
-/// request.
+/// request, whatever its shape: TS passes each value as it comes, so a typed
+/// field is `None` when the key is absent or its value has another JSON
+/// type, and `extra` keeps such a value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "JsonObject")]
 pub struct UserDialogRequest {
+    /// The request's other keys (`subtype` included) and the values the
+    /// typed fields do not hold. Serialized first, so a typed field wins.
+    #[serde(flatten)]
+    pub extra: JsonObject,
     /// Open set; answer a kind you do not know with
     /// [`UserDialogResult::Cancelled`].
-    pub dialog_kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dialog_kind: Option<String>,
     /// Dialog-specific data; its shape depends on `dialog_kind`.
-    #[serde(default)]
-    pub payload: serde_json::Map<String, serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: Option<JsonObject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_use_id: Option<String>,
+}
+
+impl From<JsonObject> for UserDialogRequest {
+    fn from(mut extra: JsonObject) -> Self {
+        Self {
+            dialog_kind: take_typed(&mut extra, "dialog_kind"),
+            payload: take_typed(&mut extra, "payload"),
+            tool_use_id: take_typed(&mut extra, "tool_use_id"),
+            extra,
+        }
+    }
 }
 
 /// The answer to a [`UserDialogRequest`] (TS `UserDialogResult`). On

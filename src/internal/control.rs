@@ -10,15 +10,13 @@
 use crate::error::{ClaudeSDKError, Result};
 use crate::internal::sdk_mcp::{answer_mcp_control_request_in, McpRouting, SdkMcpTable};
 use crate::internal::transport::Transport;
-use crate::types::config::permission_suggestions_from_values;
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
 use crate::types::{
-    AbortSignal, CanUseToolCallback, ClaudeAgentOptions, ControlRequestOptions, ElicitationAction,
-    ElicitationRequest, ElicitationResult, HookCallback, HookContext, OnElicitationCallback,
-    OnUserDialogCallback, PermissionResult, SkillsConfig, SystemPrompt, SystemPromptCustom,
-    SystemPromptText, ToolPermissionContext, UserDialogRequest,
+    AbortSignal, CanUseToolCallback, ClaudeAgentOptions, ControlRequestOptions, ElicitationRequest,
+    HookCallback, HookContext, OnElicitationCallback, OnUserDialogCallback, PermissionResult,
+    SkillsConfig, SystemPrompt, SystemPromptCustom, SystemPromptText, ToolPermissionContext,
+    UserDialogRequest,
 };
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -253,29 +251,37 @@ pub fn control_request_payload(request_id: &str, request: serde_json::Value) -> 
     })
 }
 
-pub fn control_error_response_payload(request_id: &str, error: &str) -> serde_json::Value {
-    serde_json::json!({
-        "type": "control_response",
-        "response": {
-            "subtype": "error",
-            "request_id": request_id,
-            "error": error,
-        },
-    })
+/// The `control_response` error frame for a request whose `request_id` is
+/// `request_id` as sent (`None` when absent: TS's `JSON.stringify` drops it).
+pub fn control_error_response_payload(
+    request_id: Option<&serde_json::Value>,
+    error: &str,
+) -> serde_json::Value {
+    control_response_payload(request_id, "error", "error", error.into())
 }
 
+/// The `control_response` success frame; `request_id` as in
+/// [`control_error_response_payload`].
 pub fn control_success_response_payload(
-    request_id: &str,
+    request_id: Option<&serde_json::Value>,
     response: serde_json::Value,
 ) -> serde_json::Value {
-    serde_json::json!({
-        "type": "control_response",
-        "response": {
-            "subtype": "success",
-            "request_id": request_id,
-            "response": response,
-        },
-    })
+    control_response_payload(request_id, "success", "response", response)
+}
+
+fn control_response_payload(
+    request_id: Option<&serde_json::Value>,
+    subtype: &str,
+    key: &str,
+    value: serde_json::Value,
+) -> serde_json::Value {
+    let mut response = serde_json::Map::new();
+    response.insert("subtype".to_string(), subtype.into());
+    if let Some(id) = request_id {
+        response.insert("request_id".to_string(), id.clone());
+    }
+    response.insert(key.to_string(), value);
+    serde_json::json!({"type": "control_response", "response": response})
 }
 
 /// Drive one control request over a bare transport, answering any control
@@ -460,21 +466,38 @@ pub(crate) async fn respond_to_control_request(
     transport.write(&encoded).await
 }
 
-/// Build the `control_response` frame for one incoming `control_request`.
-/// `None` when the frame carries no `request_id` to answer, or when TS sends
-/// no answer either (a callback answered out-of-band). `signal` reaches the
-/// callback as TS `options.signal`.
+/// Build the `control_response` frame for one incoming `control_request`
+/// (TS `processControlRequest` and the answer `handleControlRequest`
+/// writes): `None` when TS sends no answer either (a callback answered
+/// out-of-band). The answer carries the frame's `request_id` as sent, as TS.
+/// `signal` reaches the callback as TS `options.signal`.
 pub async fn control_request_response(
     callbacks: &ControlCallbacks,
     value: &serde_json::Value,
     signal: AbortSignal,
 ) -> Option<serde_json::Value> {
-    let request_id = value.get("request_id").and_then(|v| v.as_str())?;
-    let request = value
-        .get("request")
-        .and_then(|request| request.as_object())
-        .cloned()
-        .unwrap_or_default();
+    let id = value.get("request_id");
+    // The callbacks' `request_id`: a non-string id (the CLI sends none) as
+    // its JSON text, an absent one as "".
+    let request_id = match id {
+        Some(serde_json::Value::String(id)) => id.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    let request = match value.get("request") {
+        // TS reads `e.request.subtype` first, which throws.
+        None | Some(serde_json::Value::Null) => {
+            return Some(control_error_response_payload(
+                id,
+                &format!(
+                    "Cannot read properties of {} (reading 'subtype')",
+                    crate::sessions::js::to_string(value.get("request"))
+                ),
+            ));
+        }
+        Some(request) => request.as_object().cloned().unwrap_or_default(),
+    };
+    let request_id = request_id.as_str();
     let subtype = request
         .get("subtype")
         .and_then(|v| v.as_str())
@@ -483,7 +506,7 @@ pub async fn control_request_response(
         let subtype = request.get("subtype").and_then(|v| v.as_str());
         if !allowed.iter().any(|name| Some(name.as_str()) == subtype) {
             return Some(control_error_response_payload(
-                request_id,
+                id,
                 "Control request not allowed by this host",
             ));
         }
@@ -541,7 +564,7 @@ pub async fn control_request_response(
         }
         _ => {
             let mut response = control_error_response_payload(
-                request_id,
+                id,
                 &format!(
                     "Unsupported control request subtype: {}",
                     crate::sessions::js::to_string(request.get("subtype"))
@@ -553,8 +576,8 @@ pub async fn control_request_response(
     };
     match result {
         Ok(None) => None,
-        Ok(Some(response)) => Some(control_success_response_payload(request_id, response)),
-        Err(error) => Some(control_error_response_payload(request_id, &error)),
+        Ok(Some(response)) => Some(control_success_response_payload(id, response)),
+        Err(error) => Some(control_error_response_payload(id, &error)),
     }
 }
 
@@ -565,17 +588,12 @@ async fn answer_elicitation(
     callback: Option<&OnElicitationCallback>,
     options: ControlRequestOptions,
 ) -> Result<Option<serde_json::Value>> {
-    let result = match callback {
-        Some(callback) => {
-            let elicitation =
-                ElicitationRequest::deserialize(&serde_json::Value::Object(request.clone()))?;
-            callback.call(elicitation, options).await?
-        }
-        None => Some(ElicitationResult {
-            action: ElicitationAction::Decline,
-            content: None,
-        }),
+    let Some(callback) = callback else {
+        return Ok(Some(serde_json::json!({"action": "decline"})));
     };
+    let result = callback
+        .call(ElicitationRequest::from(request.clone()), options)
+        .await?;
     Ok(result.map(serde_json::to_value).transpose()?)
 }
 
@@ -584,8 +602,9 @@ async fn answer_user_dialog(
     callback: &OnUserDialogCallback,
     options: ControlRequestOptions,
 ) -> Result<Option<serde_json::Value>> {
-    let dialog = UserDialogRequest::deserialize(&serde_json::Value::Object(request.clone()))?;
-    let result = callback.call(dialog, options).await?;
+    let result = callback
+        .call(UserDialogRequest::from(request.clone()), options)
+        .await?;
     Ok(result.map(serde_json::to_value).transpose()?)
 }
 
@@ -646,9 +665,11 @@ async fn answer_hook_callback(
         .unwrap_or(serde_json::Value::Null);
     let tool_use_id = string_field(request, "tool_use_id");
     // TS `handleHookCallbacks` answers with whatever the callback returned.
-    callback
-        .call(input, tool_use_id, HookContext { signal })
-        .await
+    let context = HookContext {
+        signal,
+        request: request.clone(),
+    };
+    callback.call(input, tool_use_id, context).await
 }
 
 async fn answer_can_use_tool(
@@ -661,18 +682,9 @@ async fn answer_can_use_tool(
         .can_use_tool
         .as_ref()
         .ok_or_else(|| ClaudeSDKError::Other("canUseTool callback is not provided.".to_string()))?;
-    let suggestions = permission_suggestions_from_values(
-        request
-            .get("permission_suggestions")
-            .and_then(|v| v.as_array())
-            .map(Vec::as_slice)
-            .unwrap_or_default(),
-    );
-    let tool_name = request
-        .get("tool_name")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| ClaudeSDKError::Other("missing tool_name".to_string()))?
-        .to_string();
+    // TS passes `tool_name` and `input` as they come; another type is only
+    // in `context.request`.
+    let tool_name = string_field(request, "tool_name").unwrap_or_default();
     let input = request
         .get("input")
         .and_then(|v| v.as_object())
@@ -682,7 +694,7 @@ async fn answer_can_use_tool(
     let bool_field = |key: &str| request.get(key).and_then(|v| v.as_bool());
     let context = ToolPermissionContext {
         signal,
-        suggestions,
+        suggestions: request.get("permission_suggestions").cloned(),
         tool_use_id: string_field(request, "tool_use_id"),
         agent_id: string_field(request, "agent_id"),
         blocked_path: string_field(request, "blocked_path"),
@@ -715,6 +727,7 @@ async fn answer_can_use_tool(
         requires_user_interaction: bool_field("requires_user_interaction"),
         server_prompt: string_field(request, "server_prompt"),
         computer_folder: typed_field(request, "computer_folder"),
+        request: request.clone(),
     };
     let result = callback.call(tool_name, input, context).await?;
     // TS sends the callback's result as is: an allow without `updatedInput`
@@ -761,10 +774,7 @@ fn permission_result_response(
             }
             // Sent as given, as TS spreads the callback's result.
             if let Some(updates) = updated_permissions {
-                response.insert(
-                    "updatedPermissions".to_string(),
-                    serde_json::to_value(updates).expect("JSON values always serialize"),
-                );
+                response.insert("updatedPermissions".to_string(), updates);
             }
             (response, decision_classification)
         }
