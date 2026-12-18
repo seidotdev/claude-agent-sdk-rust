@@ -1130,7 +1130,9 @@ pub struct SDKPluginConfig {
     pub skip_mcp_discovery: Option<bool>,
     /// The organization requires this plugin (read by TS at runtime, not
     /// declared in `sdk.d.ts`): it also goes in the initialize request, and
-    /// the CLI reads that at launch (`--await-initialize`).
+    /// the CLI reads that at launch (`--await-initialize`), when `claude
+    /// --version` reports 2.1.326 or newer; an older or unknown CLI gets it
+    /// on argv only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_by_organization: Option<bool>,
 }

@@ -160,7 +160,8 @@ pub struct ClaudeAgentOptions {
     pub tool_config: Option<ToolConfig>,
     /// How stdio/SSE/HTTP `mcp_servers` and the names of in-process
     /// `sdk_mcp_servers` reach the CLI. `Initialize` keeps server `env` and
-    /// `headers` off the command line; it needs Claude Code 2.1.326+. A raw
+    /// `headers` off the command line; it needs Claude Code 2.1.326+.
+    /// Default `Auto`: `Initialize` on 2.1.326+, else `Argv`. A raw
     /// `mcp_servers_config` always goes on argv. See [`Delivery`].
     pub mcp_servers_delivery: Delivery,
     /// How inline `settings` (a JSON object string, merged with `sandbox`)
@@ -229,16 +230,18 @@ pub struct ClaudeAgentOptions {
     pub workspace_trust: Option<WorkspaceTrust>,
     /// How `disallowed_tools` reach the CLI. `Initialize` sends them in the
     /// initialize request (`--initialize-fields=disallowedTools`) and ends
-    /// the session unless the answer confirms `disallowed_tools_applied`.
-    /// Default `Argv`, as TS.
+    /// the session unless the answer confirms `disallowed_tools_applied`;
+    /// it needs Claude Code 2.1.327+. Default `Argv`, as TS.
     pub disallowed_tools_delivery: Delivery,
     /// How `add_dirs` reach the CLI, as `disallowed_tools_delivery`
-    /// (`additional_directories_applied`). Default `Argv`, as TS.
+    /// (`additional_directories_applied`); it needs Claude Code 2.1.336+.
+    /// Default `Argv`, as TS.
     pub additional_directories_delivery: Delivery,
     /// How `managed_settings` reach the CLI. `Initialize` sends
     /// `--managed-settings-in-initialize` and the settings in initialize,
     /// and ends the session unless the answer confirms
-    /// `managed_settings_applied`. Default `Argv`, as TS.
+    /// `managed_settings_applied`; it needs Claude Code 2.1.323+. Default
+    /// `Argv`, as TS.
     pub managed_settings_delivery: Delivery,
     /// A workload tag, sent as `--workload <tag>` after `extra_args`.
     pub workload: Option<String>,
@@ -295,14 +298,21 @@ impl WorkspaceTrust {
 /// How an option reaches the CLI: on its command line or in the
 /// `initialize` request over stdin (TS `*Delivery`).
 ///
-/// As TS, no CLI version is probed: `mcp_servers_delivery` defaults to
-/// `Initialize` (Claude Code 2.1.326 or newer), the others
+/// `Auto` (the default for `mcp_servers_delivery`) uses `Initialize` when
+/// `claude --version` reports a version that reads the option from
+/// initialize, and `Argv` when it is older, cannot be read, or
+/// `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` is set. The other options
 /// (`plugin_delivery`, `managed_settings_delivery`,
-/// `disallowed_tools_delivery`, `additional_directories_delivery`) to `Argv`;
-/// `settings_delivery` is unset (`None`), which behaves as `Argv`.
+/// `disallowed_tools_delivery`, `additional_directories_delivery`) default
+/// to `Argv`, as TS; `settings_delivery` is unset (`None`), which behaves as
+/// `Argv`. An explicit `Initialize` fails before spawn when the CLI is known
+/// to be too old. With a custom transport no version is known: `Auto` means
+/// `Argv`. On every CLI new enough for TS's defaults this is TS behavior
+/// (DECISIONS Q7, Q13).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Delivery {
     #[default]
+    Auto,
     Argv,
     Initialize,
 }
@@ -377,7 +387,7 @@ impl Default for ClaudeAgentOptions {
             permission_prompts: None,
             managed_settings: None,
             tool_config: None,
-            mcp_servers_delivery: Delivery::Initialize,
+            mcp_servers_delivery: Delivery::Auto,
             settings_delivery: None,
             plugin_delivery: Delivery::Argv,
             title: None,

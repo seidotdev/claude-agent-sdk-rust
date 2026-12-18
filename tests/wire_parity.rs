@@ -511,7 +511,7 @@ for arg in "$@"; do printf '%s\n' "$arg"; done > "$here/argv.txt"
 IFS= read -r init
 printf '%s\n' "$init" > "$here/init.json"
 rid=$(printf '%s' "$init" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
-printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"settings_applied":true,"mcp_servers_applied":true,"plugins_applied":true}}}\n' "$rid"
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"settings_applied":true,"mcp_servers_applied":true,"plugins_applied":true,"managed_settings_applied":true,"disallowed_tools_applied":true,"additional_directories_applied":true}}}\n' "$rid"
 IFS= read -r _user
 printf '%s\n' '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":false,"total_cost_usd":0,"num_turns":1,"session_id":"s"}'
 "#
@@ -648,6 +648,27 @@ mod delivery_gate {
             .build()
     }
 
+    // Every gated option with something to send; MCP servers keep their
+    // default (`Auto`), the others are opted into `Auto`.
+    fn auto_all(script: &std::path::Path) -> ClaudeAgentOptions {
+        options(script)
+            .settings_delivery(Delivery::Auto)
+            .plugin_delivery(Delivery::Auto)
+            .managed_settings(json!({"env": {"M": "1"}}))
+            .managed_settings_delivery(Delivery::Auto)
+            .disallowed_tools(vec!["Bash".into()])
+            .disallowed_tools_delivery(Delivery::Auto)
+            .add_dir("/extra")
+            .additional_directories_delivery(Delivery::Auto)
+            .build()
+    }
+
+    fn version_line(version: Option<(u64, u64, u64)>) -> String {
+        version.map_or("unknown".into(), |(a, b, c)| {
+            format!("{a}.{b}.{c} (Claude Code)")
+        })
+    }
+
     async fn run(
         options: ClaudeAgentOptions,
         dir: &std::path::Path,
@@ -687,33 +708,168 @@ printf '%s\n' "$answer" > "$here/answer.json"
         answer
     }
 
-    /// TS sends the callback's result as is, whatever the CLI version.
+    /// 2.1.206 requires `updatedInput` (an unknown CLI may too), so it gets
+    /// the original input; 2.1.207 and newer run the original input when the
+    /// key is left out, as TS leaves it out (DECISIONS Q17).
     #[tokio::test]
-    async fn allow_omits_updated_input() {
-        let answer = allow_answer("2.1.206 (Claude Code)").await;
-        let response = &answer["response"]["response"];
-        assert_eq!(response["behavior"], "allow", "{answer}");
-        assert!(response.get("updatedInput").is_none(), "{answer}");
+    async fn allow_omits_updated_input_from_cli_2_1_207() {
+        for (version, filled) in [
+            (Some((2, 1, 206)), true),
+            (Some((2, 1, 207)), false),
+            (Some((2, 1, 351)), false),
+            (None, true),
+        ] {
+            let line = version_line(version);
+            let answer = allow_answer(&line).await;
+            let response = &answer["response"]["response"];
+            assert_eq!(response["behavior"], "allow", "{line}: {answer}");
+            assert_eq!(
+                response.get("updatedInput"),
+                filled.then(|| json!({"command": "pwd"})).as_ref(),
+                "{line}: {answer}"
+            );
+        }
     }
 
-    /// TS `vU`: `mcpServersDelivery` defaults to initialize, settings and
-    /// plugins to argv, with no version probe (an unknown version changes
-    /// nothing).
+    /// `Auto` sends each option in initialize from the first CLI verified to
+    /// read it there, and on argv below that or on an unknown version
+    /// (DECISIONS Q7). `mcp_servers_delivery` is `Auto` by default.
     #[tokio::test]
-    async fn defaults_follow_ts_without_a_version_probe() {
-        let (dir, script) = fake_cli_with_version("unknown");
+    async fn auto_uses_initialize_from_each_verified_cutoff() {
+        // Initialize key, cutoff, and the argv flag used below it.
+        let cutoffs = [
+            ("plugins", (2, 1, 261), "--plugin-dir-no-mcp=/plug"),
+            ("managedSettings", (2, 1, 323), "--managed-settings"),
+            ("mcpServers", (2, 1, 326), "--mcp-config"),
+            ("settings", (2, 1, 327), "--settings"),
+            ("disallowedTools", (2, 1, 327), "--disallowedTools=Bash"),
+            ("additionalDirectories", (2, 1, 336), "--add-dir=/extra"),
+        ];
+        for version in [
+            None,
+            Some((2, 1, 260)),
+            Some((2, 1, 261)),
+            Some((2, 1, 322)),
+            Some((2, 1, 323)),
+            Some((2, 1, 325)),
+            Some((2, 1, 326)),
+            Some((2, 1, 327)),
+            Some((2, 1, 335)),
+            Some((2, 1, 336)),
+            Some((3, 0, 0)),
+        ] {
+            let line = version_line(version);
+            let (dir, script) = fake_cli_with_version(&line);
+            let (argv, request) = run(auto_all(&script), &dir).await;
+            for (key, min, flag) in cutoffs {
+                let initialize = version.is_some_and(|v| v >= min);
+                assert_eq!(
+                    request.get(key).is_some(),
+                    initialize,
+                    "{key} on {line}: {request}"
+                );
+                assert_eq!(
+                    argv.iter().any(|a| a == flag),
+                    !initialize,
+                    "{flag} on {line}: {argv:?}"
+                );
+            }
+            // An older or unknown CLI may not know the flag at all.
+            assert_eq!(
+                argv.iter().any(|a| a == "--await-initialize"),
+                version.is_some_and(|v| v >= (2, 1, 261)),
+                "{line}: {argv:?}"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// TS `bR` adds `required_by_organization` plugins to initialize whatever
+    /// `plugin_delivery` is; only a CLI known to read that key gets them there.
+    #[tokio::test]
+    async fn required_plugins_join_initialize_from_cli_2_1_326() {
+        for (version, sent) in [
+            (Some((2, 1, 325)), false),
+            (Some((2, 1, 326)), true),
+            (Some((2, 1, 351)), true),
+            (None, false),
+        ] {
+            let line = version_line(version);
+            let (dir, script) = fake_cli_with_version(&line);
+            let options = ClaudeAgentOptions::builder()
+                .cli_path(script.to_string_lossy().to_string())
+                .plugin(SDKPluginConfig {
+                    r#type: "local".into(),
+                    path: "/plug".into(),
+                    skip_mcp_discovery: None,
+                    required_by_organization: Some(true),
+                })
+                .build();
+            let (argv, request) = run(options, &dir).await;
+            assert_eq!(
+                request["plugins"],
+                if sent {
+                    json!([{"type": "local", "path": "/plug", "requiredByOrganization": true}])
+                } else {
+                    serde_json::Value::Null
+                },
+                "{line}: {request}"
+            );
+            assert_eq!(
+                argv.iter().any(|a| a == "--await-initialize"),
+                sent,
+                "{line}: {argv:?}"
+            );
+            assert!(argv.iter().any(|a| a == "--plugin-dir=/plug"), "{argv:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// TS `vU`: settings and plugins default to argv.
+    #[tokio::test]
+    async fn settings_and_plugins_default_to_argv() {
+        let (dir, script) = fake_cli_with_version("2.1.351 (Claude Code)");
         let (argv, request) = run(options(&script).build(), &dir).await;
-        assert!(argv.iter().any(|a| a == "--await-initialize"), "{argv:?}");
-        assert!(!argv.iter().any(|a| a == "--mcp-config"), "{argv:?}");
         assert!(argv.iter().any(|a| a == "--settings"));
         assert!(argv.iter().any(|a| a == "--plugin-dir-no-mcp=/plug"));
+        assert!(request.get("settings").is_none());
+        assert!(request.get("plugins").is_none());
         assert_eq!(
             request["mcpServers"],
             json!({"ext": {"type": "stdio", "command": "srv", "env": {"TOKEN": "secret"}}})
         );
-        assert!(request.get("settings").is_none());
-        assert!(request.get("plugins").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An explicit `Initialize` on a CLI known to be too old fails before
+    /// spawn and names the option and the cutoff.
+    #[tokio::test]
+    async fn unsupported_explicit_initialize_fails_before_spawn() {
+        type Opt = fn(ClaudeAgentOptionsBuilder) -> ClaudeAgentOptionsBuilder;
+        let cases: [(Opt, &str, &str); 2] = [
+            (
+                |b| b.settings_delivery(Delivery::Initialize),
+                "2.1.326",
+                "settings_delivery = Delivery::Initialize needs Claude Code 2.1.327 or newer",
+            ),
+            (
+                |b| {
+                    b.add_dir("/extra")
+                        .additional_directories_delivery(Delivery::Initialize)
+                },
+                "2.1.335",
+                "additional_directories_delivery = Delivery::Initialize needs Claude Code 2.1.336 or newer",
+            ),
+        ];
+        for (opt, version, message) in cases {
+            let (dir, script) = fake_cli_with_version(&format!("{version} (Claude Code)"));
+            let err = query_messages("hi", Some(opt(options(&script)).build()))
+                .await
+                .expect_err("too old for initialize");
+            assert!(err.to_string().contains(message), "{err}");
+            assert!(!dir.join("argv.txt").exists(), "spawned anyway");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[tokio::test]

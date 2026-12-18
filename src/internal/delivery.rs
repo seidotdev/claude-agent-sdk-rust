@@ -1,17 +1,49 @@
 //! Which options reach the CLI in the `initialize` request instead of argv
 //! (TS `mcpServersDelivery`, `settingsDelivery`, `pluginDelivery`,
 //! `managedSettingsDelivery`, `disallowedToolsDelivery`,
-//! `additionalDirectoriesDelivery`, and plugins `requiredByOrganization`).
+//! `additionalDirectoriesDelivery`, and plugins `requiredByOrganization`),
+//! and the CLI-version gate that picks the mode for [`Delivery::Auto`]
+//! (DECISIONS Q7, Q13).
 
 use std::collections::BTreeMap;
 
 use crate::error::{CLIConnectionError, Result};
-use crate::internal::transport::TransportOptions;
-use crate::types::{Delivery, MCPServerConfig, SDKPluginConfig};
+use crate::internal::cli_discovery::{find_cli_path, version_check_skipped};
+use crate::internal::transport::{probe_cli_version, TransportOptions};
+use crate::types::{ClaudeAgentOptions, Delivery, MCPServerConfig, SDKPluginConfig};
+
+/// A `MAJOR.MINOR.PATCH` Claude Code version.
+pub(crate) type Version = (u64, u64, u64);
 
 /// First CLI that reads `mcpServers` from initialize (sdk.d.ts
 /// `mcpServersDelivery`: "Requires Claude Code 2.1.326 or newer").
-const MCP_SERVERS_MIN: (u64, u64, u64) = (2, 1, 326);
+pub(crate) const MCP_SERVERS_MIN: Version = (2, 1, 326);
+/// First CLI that reads `settings` from initialize (sdk.d.ts
+/// `settingsDelivery`: "Needs Claude Code 2.1.327 or newer").
+pub(crate) const SETTINGS_MIN: Version = (2, 1, 327);
+/// First CLI that reads `plugins` from initialize (sdk.d.ts
+/// `pluginDelivery`: "Requires Claude Code 2.1.261 or newer").
+pub(crate) const PLUGINS_MIN: Version = (2, 1, 261);
+/// First CLI that reads `managedSettings` from initialize: 2.1.323 answers
+/// `managed_settings_applied: true`, 2.1.322 rejects
+/// `--managed-settings-in-initialize` as an unknown option.
+pub(crate) const MANAGED_SETTINGS_MIN: Version = (2, 1, 323);
+/// First CLI that reads `disallowedTools` from initialize: 2.1.327 answers
+/// `disallowed_tools_applied: true`, 2.1.326 rejects `--initialize-fields`.
+pub(crate) const DISALLOWED_TOOLS_MIN: Version = (2, 1, 327);
+/// First CLI that reads `additionalDirectories` from initialize: 2.1.336
+/// answers `additional_directories_applied: true`, 2.1.335 rejects the name
+/// in `--initialize-fields`.
+pub(crate) const ADDITIONAL_DIRECTORIES_MIN: Version = (2, 1, 336);
+/// First CLI whose initialize plugin schema has `requiredByOrganization`
+/// (2.1.325's binary has no such key); before it, required plugins go on
+/// argv only.
+pub(crate) const REQUIRED_PLUGINS_MIN: Version = (2, 1, 326);
+
+/// First CLI that accepts a `can_use_tool` allow without `updatedInput` and
+/// then runs the tool with the original input. 2.1.206 rejects it (its answer
+/// schema requires the key) and treats the tool as denied.
+pub(crate) const ALLOW_WITHOUT_UPDATED_INPUT_MIN: Version = (2, 1, 207);
 
 /// What goes in the initialize request instead of on argv. A field is
 /// `Some` only when its delivery is `Initialize` and it has something to send.
@@ -317,6 +349,123 @@ impl Delivered {
     }
 }
 
+/// Pick the mode for one option. `needed`: it has something to send.
+pub(crate) fn gate(
+    option: &str,
+    mode: Delivery,
+    needed: bool,
+    version: Option<Version>,
+    min: Version,
+    cli_path: &str,
+) -> Result<Delivery> {
+    if !needed {
+        return Ok(mode);
+    }
+    let supported = version.map(|v| v >= min);
+    match (mode, supported) {
+        (Delivery::Argv, _) => Ok(Delivery::Argv),
+        (Delivery::Auto, Some(true)) => Ok(Delivery::Initialize),
+        (Delivery::Auto, _) => Ok(Delivery::Argv),
+        (Delivery::Initialize, Some(false)) => {
+            let (a, b, c) = min;
+            let (x, y, z) = version.unwrap_or_default();
+            Err(CLIConnectionError::new(format!(
+                "{option} = Delivery::Initialize needs Claude Code {a}.{b}.{c} or newer, but {cli_path} is {x}.{y}.{z}. Update Claude Code, or use Delivery::Argv (the value then goes on the command line, where other users of the machine can read it)."
+            ))
+            .into())
+        }
+        // Unknown version: the caller asked for it explicitly.
+        (Delivery::Initialize, _) => Ok(Delivery::Initialize),
+    }
+}
+
+/// Replace `Auto` (and check `Initialize`) for each delivery option that has
+/// something to send, and keep `required_by_organization` plugins out of
+/// initialize on a CLI not known to read them. Probes `claude --version`
+/// only when one of these needs it or `can_use_tool` is set (for
+/// [`ALLOW_WITHOUT_UPDATED_INPUT_MIN`]); a custom transport is never probed,
+/// so its version is unknown. Returns the probed version.
+pub(crate) async fn resolve_deliveries(
+    options: &mut ClaudeAgentOptions,
+    custom_transport: bool,
+) -> Result<Option<Version>> {
+    let mut all_initialize = TransportOptions::from(&*options);
+    all_initialize.mcp_servers_delivery = Delivery::Initialize;
+    all_initialize.settings_delivery = Some(Delivery::Initialize);
+    all_initialize.plugin_delivery = Delivery::Initialize;
+    all_initialize.managed_settings_delivery = Delivery::Initialize;
+    all_initialize.disallowed_tools_delivery = Delivery::Initialize;
+    all_initialize.additional_directories_delivery = Delivery::Initialize;
+    let wanted = init_deliveries(&all_initialize);
+    let required_plugins = !sdk_url(&all_initialize)
+        && options
+            .plugins
+            .iter()
+            .any(|plugin| plugin.required_by_organization == Some(true));
+    // An unset `settings_delivery` is argv (TS `mo === undefined`).
+    let settings_mode = options.settings_delivery.unwrap_or(Delivery::Argv);
+    let gated = [
+        (options.mcp_servers_delivery, wanted.mcp_servers.is_some()),
+        (settings_mode, wanted.settings.is_some()),
+        (options.plugin_delivery, wanted.plugins_via_initialize),
+        (
+            options.managed_settings_delivery,
+            wanted.managed_settings.is_some(),
+        ),
+        (
+            options.disallowed_tools_delivery,
+            wanted.disallowed_tools.is_some(),
+        ),
+        (
+            options.additional_directories_delivery,
+            wanted.additional_directories.is_some(),
+        ),
+    ];
+    let probe = !custom_transport
+        && (options.can_use_tool.is_some()
+            || required_plugins
+            || gated
+                .iter()
+                .any(|(mode, needed)| *needed && *mode != Delivery::Argv));
+    let (version, cli_path) = if probe {
+        let cli_path = find_cli_path(options.cli_path.as_deref())?;
+        let version = if version_check_skipped() {
+            None
+        } else {
+            probe_cli_version(&cli_path, &all_initialize).await
+        };
+        (version, cli_path)
+    } else {
+        (None, String::new())
+    };
+    let gate = |option, (mode, needed), min| gate(option, mode, needed, version, min, &cli_path);
+    options.mcp_servers_delivery = gate("mcp_servers_delivery", gated[0], MCP_SERVERS_MIN)?;
+    if options.settings_delivery.is_some() {
+        options.settings_delivery = Some(gate("settings_delivery", gated[1], SETTINGS_MIN)?);
+    }
+    options.plugin_delivery = gate("plugin_delivery", gated[2], PLUGINS_MIN)?;
+    options.managed_settings_delivery =
+        gate("managed_settings_delivery", gated[3], MANAGED_SETTINGS_MIN)?;
+    options.disallowed_tools_delivery =
+        gate("disallowed_tools_delivery", gated[4], DISALLOWED_TOOLS_MIN)?;
+    options.additional_directories_delivery = gate(
+        "additional_directories_delivery",
+        gated[5],
+        ADDITIONAL_DIRECTORIES_MIN,
+    )?;
+    // TS `bR` sends them in initialize (with `--await-initialize`) whatever
+    // `pluginDelivery` is; an older or unknown CLI gets them on argv only.
+    if required_plugins
+        && options.plugin_delivery != Delivery::Initialize
+        && !version.is_some_and(|v| v >= REQUIRED_PLUGINS_MIN)
+    {
+        for plugin in &mut options.plugins {
+            plugin.required_by_organization = None;
+        }
+    }
+    Ok(version)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,5 +562,51 @@ mod tests {
         assert!(sent(&["managedSettings", "disallowedTools"])
             .check(&response, true)
             .is_ok());
+    }
+
+    #[test]
+    fn gate_cutoffs_and_unknown_versions() {
+        let gate = |mode, version| gate("x", mode, true, version, (2, 1, 326), "/c");
+        assert_eq!(
+            gate(Delivery::Auto, Some((2, 1, 326))).unwrap(),
+            Delivery::Initialize
+        );
+        assert_eq!(
+            gate(Delivery::Auto, Some((3, 0, 0))).unwrap(),
+            Delivery::Initialize
+        );
+        assert_eq!(
+            gate(Delivery::Auto, Some((2, 1, 325))).unwrap(),
+            Delivery::Argv
+        );
+        assert_eq!(gate(Delivery::Auto, None).unwrap(), Delivery::Argv);
+        assert_eq!(
+            gate(Delivery::Argv, Some((9, 9, 9))).unwrap(),
+            Delivery::Argv
+        );
+        assert_eq!(
+            gate(Delivery::Initialize, None).unwrap(),
+            Delivery::Initialize
+        );
+        let err = gate(Delivery::Initialize, Some((2, 1, 300))).unwrap_err();
+        assert!(
+            err.to_string().contains(
+                "x = Delivery::Initialize needs Claude Code 2.1.326 or newer, but /c is 2.1.300"
+            ),
+            "{err}"
+        );
+        // Nothing to send: the mode is left alone, even when unsupported.
+        assert_eq!(
+            super::gate(
+                "x",
+                Delivery::Initialize,
+                false,
+                Some((1, 0, 0)),
+                (2, 1, 326),
+                "/c"
+            )
+            .unwrap(),
+            Delivery::Initialize
+        );
     }
 }

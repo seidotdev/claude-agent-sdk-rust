@@ -821,6 +821,29 @@ pub(crate) fn process_env() -> HashMap<String, String> {
         .collect()
 }
 
+/// The version `cli_path --version` reports (run with the session's
+/// environment), or `None` when it cannot be run, does not answer within 10
+/// seconds, or prints no `MAJOR.MINOR.PATCH`.
+pub(crate) async fn probe_cli_version(
+    cli_path: &str,
+    options: &TransportOptions,
+) -> Option<(u64, u64, u64)> {
+    let mut cmd = Command::new(cli_path);
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env_clear()
+        .envs(build_process_env(process_env(), options))
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(10), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    crate::internal::cli_discovery::parse_version_prefix(stdout.trim())
+}
+
 /// The CLI's environment, as TS `vU` builds `processEnv` and
 /// `nU.initialize` finishes it: `options.env` when set (it replaces
 /// `inherited`), else `inherited` (from [`process_env`]), plus the SDK's

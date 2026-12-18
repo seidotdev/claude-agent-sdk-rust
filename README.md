@@ -282,9 +282,16 @@ MCP servers, inline settings (with `sandbox`) and plugins can reach the CLI on
 its command line or in the `initialize` request over stdin, which keeps
 server `env`/`headers` and settings off the command line, where other users
 of the machine can read them. `mcp_servers_delivery`, `settings_delivery` and
-`plugin_delivery` take a `Delivery`. The defaults follow TS: MCP servers use
-`Initialize` (Claude Code 2.1.326+; an older CLI ends the session at
-initialize), settings and plugins `Argv`. No CLI version is probed. As in
+`plugin_delivery` take a `Delivery`, as do `managed_settings_delivery`,
+`disallowed_tools_delivery` and `additional_directories_delivery`. The
+defaults follow TS: MCP servers use `Auto`, which runs `claude --version` and
+uses initialize when the CLI supports it (2.1.326+) and argv otherwise; the
+others default to `Argv`. `Auto` gates settings at 2.1.327, plugins at
+2.1.261, managed settings at 2.1.323, disallowed tools at 2.1.327 and
+additional directories at 2.1.336. `Argv` and `Initialize` force a mode, and
+`Initialize` fails before spawn on a CLI known to be too old. With
+`CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` or a custom transport no version is
+known, so `Auto` means `Argv`. As in
 TS, leaving `settings_delivery` unset with inline settings (or `sandbox`) and
 an explicit `cli_path` or a custom transport logs a deprecation warning once
 per process: a future release sends settings over stdin by default, so set

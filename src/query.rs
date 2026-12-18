@@ -285,6 +285,9 @@ impl QuerySession {
         warn_if_can_use_tool_shadowed(&options);
         let custom_transport = transport.is_some();
         crate::internal::delivery::warn_if_settings_on_argv(&options, custom_transport);
+        let mut options = options;
+        let cli_version =
+            crate::internal::delivery::resolve_deliveries(&mut options, custom_transport).await?;
         let materialized = if custom_transport {
             None
         } else {
@@ -309,7 +312,7 @@ impl QuerySession {
             session.close().await;
             return Err(error);
         }
-        let mut config = RuntimeConfig::from_options(&options, !custom_transport);
+        let mut config = RuntimeConfig::from_options(&options, !custom_transport, cli_version);
         config.capture_sdk_mcp_manifests().await;
         let fields = &config.callbacks.initialize_fields;
         let holds = initialize_holds_prompt(&options, fields);

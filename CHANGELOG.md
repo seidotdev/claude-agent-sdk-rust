@@ -80,8 +80,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `resume_failed`; `ControlRequest` gains `refusal_cause`. TS `TypeError`s are the new
   `ClaudeSDKError::TypeError { message, resume_failed }` (was `Other`), and
   `ClaudeSDKError::resume_failed()` reads TS `resumeFailed`.
-- **Breaking:** `can_use_tool` results are sent as given: an allow without `updated_input` leaves
-  `updatedInput` out on every CLI (TS `processControlRequest`); the CLI version gate is gone.
 - **Breaking:** `query()` waits for the initialize answer only when TS `promptHold` applies (a hook
   set to block, settings or MCP servers in initialize); otherwise the prompt follows initialize at
   once and an error answer does not end the query. A failed check or the hold timeout ends the CLI
@@ -384,9 +382,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SYSTEM_PROMPT_DYNAMIC_BOUNDARY`), which goes in initialize `systemPrompt`
   with no `--system-prompt` flag.
 - `mcp_servers_delivery`, `settings_delivery` and `plugin_delivery`
-  (`Delivery::{Argv, Initialize}`). Defaults follow TS `vU`: `Initialize`
-  for MCP servers, `Argv` for settings and plugins. No CLI version is
-  probed, as TS. In initialize mode a raw `mcp_servers_config` stays on
+  (`Delivery::{Auto, Argv, Initialize}`). Defaults follow TS `vU`, gated by
+  CLI version (DECISIONS Q7, Q13): `Auto` for MCP servers (initialize on
+  Claude Code 2.1.326+, argv on an older or unknown CLI), `Argv` for
+  settings and plugins. In initialize mode a raw `mcp_servers_config` stays on
   argv. As TS, unconfirmed `settings_applied` (or a CLI that does not
   report `mcp_servers_applied`) ends the session; unloaded servers or
   plugins only warn.
@@ -408,11 +407,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `SystemPromptCustom::prompt` is now `SystemPromptText`
   (`Text(String)` or `Blocks(Vec<String>)`); `SystemPromptCustom::new` still
   takes a `&str` or `String`. `SystemPrompt` gains a `Blocks` variant.
-- **Breaking:** stdio/SSE/HTTP MCP servers now reach the CLI in the
-  initialize request by default, as TS (`Delivery::Auto` and its
-  `claude --version` probe are removed). A CLI older than 2.1.326 then fails
-  at launch with TS's hint; set `mcp_servers_delivery(Delivery::Argv)` for
-  it.
+- stdio/SSE/HTTP MCP servers reach the CLI in the initialize request by
+  default, as TS, when `claude --version` reports 2.1.326 or newer; an older
+  or unknown CLI (or `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK`, or a custom
+  transport) gets them on argv.
 
 - `Query` control methods on `ClaudeAgentClient`, each sending the TS
   subtype and payload and returning a typed result (`types::control`):
@@ -492,6 +490,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The CLI-version gate (DECISIONS Q7, Q13, Q17) is back: `Delivery::Auto` (the
+  `mcp_servers_delivery` default), the `claude --version` probe, and the original input in
+  an allow without `updated_input` for a CLI older than 2.1.207 or of unknown version. The
+  newer delivery options are gated at their verified cutoffs: `managed_settings_delivery`
+  2.1.323, `disallowed_tools_delivery` 2.1.327, `additional_directories_delivery` 2.1.336;
+  `Auto` uses initialize from the cutoff, and an explicit `Initialize` fails before spawn on
+  an older CLI. `required_by_organization` plugins go in initialize only on 2.1.326 or newer.
 - Sandbox path forms on Windows use node's `path.win32` rules (TS `Xoe`/`Joe`), and the home
   directory follows libuv (`HOME`, else `USERPROFILE`).
 - CLI output lines are read as `JSON.parse` reads them: any nesting depth, numbers as the double

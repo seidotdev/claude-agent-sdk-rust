@@ -52,6 +52,11 @@ pub struct ControlCallbacks {
     /// Some hook matcher fails closed (`on_failure` other than `"continue"`),
     /// so the initialize response must confirm the CLI honors it.
     pub hooks_block_on_failure: bool,
+    /// The CLI accepts an allow without `updatedInput` (2.1.207 or newer), so
+    /// an allow with no `updated_input` leaves the key out, as TS does. Off:
+    /// the original input is sent, which older or unknown CLIs need
+    /// (DECISIONS Q17).
+    pub allow_without_updated_input: bool,
     /// The other initialize keys, as sent: `title`, `planModeInstructions`,
     /// `toolAliases`, `promptSuggestions`, `agentProgressSummaries`,
     /// `perTaskStopAffordance`, `askWhenAutoModeCannotCheck`, `jsonSchema`,
@@ -96,6 +101,7 @@ impl ControlCallbacks {
             forward_subagent_text: options.forward_subagent_text,
             hooks_block_on_failure: hooks_block_on_failure(&options.hooks),
             // Set from the probed CLI version by the runtime config.
+            allow_without_updated_input: false,
             initialize_fields: initialize_fields(options),
         }
     }
@@ -885,10 +891,13 @@ async fn answer_can_use_tool(
         computer_folder: typed_field(request, "computer_folder"),
         request: request.clone(),
     };
-    let result = callback.call(tool_name, input, context).await?;
-    // TS sends the callback's result as is: an allow without `updatedInput`
-    // leaves the key out.
-    let Some(mut response) = permission_result_response(result) else {
+    let result = callback.call(tool_name, input.clone(), context).await?;
+    // TS sends the callback's result as is; a CLI older than 2.1.207 (or of
+    // unknown version) needs `updatedInput`, so it gets the original input.
+    let Some(mut response) = permission_result_response(
+        result,
+        (!callbacks.allow_without_updated_input).then_some(input),
+    ) else {
         return Ok(None);
     };
     // TS answers `{...result, toolUseID: request.tool_use_id}`.
@@ -912,6 +921,7 @@ fn string_field(request: &serde_json::Map<String, serde_json::Value>, key: &str)
 
 fn permission_result_response(
     result: PermissionResult,
+    original_input: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
     let (mut response, classification) = match result {
         PermissionResult::NoResponse => return None,
@@ -925,7 +935,7 @@ fn permission_result_response(
                 "behavior".to_string(),
                 serde_json::Value::String("allow".to_string()),
             );
-            if let Some(input) = updated_input {
+            if let Some(input) = updated_input.or(original_input) {
                 response.insert("updatedInput".to_string(), serde_json::Value::Object(input));
             }
             // Sent as given, as TS spreads the callback's result.
