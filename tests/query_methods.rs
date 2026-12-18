@@ -714,6 +714,67 @@ async fn mcp_response(transport: &MockTransport, request_id: &str) -> Value {
         .clone()
 }
 
+/// TS `handleMcpControlRequest` and `sendMcpServerMessageToCli`: two
+/// `mcp_message` requests with one JSON-RPC id share a slot. The first
+/// answer settles the later request, the earlier request is never
+/// answered, and the second answer goes to the CLI as a new `mcp_message`.
+#[tokio::test]
+async fn mcp_answers_route_by_server_and_id_as_ts() {
+    use sei_claude_agent_sdk::mcp::{async_tool, create_sdk_mcp_server};
+    let gates: Arc<[tokio::sync::Notify; 2]> = Arc::new(Default::default());
+    let started = Arc::new(tokio::sync::Notify::new());
+    let (gates_rx, started_tx) = (Arc::clone(&gates), Arc::clone(&started));
+    let wait = async_tool("wait", "waits", json!({"n": "number"}), move |args| {
+        let (gates, started) = (Arc::clone(&gates_rx), Arc::clone(&started_tx));
+        async move {
+            let n = args["n"].as_u64().unwrap() as usize;
+            started.notify_one();
+            gates[n].notified().await;
+            sei_claude_agent_sdk::SdkMcpToolResult::text(n.to_string())
+        }
+    });
+    let options = ClaudeAgentOptions::builder()
+        .sdk_mcp_server("a", create_sdk_mcp_server("a", vec![wait]))
+        .build();
+    let transport = MockTransport::new();
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+
+    transport.push(mcp_call(
+        "r0",
+        "a",
+        "tools/call",
+        json!({"name": "wait", "arguments": {"n": 0}}),
+    ));
+    started.notified().await;
+    transport.push(mcp_call(
+        "r1",
+        "a",
+        "tools/call",
+        json!({"name": "wait", "arguments": {"n": 1}}),
+    ));
+    started.notified().await;
+
+    gates[0].notify_one();
+    let answer = mcp_response(&transport, "r1").await;
+    assert_eq!(answer["result"]["content"][0]["text"], "0");
+
+    gates[1].notify_one();
+    transport
+        .wait_until("late answer", |state| {
+            state
+                .writes_of("control_request")
+                .iter()
+                .any(|w| w["request"]["subtype"] == "mcp_message")
+        })
+        .await;
+    let forwarded = last_request(&transport);
+    assert_eq!(forwarded["server_name"], "a");
+    assert_eq!(forwarded["message"]["id"], 1);
+    assert_eq!(forwarded["message"]["result"]["content"][0]["text"], "1");
+    assert!(transport.lock().response_for("r0").is_none());
+}
+
 #[tokio::test]
 async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
     use sei_claude_agent_sdk::mcp::{async_tool, create_sdk_mcp_server};

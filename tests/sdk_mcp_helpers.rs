@@ -733,51 +733,47 @@ async fn cancelled_tool_call_ends_without_an_answer() {
     assert_eq!(list_tools(&servers).await.len(), 1);
 }
 
+/// TS `Protocol._onrequest`: a reused id runs again and both requests
+/// answer; `notifications/cancelled` stops only the latest one.
 #[tokio::test]
-async fn reusing_an_in_flight_request_id_is_refused() {
-    let release = Arc::new(tokio::sync::Notify::new());
-    let calls = Arc::new(AtomicUsize::new(0));
-    let (release_rx, counter) = (Arc::clone(&release), Arc::clone(&calls));
-    let wait = async_tool("wait", "Waits", json!({}), move |_| {
-        let release = Arc::clone(&release_rx);
-        let counter = Arc::clone(&counter);
+async fn reusing_an_in_flight_request_id_runs_both_requests() {
+    let gates: Arc<[tokio::sync::Notify; 2]> = Arc::new(Default::default());
+    let started = Arc::new(tokio::sync::Notify::new());
+    let (gates_rx, started_tx) = (Arc::clone(&gates), Arc::clone(&started));
+    let wait = async_tool("wait", "Waits", json!({"n": "number"}), move |args| {
+        let (gates, started) = (Arc::clone(&gates_rx), Arc::clone(&started_tx));
         async move {
-            counter.fetch_add(1, Ordering::SeqCst);
-            release.notified().await;
-            SdkMcpToolResult::text("done")
+            let n = args["n"].as_u64().unwrap() as usize;
+            started.notify_one();
+            gates[n].notified().await;
+            SdkMcpToolResult::text(n.to_string())
         }
     });
     let server = create_sdk_mcp_server("srv", vec![wait]);
-    let message = json!({
-        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-        "params": {"name": "wait", "arguments": {}}
-    });
-
+    let call = |n: u64| {
+        json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+               "params": {"name": "wait", "arguments": {"n": n}}})
+    };
+    let cancel = json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                        "params": {"requestId": 7}});
+    let (call0, call1) = (call(0), call(1));
     let (first, second) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(server.handle_message(&message), async {
-            tokio::task::yield_now().await;
-            let second = server.handle_message(&message).await;
-            release.notify_one();
-            second
+        tokio::join!(server.handle_message(&call0), async {
+            started.notified().await;
+            tokio::join!(server.handle_message(&call1), async {
+                started.notified().await;
+                server.handle_message(&cancel).await;
+                gates[0].notify_one();
+            })
+            .0
         })
     })
     .await
     .unwrap();
-
-    let second = second.unwrap();
-    assert_eq!(second["id"], 7);
-    assert_eq!(second["error"]["code"], -32603);
-    assert_eq!(
-        second["error"]["message"],
-        "Request id 7 is already in flight"
-    );
-    assert_eq!(texts(&first.unwrap()["result"]), ["done"]);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-    // Once answered, the id can be used again.
-    release.notify_one();
-    let again = server.handle_message(&message).await.unwrap();
-    assert_eq!(texts(&again["result"]), ["done"]);
+    assert_eq!(second, None);
+    let first = first.unwrap();
+    assert_eq!(first["id"], 7);
+    assert_eq!(texts(&first["result"]), ["0"]);
 }
 
 #[tokio::test]

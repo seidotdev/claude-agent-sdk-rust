@@ -8,7 +8,7 @@
 //! through the background runtime in [`crate::internal::runtime`] instead.
 
 use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
-use crate::internal::sdk_mcp::{answer_mcp_control_request_in, SdkMcpTable};
+use crate::internal::sdk_mcp::{answer_mcp_control_request_in, McpRouting, SdkMcpTable};
 use crate::internal::transport::Transport;
 use crate::types::config::permission_suggestions_from_values;
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
@@ -31,9 +31,11 @@ pub struct ControlCallbacks {
     pub on_elicitation: Option<OnElicitationCallback>,
     pub on_user_dialog: Option<OnUserDialogCallback>,
     /// Shared (not cloned) by every concurrently running `mcp_message`
-    /// handler, so duplicate-id detection and `notifications/cancelled` see
-    /// one in-flight table per server. Replaced by `set_mcp_servers`.
+    /// handler, so `notifications/cancelled` sees one in-flight table per
+    /// server. Replaced by `set_mcp_servers`.
     pub sdk_mcp_servers: SdkMcpTable,
+    /// Where in-process server answers go (TS `pendingMcpResponses`).
+    pub mcp_routing: Arc<McpRouting>,
     pub hook_callbacks: HashMap<String, HookCallback>,
     pub hooks_config: Option<serde_json::Value>,
     pub agents: Option<serde_json::Value>,
@@ -73,6 +75,7 @@ impl ControlCallbacks {
                     .map(|(name, server)| (name.clone(), Arc::new(server.clone())))
                     .collect(),
             )),
+            mcp_routing: Arc::default(),
             hook_callbacks,
             hooks_config,
             agents: agents_config(options),
@@ -476,7 +479,14 @@ pub async fn control_request_response(
             .await
             .map(Some)
             .map_err(|error| control_error_text(&error)),
-        "mcp_message" => answer_mcp_control_request_in(&callbacks.sdk_mcp_servers, &request).await,
+        "mcp_message" => {
+            answer_mcp_control_request_in(
+                &callbacks.sdk_mcp_servers,
+                &request,
+                &callbacks.mcp_routing,
+            )
+            .await
+        }
         "elicitation" => {
             let options = ControlRequestOptions {
                 signal,

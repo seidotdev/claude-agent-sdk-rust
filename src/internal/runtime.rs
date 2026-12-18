@@ -685,6 +685,7 @@ impl Shared {
         for (_, request) in lock(&self.inflight_requests).drain() {
             request.abort();
         }
+        self.callbacks.mcp_routing.abort_tasks();
         for task in lock(&self.background).drain(..) {
             task.abort();
         }
@@ -800,6 +801,13 @@ impl Runtime {
             }));
         }
         let init_request = initialize_request(&callbacks);
+        let writes = cmd_tx.clone();
+        callbacks.mcp_routing.set_writer(move |frame| {
+            let mut data = serde_json::to_vec(&frame).expect("JSON values always serialize");
+            data.push(b'\n');
+            let (reply, _) = oneshot::channel();
+            let _ = writes.send(IoCommand::Write { data, reply });
+        });
         let shared = Arc::new(Shared {
             callbacks: Arc::new(callbacks),
             cmd_tx,

@@ -5,8 +5,10 @@
 //! `processControlRequest` and `createSdkMcpServer`, whose `McpServer` this
 //! follows): `initialize` (with protocol-version negotiation), `ping`,
 //! `tools/list`, `tools/call` (input-schema validation, `isError` results),
-//! notification acks, `notifications/cancelled`, and refusing a request id
-//! that is already in flight.
+//! notification acks and `notifications/cancelled`. A request id already in
+//! flight is run again, as TS's `Protocol` (`pI`) does, and answers are
+//! routed to control requests by server and id as TS `Query` does
+//! (`pendingMcpResponses`, `sendMcpServerMessageToCli`).
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -59,6 +61,85 @@ pub(crate) type InFlightTable = Arc<Mutex<HashMap<String, InFlightEntry>>>;
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 
+/// TS `$d`: the id prefix of TS's own manifest-capture requests.
+const MANIFEST_CAPTURE_PREFIX: &str = "sdk-manifest-capture:";
+
+/// A session's routing of in-process server answers (TS `Query`'s
+/// `pendingMcpResponses` and `sendMcpServerMessageToCli`): an `mcp_message`
+/// request waits under `<server>:<String(id)>`, a later request with the
+/// same key takes the slot over (the earlier one is never answered), and
+/// an answer with no waiting request goes to the CLI as a new
+/// `mcp_message` control request.
+#[derive(Default)]
+pub struct McpRouting {
+    pending: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
+    /// Writes a frame to the CLI; set by the session runtime. Without it
+    /// (a bare control-request answer) requests are answered inline.
+    write: std::sync::OnceLock<Box<dyn Fn(Value) + Send + Sync>>,
+    /// Server calls still running, stopped when the session closes (TS
+    /// `Protocol._onclose` aborts them).
+    tasks: Mutex<Vec<tokio::task::AbortHandle>>,
+}
+
+impl std::fmt::Debug for McpRouting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpRouting").finish_non_exhaustive()
+    }
+}
+
+impl McpRouting {
+    /// Route server answers that wait for no request to `write`.
+    pub(crate) fn set_writer(&self, write: impl Fn(Value) + Send + Sync + 'static) {
+        let _ = self.write.set(Box::new(write));
+    }
+
+    /// Stop every server call still running.
+    pub(crate) fn abort_tasks(&self) {
+        for task in self
+            .tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+        {
+            task.abort();
+        }
+    }
+
+    /// TS `sendMcpServerMessageToCli`.
+    fn deliver(&self, server_name: &str, message: Value) {
+        let id = message.get("id").filter(|id| !id.is_null());
+        if let (false, Some(id)) = (message.get("method").is_some(), id) {
+            let key = format!("{server_name}:{}", js_string(Some(id)));
+            let waiting = self
+                .pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&key);
+            if let Some(waiting) = waiting {
+                let _ = waiting.send(message);
+                return;
+            }
+            if id
+                .as_str()
+                .is_some_and(|id| id.starts_with(MANIFEST_CAPTURE_PREFIX))
+            {
+                tracing::debug!(
+                    "[Query.sendMcpServerMessageToCli] Dropping late manifest-capture reply from '{server_name}' ({})",
+                    js_string(Some(id))
+                );
+                return;
+            }
+        }
+        if let Some(write) = self.write.get() {
+            write(json!({
+                "type": "control_request",
+                "request_id": uuid::Uuid::new_v4().to_string(),
+                "request": {"subtype": "mcp_message", "server_name": server_name, "message": message},
+            }));
+        }
+    }
+}
+
 struct InFlightGuard {
     table: InFlightTable,
     key: String,
@@ -104,13 +185,15 @@ pub async fn answer_mcp_control_request(
         .get("server_name")
         .and_then(Value::as_str)
         .and_then(|name| servers.get(name));
-    answer_control(server, request).await
+    let routing = Arc::new(McpRouting::default());
+    answer_control(server.map(Served::Borrowed), request, &routing).await
 }
 
 /// [`answer_mcp_control_request`] against the live, replaceable table.
 pub(crate) async fn answer_mcp_control_request_in(
     servers: &SdkMcpTable,
     request: &Map<String, Value>,
+    routing: &Arc<McpRouting>,
 ) -> Result<Option<Value>, String> {
     let server = request
         .get("server_name")
@@ -122,14 +205,30 @@ pub(crate) async fn answer_mcp_control_request_in(
                 .get(name)
                 .cloned()
         });
-    answer_control(server.as_deref(), request).await
+    answer_control(server.map(Served::Shared), request, routing).await
+}
+
+/// The server an `mcp_message` is for.
+enum Served<'a> {
+    Borrowed(&'a SimpleMCPServer),
+    Shared(Arc<SimpleMCPServer>),
+}
+
+impl Served<'_> {
+    fn get(&self) -> &SimpleMCPServer {
+        match self {
+            Served::Borrowed(server) => server,
+            Served::Shared(server) => server,
+        }
+    }
 }
 
 async fn answer_control(
-    server: Option<&SimpleMCPServer>,
+    server: Option<Served<'_>>,
     request: &Map<String, Value>,
+    routing: &Arc<McpRouting>,
 ) -> Result<Option<Value>, String> {
-    let Some(server) = server else {
+    let Some(served) = server else {
         return Err(format!(
             "{SDK_MCP_SERVER_NOT_FOUND}: {}",
             js_string(request.get("server_name"))
@@ -152,9 +251,53 @@ async fn answer_control(
         object.contains_key("method") && object.get("id").is_some_and(|id| !id.is_null())
     });
     let message = message.expect("checked above");
+    let server = served.get();
     if is_request {
-        return Ok(handle_message(server, message)
+        // TS `handleMcpControlRequest`, then the server's answer through
+        // `sendMcpServerMessageToCli`.
+        let name = js_string(request.get("server_name"));
+        let id = object.and_then(|object| object.get("id"));
+        let key = format!("{name}:{}", js_string(id));
+        let (slot, mut answer) = tokio::sync::oneshot::channel();
+        routing
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone(), slot);
+        match (&served, routing.write.get()) {
+            // In a session the call runs on its own, as TS's server does:
+            // its answer may settle another request, or none.
+            (Served::Shared(server), Some(_)) => {
+                let (server, message) = (Arc::clone(server), message.clone());
+                let task_routing = Arc::clone(routing);
+                let task = tokio::spawn(async move {
+                    if let Some(response) = handle_message(&server, &message).await {
+                        task_routing.deliver(&name, response);
+                    }
+                });
+                let mut tasks = routing.tasks.lock().unwrap_or_else(|e| e.into_inner());
+                tasks.retain(|task| !task.is_finished());
+                tasks.push(task.abort_handle());
+            }
+            // Answered inline, nothing else can settle the request later.
+            _ => {
+                if let Some(response) = handle_message(server, message).await {
+                    routing.deliver(&name, response);
+                }
+                routing
+                    .pending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&key);
+                return Ok(answer
+                    .try_recv()
+                    .ok()
+                    .map(|response| json!({ "mcp_response": response })));
+            }
+        }
+        return Ok(answer
             .await
+            .ok()
             .map(|response| json!({ "mcp_response": response })));
     }
     if let Some(object) = object {
@@ -264,14 +407,9 @@ async fn handle_request(
     let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
     let (abort, registration) = AbortHandle::new_pair();
     {
+        // TS `_onrequest`: a reused id takes over the id's cancellation;
+        // the earlier request still runs and answers.
         let mut table = server.in_flight.lock().unwrap_or_else(|e| e.into_inner());
-        if table.contains_key(&key) {
-            return Some(jsonrpc_error(
-                id.clone(),
-                INTERNAL_ERROR,
-                &format!("Request id {id} is already in flight"),
-            ));
-        }
         table.insert(
             key.clone(),
             InFlightEntry {

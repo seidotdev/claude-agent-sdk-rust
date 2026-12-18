@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -4795,7 +4795,7 @@
   },
   {
    "label": "Protocol (MCP)",
-   "rust": "src/internal/sdk_mcp.rs::handle_request",
+   "rust": "src/internal/sdk_mcp.rs::handle_request, src/internal/sdk_mcp.rs::handle_notification",
    "module": "sdk.mjs",
    "ts": "pI",
    "anchor": [

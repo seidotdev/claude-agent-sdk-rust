@@ -526,11 +526,12 @@ where
 /// (`initialize`, `ping`, `tools/*`, `resources/*`, `prompts/*`, ...) and
 /// answers requests itself. Return `Ok(None)` for notifications and
 /// responses; the SDK acknowledges them to the CLI. An `Err(message)` (or a
-/// panic) answers the request with JSON-RPC error `-32603`. Duplicate
-/// in-flight request ids and `notifications/cancelled` are handled by the
-/// SDK: a cancelled request gets no answer, as in TS, and the notification is
-/// still forwarded to the server. A request the server answers with
-/// `Ok(None)` gets no answer either.
+/// panic) answers the request with JSON-RPC error `-32603`.
+/// `notifications/cancelled` is handled by the SDK as TS's `Protocol` does:
+/// the latest request with that id gets no answer, and the notification is
+/// still forwarded to the server. A reused request id runs again; answers
+/// reach the CLI as TS routes them (see `McpRouting`). A request the server
+/// answers with `Ok(None)` gets no answer.
 ///
 /// Wrap one with [`SimpleMCPServer::from_server`] to register it with
 /// `ClaudeAgentOptionsBuilder::sdk_mcp_server`.
