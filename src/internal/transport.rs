@@ -1976,10 +1976,13 @@ mod tests {
             br#"{"type":"ready"}"#
         );
 
-        transport.write(b"{}\n").await.unwrap();
+        // Keep writing: a write can still land while a sibling test's
+        // forked child briefly holds a copy of the pipe's read end.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while transport.is_ready() {
             assert!(tokio::time::Instant::now() < deadline, "write never failed");
+            // It may fail as "not ready" once the failure has landed.
+            let _ = transport.write(b"{}\n").await;
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let err = transport.write(b"{}\n").await.unwrap_err();
