@@ -114,6 +114,14 @@ impl RuntimeConfig {
         default_transport: bool,
         cli_version: Option<crate::internal::delivery::Version>,
     ) -> Self {
+        // TS `vU` warns for `sessionStore` with `spawnClaudeCodeProcess`.
+        if !default_transport && options.session_store.is_some() {
+            tracing::warn!(
+                "sessionStore with custom spawnClaudeCodeProcess: ensure the subprocess \
+                 CLAUDE_CONFIG_DIR matches the parent (same path, same separators) or \
+                 transcript_mirror frames will be dropped."
+            );
+        }
         let mut callbacks = ControlCallbacks::from_options(options);
         callbacks.allow_without_updated_input = cli_version
             .is_some_and(|v| v >= crate::internal::delivery::ALLOW_WITHOUT_UPDATED_INPUT_MIN);

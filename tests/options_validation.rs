@@ -10,7 +10,7 @@ fn can_use_tool_rejects_explicit_permission_prompt_tool_name() {
     let err = ClaudeAgentClient::new(options).expect_err("conflicting options should fail fast");
     assert!(err
         .to_string()
-        .contains("can_use_tool callback cannot be used"));
+        .contains("canUseTool callback cannot be used"));
 }
 
 #[test]
@@ -24,7 +24,7 @@ fn supported_dialog_kinds_require_on_user_dialog() {
     .expect_err("kinds without a handler should fail fast");
     assert!(err
         .to_string()
-        .contains("supported_dialog_kinds requires an on_user_dialog callback"));
+        .contains("supportedDialogKinds requires an onUserDialog callback"));
 
     // An empty list, or a handler, is fine.
     assert!(ClaudeAgentClient::new(

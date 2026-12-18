@@ -1,5 +1,6 @@
 //! Batching layer between `transcript_mirror` stdout frames and a
-//! `SessionStore`.
+//! `SessionStore`: TS `dT` (the `TranscriptMirrorBatcher`) with the send and
+//! `onError` callbacks `vU` gives it.
 //!
 //! [`TranscriptMirrorBatcher::enqueue_value`] never waits on the store: it
 //! buffers the frame and, once a threshold is crossed (or on every frame in
@@ -12,7 +13,7 @@
 //! `mirror_error` messages delivered through the error sink.
 
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,13 +29,13 @@ use claude_codes::{
     ClaudeOutput, MirrorErrorKey, MirrorErrorMessage, SystemMessage, SystemSubtype,
 };
 
+/// TS `Zp`.
 const MAX_PENDING_ENTRIES: usize = 500;
+/// TS `bl`, counted in UTF-16 code units of `JSON.stringify(entries)`.
 const MAX_PENDING_BYTES: usize = 1 << 20;
-/// Per-attempt timeout for `SessionStore::append` (`SEND_TIMEOUT_SECONDS`).
+/// Per-attempt timeout for `SessionStore::append` (`dT`'s `sendTimeoutMs`).
 const SEND_TIMEOUT: Duration = Duration::from_secs(60);
-/// Attempts per batch (`MIRROR_APPEND_MAX_ATTEMPTS`).
-const MIRROR_APPEND_MAX_ATTEMPTS: usize = 3;
-/// Delay before each retry (`MIRROR_APPEND_BACKOFF_S`).
+/// Delay before each retry (TS `kpe`); one more attempt than delays.
 const MIRROR_APPEND_BACKOFF: [Duration; 2] =
     [Duration::from_millis(200), Duration::from_millis(800)];
 
@@ -44,7 +45,8 @@ pub type MirrorErrorSink = Arc<dyn Fn(Message) + Send + Sync>;
 
 #[derive(Debug, Clone)]
 struct PendingMirrorFrame {
-    file_path: PathBuf,
+    /// Kept as the CLI wrote it: TS groups frames by the string.
+    file_path: String,
     entries: Vec<SessionStoreEntry>,
 }
 
@@ -113,32 +115,39 @@ impl TranscriptMirrorBatcher {
         self.on_error = Some(sink);
     }
 
-    /// Buffer one `transcript_mirror` frame. Never waits on the store: an
-    /// eager or over-threshold flush runs in the background drain task.
-    /// Must be called within a Tokio runtime.
+    /// Buffer one `transcript_mirror` frame (TS `dT.enqueue`). Never waits
+    /// on the store: an eager or over-threshold flush runs in the background
+    /// drain task. Must be called within a Tokio runtime.
     pub fn enqueue_value(&mut self, value: &serde_json::Value) -> Result<()> {
-        let Some(file_path) = value.get("filePath").and_then(|v| v.as_str()) else {
+        // TS fails on a frame without a string `filePath` or an `entries`
+        // array (its send throws, or enqueue does); here it is dropped.
+        let (Some(file_path), Some(raw_entries)) = (
+            value.get("filePath").and_then(|v| v.as_str()),
+            value.get("entries").filter(|v| v.is_array()),
+        ) else {
             return Ok(());
         };
-        let entries = value
-            .get("entries")
-            .and_then(|v| v.as_array())
+        // `JSON.stringify(entries).length`, before the type filter below.
+        let bytes = crate::sessions::js::json_stringify(raw_entries)
+            .encode_utf16()
+            .count();
+        // A `SessionStoreEntry` is an object; TS passes other values through.
+        let entries = raw_entries
+            .as_array()
             .into_iter()
             .flatten()
             .filter_map(|entry| entry.as_object().cloned())
             .collect::<Vec<_>>();
-        if entries.is_empty() {
-            return Ok(());
-        }
 
-        let bytes = serde_json::to_vec(&entries)?.len();
+        // An empty frame is kept too: TS appends its (empty) entries.
         self.pending_entries += entries.len();
         self.pending_bytes += bytes;
         self.pending.push(PendingMirrorFrame {
-            file_path: PathBuf::from(file_path),
+            file_path: file_path.to_string(),
             entries,
         });
 
+        // Eager mode is TS's thresholds of 0.
         if self.flush_mode == SessionStoreFlushMode::Eager
             || self.pending_entries > MAX_PENDING_ENTRIES
             || self.pending_bytes > MAX_PENDING_BYTES
@@ -239,9 +248,10 @@ impl Drainer {
     }
 
     /// Coalesce by file path in first-seen order (entries keep enqueue
-    /// order) and append each; returns the `mirror_error` messages.
+    /// order) and append each (TS `doFlush`); returns the `mirror_error`
+    /// messages.
     async fn send_batch(&self, frames: Vec<PendingMirrorFrame>) -> Vec<Message> {
-        let mut by_path: Vec<(PathBuf, Vec<SessionStoreEntry>)> = Vec::new();
+        let mut by_path: Vec<(String, Vec<SessionStoreEntry>)> = Vec::new();
         for frame in frames {
             match by_path
                 .iter_mut()
@@ -254,22 +264,22 @@ impl Drainer {
 
         let mut errors = Vec::new();
         for (file_path, entries) in by_path {
-            if entries.is_empty() {
-                continue;
-            }
-            let Some(key) = file_path_to_session_key(&file_path, &self.projects_dir) else {
+            // TS `vU`'s send callback: `AU` against the projects dir.
+            let Some(key) = file_path_to_session_key(Path::new(&file_path), &self.projects_dir)
+            else {
                 tracing::warn!(
-                    "[SessionStore] dropping mirror frame: filePath {} is not under {} -- \
-                     subprocess CLAUDE_CONFIG_DIR likely differs from parent",
-                    file_path.display(),
+                    "[SessionStore] dropping mirror frame: filePath {file_path} is not under {} \
+                     -- subprocess CLAUDE_CONFIG_DIR likely differs from parent (custom \
+                     spawnClaudeCodeProcess / container?)",
                     self.projects_dir.display()
                 );
                 continue;
             };
-            if let Err(error) = self.append_with_retry(&key, entries).await {
+            if let Err((attempts, error)) = self.append_with_retry(&key, &file_path, entries).await
+            {
                 tracing::error!(
-                    "[TranscriptMirrorBatcher] flush failed for {}: {error}",
-                    file_path.display()
+                    "[TranscriptMirrorBatcher] flush failed for {file_path} after {attempts} \
+                     attempt(s): {error}"
                 );
                 errors.push(mirror_error_message(key, error));
             }
@@ -277,20 +287,22 @@ impl Drainer {
         errors
     }
 
-    /// Up to [`MIRROR_APPEND_MAX_ATTEMPTS`] attempts with backoff, each bounded
+    /// TS `sendWithRetry`: one attempt more than backoff delays, each bounded
     /// by the send timeout. A timeout is not retried (the in-flight call may
     /// still land); a panicking store counts as a failed attempt. Returns the
-    /// last error's message.
+    /// attempts made and the last error's message.
     async fn append_with_retry(
         &self,
         key: &SessionKey,
+        file_path: &str,
         entries: Vec<SessionStoreEntry>,
-    ) -> std::result::Result<(), String> {
-        let mut last_error = String::new();
-        for attempt in 0..MIRROR_APPEND_MAX_ATTEMPTS {
-            if attempt > 0 {
-                tokio::time::sleep(self.backoff[attempt - 1]).await;
-            }
+    ) -> std::result::Result<(), (usize, String)> {
+        let timed_out = format!(
+            "SessionStore.append() timed out after {}ms for {file_path}",
+            self.send_timeout.as_millis()
+        );
+        let mut attempt = 1;
+        loop {
             let append =
                 AssertUnwindSafe(self.store.append(key.clone(), entries.clone())).catch_unwind();
             let error = match tokio::time::timeout(self.send_timeout, append).await {
@@ -300,23 +312,16 @@ impl Drainer {
                     "SessionStore.append panicked: {}",
                     panic_message(panic.as_ref())
                 ),
-                Err(_) => {
-                    tracing::debug!(
-                        "[TranscriptMirrorBatcher] append timed out after {:?} -- not retrying",
-                        self.send_timeout
-                    );
-                    // A timeout carries an empty message.
-                    return Err(String::new());
-                }
+                Err(_) => timed_out.clone(),
             };
-            tracing::debug!(
-                "[TranscriptMirrorBatcher] append attempt {}/{} failed: {error}",
-                attempt + 1,
-                MIRROR_APPEND_MAX_ATTEMPTS
-            );
-            last_error = error;
+            // TS compares messages, so a store error with the timeout's text
+            // is not retried either.
+            let Some(delay) = self.backoff.get(attempt - 1).filter(|_| error != timed_out) else {
+                return Err((attempt, error));
+            };
+            tokio::time::sleep(*delay).await;
+            attempt += 1;
         }
-        Err(last_error)
     }
 }
 
@@ -330,10 +335,22 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-/// The projects dir the subprocess writes to (see
-/// [`crate::sessions::paths::projects_dir`]).
+/// TS `vU`'s `It`: `join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+/// "projects")` over the subprocess environment (`options.env`, which
+/// replaces the process environment, else the process environment), not
+/// NFC-normalized.
 fn projects_dir_for_options(options: &ClaudeAgentOptions) -> PathBuf {
-    crate::sessions::paths::projects_dir(options.env.as_ref())
+    let config_dir = match &options.env {
+        Some(env) => env.get("CLAUDE_CONFIG_DIR").cloned(),
+        None => std::env::var("CLAUDE_CONFIG_DIR").ok(),
+    };
+    match config_dir.filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".claude"),
+    }
+    .join("projects")
 }
 
 /// The SDK-synthesized `mirror_error` system message (TS
@@ -576,6 +593,41 @@ mod tests {
         let errors = take(&errors);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(errors.len(), 1);
+        // TS reports the timeout's own message.
+        let file_path = projects_dir.join("proj/session-1.jsonl");
+        assert_eq!(
+            serde_json::to_value(&errors[0]).unwrap()["error"],
+            format!(
+                "SessionStore.append() timed out after 50ms for {}",
+                file_path.display()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn byte_threshold_counts_utf16_units_and_empty_frames_are_appended() {
+        let store = InMemorySessionStore::new();
+        let (options, projects_dir) = options_with_store(store.clone());
+        let (mut batcher, _errors) =
+            collecting(TranscriptMirrorBatcher::from_options(&options).expect("batcher"));
+        // 1.2 MB of UTF-8 but 600,000 UTF-16 units: under TS's 1 MiB.
+        let text = "\u{e9}".repeat(600_000);
+        let mut frame = mirror_frame(&projects_dir, "session-1", "1");
+        frame["entries"][0]["message"]["content"] = serde_json::json!(text);
+        batcher.enqueue_value(&frame).unwrap();
+        assert_eq!(batcher.pending_entries(), 1, "not over the threshold");
+
+        // A frame with no entries still reaches the store, as TS appends [].
+        let mut empty = mirror_frame(&projects_dir, "session-2", "2");
+        empty["entries"] = serde_json::json!([]);
+        batcher.enqueue_value(&empty).unwrap();
+        batcher.flush().await;
+        let key = SessionKey {
+            project_key: "proj".to_string(),
+            session_id: "session-2".to_string(),
+            subpath: None,
+        };
+        assert_eq!(store.load(key).await.unwrap(), Some(Vec::new()));
     }
 
     /// Sleeps on every append, then records the entry uuids in order.

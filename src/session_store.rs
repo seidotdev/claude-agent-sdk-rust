@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -150,11 +151,13 @@ pub struct InMemorySessionStore {
     state: Arc<Mutex<InMemorySessionStoreState>>,
 }
 
+/// TS `fP`'s fields. `store` and `summaries` are JS `Map`s, so listings
+/// follow insertion order; a summary is keyed `<projectKey>/<sessionId>`.
 #[derive(Debug, Default)]
 struct InMemorySessionStoreState {
-    store: HashMap<String, Vec<SessionStoreEntry>>,
+    store: IndexMap<String, Vec<SessionStoreEntry>>,
     mtimes: HashMap<String, i64>,
-    summaries: HashMap<(String, String), SessionSummaryEntry>,
+    summaries: IndexMap<String, SessionSummaryEntry>,
     last_mtime: i64,
 }
 
@@ -188,8 +191,8 @@ impl InMemorySessionStore {
         let mut state = self.state.lock().await;
         state.store.clear();
         state.mtimes.clear();
+        // TS `clear` keeps `lastMtime`, so mtimes stay increasing.
         state.summaries.clear();
-        state.last_mtime = 0;
     }
 }
 
@@ -218,7 +221,7 @@ impl SessionStore for InMemorySessionStore {
         let next = next_mtime(state.last_mtime);
         state.last_mtime = next;
         if key.subpath.is_none() {
-            let summary_key = (key.project_key.clone(), key.session_id.clone());
+            let summary_key = format!("{}/{}", key.project_key, key.session_id);
             let mut summary =
                 fold_session_summary(state.summaries.get(&summary_key), &key, &entries);
             summary.mtime = next;
@@ -254,12 +257,12 @@ impl SessionStore for InMemorySessionStore {
     async fn delete(&self, key: SessionKey) -> Result<()> {
         let mut state = self.state.lock().await;
         let store_key = key_to_string(&key);
-        state.store.remove(&store_key);
+        state.store.shift_remove(&store_key);
         state.mtimes.remove(&store_key);
         if key.subpath.is_none() {
             state
                 .summaries
-                .remove(&(key.project_key.clone(), key.session_id.clone()));
+                .shift_remove(&format!("{}/{}", key.project_key, key.session_id));
             let prefix = format!("{}/{}/", key.project_key, key.session_id);
             let subkeys: Vec<_> = state
                 .store
@@ -268,7 +271,7 @@ impl SessionStore for InMemorySessionStore {
                 .cloned()
                 .collect();
             for subkey in subkeys {
-                state.store.remove(&subkey);
+                state.store.shift_remove(&subkey);
                 state.mtimes.remove(&subkey);
             }
         }
@@ -277,10 +280,11 @@ impl SessionStore for InMemorySessionStore {
 
     async fn list_session_summaries(&self, project_key: &str) -> Result<Vec<SessionSummaryEntry>> {
         let state = self.state.lock().await;
+        let prefix = format!("{project_key}/");
         Ok(state
             .summaries
             .iter()
-            .filter(|((candidate_project, _), _)| candidate_project == project_key)
+            .filter(|(key, _)| key.starts_with(&prefix))
             .map(|(_, summary)| summary.clone())
             .collect())
     }
@@ -337,7 +341,7 @@ pub(crate) fn store_project_key(directory: &Path, env: Option<&HashMap<String, S
     })
 }
 
-/// Derive a [`SessionKey`] from a transcript file path.
+/// Derive a [`SessionKey`] from a transcript file path (TS `AU`).
 ///
 /// Main transcripts: `<projects_dir>/<project_key>/<session_id>.jsonl`;
 /// subagent transcripts:
@@ -359,10 +363,12 @@ pub fn file_path_to_session_key(file_path: &Path, projects_dir: &Path) -> Option
 
     let project_key = parts[0].clone();
     let second = &parts[1];
+    // `.replace(/\.jsonl$/, "")`: one suffix only.
+    let strip_jsonl = |name: &str| name.strip_suffix(".jsonl").unwrap_or(name).to_string();
     if parts.len() == 2 && second.ends_with(".jsonl") {
         return Some(SessionKey {
             project_key,
-            session_id: second.trim_end_matches(".jsonl").to_string(),
+            session_id: strip_jsonl(second),
             subpath: None,
         });
     }
@@ -370,9 +376,7 @@ pub fn file_path_to_session_key(file_path: &Path, projects_dir: &Path) -> Option
     if parts.len() >= 4 {
         let mut subpath_parts = parts[2..].to_vec();
         if let Some(last) = subpath_parts.last_mut() {
-            if last.ends_with(".jsonl") {
-                *last = last.trim_end_matches(".jsonl").to_string();
-            }
+            *last = strip_jsonl(last);
         }
         return Some(SessionKey {
             project_key,
@@ -484,6 +488,12 @@ mod tests {
                 subpath: Some("subagents/agent-abc".to_string()),
             })
         );
+        // TS strips one `.jsonl` suffix, not every one.
+        assert_eq!(
+            file_path_to_session_key(projects.join("proj/a.jsonl.jsonl").as_path(), projects)
+                .map(|key| key.session_id),
+            Some("a.jsonl".to_string())
+        );
     }
 
     #[test]
@@ -536,6 +546,37 @@ mod tests {
         let long = "a".repeat(MAX_SANITIZED_LENGTH + 1);
         assert!(sanitize_path(&long).starts_with(&"a".repeat(MAX_SANITIZED_LENGTH)));
         assert_eq!(crate::sessions::paths::simple_hash("abc"), "22ci");
+    }
+
+    #[tokio::test]
+    async fn in_memory_store_lists_in_insertion_order_and_clear_keeps_mtimes_rising() {
+        let store = InMemorySessionStore::new();
+        // Enough appends to run `last_mtime` ahead of the clock.
+        let ids: Vec<String> = (0..1000).rev().map(|i| format!("s{i}")).collect();
+        for id in &ids {
+            let key = SessionKey {
+                project_key: "proj".to_string(),
+                session_id: id.clone(),
+                subpath: None,
+            };
+            store.append(key, vec![entry(id)]).await.unwrap();
+        }
+        let listed = store.list_sessions("proj").await.unwrap();
+        let listed_ids: Vec<_> = listed.iter().map(|s| s.session_id.clone()).collect();
+        assert_eq!(listed_ids, ids);
+        let summaries = store.list_session_summaries("proj").await.unwrap();
+        let summary_ids: Vec<_> = summaries.iter().map(|s| s.session_id.clone()).collect();
+        assert_eq!(summary_ids, ids);
+
+        let last = listed.iter().map(|s| s.mtime).max().unwrap();
+        store.clear().await;
+        let key = SessionKey {
+            project_key: "proj".to_string(),
+            session_id: "after".to_string(),
+            subpath: None,
+        };
+        store.append(key, vec![entry("x")]).await.unwrap();
+        assert!(store.list_sessions("proj").await.unwrap()[0].mtime > last);
     }
 
     #[tokio::test]

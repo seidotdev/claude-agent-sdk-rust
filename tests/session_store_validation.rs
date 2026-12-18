@@ -101,7 +101,15 @@ fn session_store_continue_requires_list_sessions_when_resume_is_absent() {
         .build();
 
     let err = validate_session_store_options(&options).expect_err("continue should fail fast");
-    assert!(err.to_string().contains("list_sessions"));
+    assert!(err.to_string().contains("requires store.listSessions"));
+
+    // TS tests `!resume`: an empty resume is no resume.
+    let empty_resume = ClaudeAgentOptions::builder()
+        .session_store(MinimalStore)
+        .continue_conversation(true)
+        .resume("")
+        .build();
+    assert!(validate_session_store_options(&empty_resume).is_err());
 }
 
 #[test]
@@ -133,7 +141,9 @@ fn session_store_rejects_file_checkpointing_combo() {
         .build();
 
     let err = validate_session_store_options(&options).expect_err("checkpointing should fail fast");
-    assert!(err.to_string().contains("enable_file_checkpointing"));
+    assert!(err
+        .to_string()
+        .contains("enableFileCheckpointing is not yet supported"));
 }
 
 #[test]
@@ -144,7 +154,7 @@ fn client_new_validates_session_store_options_before_spawn() {
         .build();
 
     let err = ClaudeAgentClient::new(options).expect_err("client construction should fail fast");
-    assert!(err.to_string().contains("list_sessions"));
+    assert!(err.to_string().contains("requires store.listSessions"));
 }
 
 #[tokio::test]
@@ -201,7 +211,7 @@ fn options_guards_match_ts() {
         .persist_session(false)
         .build();
     let err = validate_session_store_options(&no_persist).expect_err("store needs local writes");
-    assert!(err.to_string().contains("persist_session"));
+    assert!(err.to_string().contains("persistSession: false"));
 
     let bad_managed = ClaudeAgentOptions::builder()
         .managed_settings(serde_json::json!("x"))

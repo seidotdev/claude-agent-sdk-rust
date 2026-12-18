@@ -876,7 +876,7 @@ async fn custom_transport_runs_can_use_tool_validation() {
         .expect_err("conflicting options");
     assert!(err
         .to_string()
-        .contains("can_use_tool callback cannot be used"));
+        .contains("canUseTool callback cannot be used"));
 }
 
 #[tokio::test]

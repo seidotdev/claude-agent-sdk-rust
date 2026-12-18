@@ -18,6 +18,7 @@ claude-codes = { version = "=2.1.352", default-features = false, features = ["ty
 tokio = { version = "1", features = ["process", "io-util", "sync", "rt-multi-thread", "time", "fs", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
+indexmap = "2"
 unicode-normalization = "0.1"
 unicode-general-category = "1"
 thiserror = "1.0"
