@@ -65,7 +65,7 @@ fn new_upstream_options_default_off_and_builder_sets_them() {
     assert!(defaults.resume_drops_turn.is_none());
     assert!(defaults.client_app.is_none());
     assert!(!defaults.verbatim_prompts);
-    assert!(!defaults.forward_subagent_text);
+    assert_eq!(defaults.forward_subagent_text, None);
     assert!(defaults.system_prompt_custom.is_none());
     assert!(defaults.extra_args.is_empty());
 
@@ -82,7 +82,7 @@ fn new_upstream_options_default_off_and_builder_sets_them() {
     assert_eq!(options.resume_drops_turn.as_deref(), Some(""));
     assert_eq!(options.client_app.as_deref(), Some("my-app/1.0.0"));
     assert!(options.verbatim_prompts);
-    assert!(options.forward_subagent_text);
+    assert_eq!(options.forward_subagent_text, Some(true));
     assert_eq!(
         options.extra_args,
         vec![

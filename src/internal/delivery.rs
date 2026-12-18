@@ -73,6 +73,41 @@ fn sdk_url(options: &TransportOptions) -> bool {
         .any(|(flag, _)| flag == "sdk-url" || flag.starts_with("sdk-url="))
 }
 
+/// TS `vpt`, the text of `Eie`'s `DeprecationWarning`.
+const SETTINGS_ARGV_DEPRECATED: &str = "This app starts its own Claude Code (pathToClaudeCodeExecutable or spawnClaudeCodeProcess) and doesn't set settingsDelivery, so its inline settings or sandbox option go on Claude Code's command line, where other users of the machine can read them. This default is deprecated. A future Claude Agent SDK release will send them over stdin, and a Claude Code older than 2.1.327 can't read them there, so its sessions won't start. Check that this Claude Code is 2.1.327 or newer and set settingsDelivery: 'initialize', or set settingsDelivery: 'argv' to keep them on the command line. Either setting stops this warning.";
+
+/// TS `vU`'s condition for `Eie`: `settings_delivery` unset, inline
+/// settings (or a sandbox) to send, no `sdk-url`, and a Claude Code the app
+/// starts itself: a non-empty `cli_path` (TS `pathToClaudeCodeExecutable`,
+/// which TS tests for truthiness) or a custom transport (TS
+/// `spawnClaudeCodeProcess`). `host_spawn` is TS `hostSpawn`, which TS does
+/// not test. The default `PATH` discovery plays TS's bundled binary.
+fn settings_argv_deprecated(options: &TransportOptions, custom_transport: bool) -> bool {
+    options.settings_delivery.is_none()
+        && (custom_transport || options.cli_path.as_deref().is_some_and(|p| !p.is_empty()))
+        && !sdk_url(options)
+        && inline_settings(options).is_some()
+}
+
+/// TS `Eie`: the deprecation warning, once per process.
+pub(crate) fn warn_if_settings_on_argv(
+    options: &crate::types::ClaudeAgentOptions,
+    custom_transport: bool,
+) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    if !WARNED.load(Ordering::SeqCst)
+        && settings_argv_deprecated(&TransportOptions::from(options), custom_transport)
+        && !WARNED.swap(true, Ordering::SeqCst)
+    {
+        tracing::warn!(
+            target: "claude_agent_sdk::DeprecationWarning",
+            code = "CLAUDE_SDK_SETTINGS_ARGV_DEPRECATED",
+            "{SETTINGS_ARGV_DEPRECATED}"
+        );
+    }
+}
+
 pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
     let mut out = InitDeliveries::default();
     let sdk_url = sdk_url(options);
@@ -94,7 +129,7 @@ pub(crate) fn init_deliveries(options: &TransportOptions) -> InitDeliveries {
         out.mcp_servers = (!external.is_empty()).then_some(external);
     }
 
-    if options.settings_delivery == Delivery::Initialize && !sdk_url {
+    if options.settings_delivery == Some(Delivery::Initialize) && !sdk_url {
         out.settings = inline_settings(options);
     }
 
@@ -285,6 +320,43 @@ impl Delivered {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_argv_deprecation_follows_ts_vu() {
+        use crate::types::{ClaudeAgentOptions, SandboxSettings};
+        let base = || {
+            ClaudeAgentOptions::builder()
+                .settings(r#"{"a":1}"#)
+                .cli_path("/usr/local/bin/claude")
+        };
+        let fires = |builder: crate::options::ClaudeAgentOptionsBuilder, custom: bool| {
+            settings_argv_deprecated(&TransportOptions::from(&builder.build()), custom)
+        };
+        assert!(fires(base(), false));
+        // An explicit delivery, either one, silences it.
+        assert!(!fires(base().settings_delivery(Delivery::Argv), false));
+        assert!(!fires(
+            base().settings_delivery(Delivery::Initialize),
+            false
+        ));
+        // TS's bundled binary (Rust: `PATH` discovery) does not warn; a custom
+        // transport (TS `spawnClaudeCodeProcess`) does; `""` is falsy in TS.
+        let no_path = || ClaudeAgentOptions::builder().settings(r#"{"a":1}"#);
+        assert!(!fires(no_path(), false));
+        assert!(fires(no_path(), true));
+        assert!(!fires(no_path().cli_path(""), false));
+        assert!(!fires(
+            base().extra_arg("sdk-url", Some("wss://h".into())),
+            false
+        ));
+        // Only inline settings count: a sandbox alone does, a path or bad JSON not.
+        let sandbox: SandboxSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        let path_only = || ClaudeAgentOptions::builder().cli_path("claude");
+        assert!(fires(path_only().sandbox(sandbox), false));
+        assert!(!fires(path_only().settings("/etc/settings.json"), false));
+        assert!(!fires(path_only().settings("{oops}"), false));
+        assert!(!fires(path_only(), false));
+    }
 
     #[test]
     fn initialize_response_must_confirm_delivered_fields() {

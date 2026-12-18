@@ -82,8 +82,10 @@ pub struct ClaudeAgentOptions {
     pub include_partial_messages: bool,
     pub include_hook_events: bool,
     /// Forward subagent text and thinking blocks as messages in the stream
-    /// (initialize `forwardSubagentText`).
-    pub forward_subagent_text: bool,
+    /// (initialize `forwardSubagentText`). Like every `Option<bool>`
+    /// initialize flag here, `None` leaves the key out and `Some(false)`
+    /// sends `false`, as TS.
+    pub forward_subagent_text: Option<bool>,
     /// Deliver every prompt to Claude as written: every outgoing user message
     /// is marked `client_composed: true`, so Claude Code does no `@path`
     /// expansion or slash-command dispatch. Requires Claude Code 2.1.248+.
@@ -163,9 +165,11 @@ pub struct ClaudeAgentOptions {
     pub mcp_servers_delivery: Delivery,
     /// How inline `settings` (a JSON object string, merged with `sandbox`)
     /// reach the CLI; a settings file path always goes on argv.
-    /// `Initialize` needs Claude Code 2.1.327+. Defaults to `Argv`, as in TS.
+    /// `Initialize` needs Claude Code 2.1.327+. `None` behaves as `Argv`, as
+    /// in TS, but with inline settings and an explicit `cli_path` or a
+    /// custom transport it logs TS's deprecation warning once per process.
     /// See [`Delivery`].
-    pub settings_delivery: Delivery,
+    pub settings_delivery: Option<Delivery>,
     /// How `plugins` reach the CLI. `Initialize` keeps the command line short
     /// whatever the plugin count; it needs Claude Code 2.1.261+. Defaults to
     /// `Argv`, as in TS. See [`Delivery`].
@@ -181,17 +185,17 @@ pub struct ClaudeAgentOptions {
     pub tool_aliases: HashMap<String, String>,
     /// Emit a `prompt_suggestion` message after each turn (initialize
     /// `promptSuggestions`).
-    pub prompt_suggestions: bool,
+    pub prompt_suggestions: Option<bool>,
     /// AI-generated progress summaries for running subagents on
     /// `task_progress` (initialize `agentProgressSummaries`).
-    pub agent_progress_summaries: bool,
+    pub agent_progress_summaries: Option<bool>,
     /// This consumer renders a per-task stop control (`stop_task`), so an
     /// interrupt spares background tasks (initialize `perTaskStopAffordance`).
-    pub per_task_stop_affordance: bool,
+    pub per_task_stop_affordance: Option<bool>,
     /// Where auto mode's safety check is unavailable, ask `can_use_tool`
     /// (with `autoModeUnchecked`) instead of refusing. Set it only if a
     /// person answers (initialize `askWhenAutoModeCannotCheck`).
-    pub ask_when_auto_mode_cannot_check: bool,
+    pub ask_when_auto_mode_cannot_check: Option<bool>,
     // The options below are read by TS at runtime but not declared in
     // `sdk.d.ts`; each follows TS 0.3.352 `vU`/`nU`/`ph`.
     /// Text appended to every subagent's system prompt (initialize
@@ -206,17 +210,17 @@ pub struct ClaudeAgentOptions {
     pub web_search_isolation_exempt_mcp_servers: Option<Vec<String>>,
     /// This consumer handles a rapid follow-up stopping the running turn
     /// (initialize `rapidFollowupPreempt`).
-    pub rapid_followup_preempt: bool,
+    pub rapid_followup_preempt: Option<bool>,
     /// Forward the tool calls of nested subagents (initialize
     /// `forwardNestedSubagentToolCalls`).
-    pub forward_nested_subagent_tool_calls: bool,
+    pub forward_nested_subagent_tool_calls: Option<bool>,
     /// This host offers auto mode when a session launched in
     /// `bypassPermissions` is switched back (initialize
     /// `offersBypassSwitchBack`).
-    pub offers_bypass_switch_back: bool,
+    pub offers_bypass_switch_back: Option<bool>,
     /// This host keeps `bypassPermissions` held until the user answers
     /// (initialize `keepsBypassHeld`).
-    pub keeps_bypass_held: bool,
+    pub keeps_bypass_held: Option<bool>,
     /// The host's attestation that the user accepted the workspace trust
     /// dialog (initialize `workspaceTrust`). With `accepted: true` it needs
     /// an absolute `directory` (POSIX or Windows); otherwise it is dropped
@@ -293,8 +297,9 @@ impl WorkspaceTrust {
 ///
 /// As TS, no CLI version is probed: `mcp_servers_delivery` defaults to
 /// `Initialize` (Claude Code 2.1.326 or newer), the others
-/// (`settings_delivery`, `plugin_delivery`, `managed_settings_delivery`,
-/// `disallowed_tools_delivery`, `additional_directories_delivery`) to `Argv`.
+/// (`plugin_delivery`, `managed_settings_delivery`,
+/// `disallowed_tools_delivery`, `additional_directories_delivery`) to `Argv`;
+/// `settings_delivery` is unset (`None`), which behaves as `Argv`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Delivery {
     #[default]
@@ -338,7 +343,7 @@ impl Default for ClaudeAgentOptions {
             extra_args: Vec::new(),
             include_partial_messages: false,
             include_hook_events: false,
-            forward_subagent_text: false,
+            forward_subagent_text: None,
             verbatim_prompts: false,
             strict_mcp_config: false,
             setting_sources: None,
@@ -373,22 +378,22 @@ impl Default for ClaudeAgentOptions {
             managed_settings: None,
             tool_config: None,
             mcp_servers_delivery: Delivery::Initialize,
-            settings_delivery: Delivery::Argv,
+            settings_delivery: None,
             plugin_delivery: Delivery::Argv,
             title: None,
             plan_mode_instructions: None,
             tool_aliases: HashMap::new(),
-            prompt_suggestions: false,
-            agent_progress_summaries: false,
-            per_task_stop_affordance: false,
-            ask_when_auto_mode_cannot_check: false,
+            prompt_suggestions: None,
+            agent_progress_summaries: None,
+            per_task_stop_affordance: None,
+            ask_when_auto_mode_cannot_check: None,
             append_subagent_system_prompt: None,
             code_running_mcp_tools: None,
             web_search_isolation_exempt_mcp_servers: None,
-            rapid_followup_preempt: false,
-            forward_nested_subagent_tool_calls: false,
-            offers_bypass_switch_back: false,
-            keeps_bypass_held: false,
+            rapid_followup_preempt: None,
+            forward_nested_subagent_tool_calls: None,
+            offers_bypass_switch_back: None,
+            keeps_bypass_held: None,
             workspace_trust: None,
             disallowed_tools_delivery: Delivery::Argv,
             additional_directories_delivery: Delivery::Argv,

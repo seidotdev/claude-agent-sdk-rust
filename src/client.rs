@@ -262,6 +262,7 @@ impl ClaudeAgentClient {
         }
         validate_session_store_options(&self.options)?;
         warn_if_can_use_tool_shadowed(&self.options);
+        crate::internal::delivery::warn_if_settings_on_argv(&self.options, self.custom_transport);
         let result = self.connect_inner().await;
         if result.is_err() {
             let _ = self.disconnect().await;

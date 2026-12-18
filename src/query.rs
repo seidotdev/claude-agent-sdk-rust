@@ -284,6 +284,7 @@ impl QuerySession {
         validate_session_store_options(&options)?;
         warn_if_can_use_tool_shadowed(&options);
         let custom_transport = transport.is_some();
+        crate::internal::delivery::warn_if_settings_on_argv(&options, custom_transport);
         let materialized = if custom_transport {
             None
         } else {

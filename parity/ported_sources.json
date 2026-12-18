@@ -4876,7 +4876,7 @@
   },
   {
    "label": "vU",
-   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options, src/internal/control.rs::desktop_sdk_version, src/internal/delivery.rs::init_deliveries",
+   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options, src/internal/control.rs::desktop_sdk_version, src/internal/delivery.rs::init_deliveries, src/internal/delivery.rs::settings_argv_deprecated",
    "module": "sdk.mjs",
    "ts": "vU",
    "anchor": [
@@ -4884,6 +4884,17 @@
    ],
    "fingerprint": "7b210ded3e25b539",
    "deep": "6bcba4ed15c5f17f"
+  },
+  {
+   "label": "Eie",
+   "rust": "src/internal/delivery.rs::{warn_if_settings_on_argv, SETTINGS_ARGV_DEPRECATED}",
+   "module": "sdk.mjs",
+   "ts": "Eie",
+   "anchor": [
+    "{type:\"DeprecationWarning\",code:"
+   ],
+   "fingerprint": "c63f484479ca1d64",
+   "deep": "d99ff38c9994e6a8"
   },
   {
    "label": "ydt",

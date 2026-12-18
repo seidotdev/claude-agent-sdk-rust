@@ -284,7 +284,11 @@ server `env`/`headers` and settings off the command line, where other users
 of the machine can read them. `mcp_servers_delivery`, `settings_delivery` and
 `plugin_delivery` take a `Delivery`. The defaults follow TS: MCP servers use
 `Initialize` (Claude Code 2.1.326+; an older CLI ends the session at
-initialize), settings and plugins `Argv`. No CLI version is probed.
+initialize), settings and plugins `Argv`. No CLI version is probed. As in
+TS, leaving `settings_delivery` unset with inline settings (or `sandbox`) and
+an explicit `cli_path` or a custom transport logs a deprecation warning once
+per process: a future release sends settings over stdin by default, so set
+the delivery you want.
 
 ### Environment
 

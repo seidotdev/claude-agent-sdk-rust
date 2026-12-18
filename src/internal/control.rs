@@ -47,8 +47,8 @@ pub struct ControlCallbacks {
     /// `systemPromptSnapshot` (preset or custom system prompt `snapshot`).
     pub system_prompt_snapshot: Option<bool>,
     pub skills: Option<Vec<String>>,
-    /// Send `forwardSubagentText: true` on initialize.
-    pub forward_subagent_text: bool,
+    /// Initialize `forwardSubagentText`, when set.
+    pub forward_subagent_text: Option<bool>,
     /// Some hook matcher fails closed (`on_failure` other than `"continue"`),
     /// so the initialize response must confirm the CLI honors it.
     pub hooks_block_on_failure: bool,
@@ -117,7 +117,8 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
         let aliases: std::collections::BTreeMap<_, _> = options.tool_aliases.iter().collect();
         put("toolAliases", json!(aliases));
     }
-    for (key, on) in [
+    // TS passes these flags through: unset stays out, `false` is sent.
+    for (key, flag) in [
         ("promptSuggestions", options.prompt_suggestions),
         ("agentProgressSummaries", options.agent_progress_summaries),
         ("perTaskStopAffordance", options.per_task_stop_affordance),
@@ -126,8 +127,8 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
             options.ask_when_auto_mode_cannot_check,
         ),
     ] {
-        if on {
-            put(key, Value::Bool(true));
+        if let Some(flag) = flag {
+            put(key, Value::Bool(flag));
         }
     }
     if let Some(kinds) = &options.supported_dialog_kinds {
@@ -143,7 +144,7 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
     if let Some(servers) = &options.web_search_isolation_exempt_mcp_servers {
         put("webSearchIsolationExemptMcpServers", json!(servers));
     }
-    for (key, on) in [
+    for (key, flag) in [
         ("rapidFollowupPreempt", options.rapid_followup_preempt),
         (
             "forwardNestedSubagentToolCalls",
@@ -152,8 +153,8 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
         ("offersBypassSwitchBack", options.offers_bypass_switch_back),
         ("keepsBypassHeld", options.keeps_bypass_held),
     ] {
-        if on {
-            put(key, Value::Bool(true));
+        if let Some(flag) = flag {
+            put(key, Value::Bool(flag));
         }
     }
     if let Some(version) = desktop_sdk_version(options) {
@@ -257,10 +258,10 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
     if let Some(skills) = &callbacks.skills {
         request.insert("skills".to_string(), serde_json::json!(skills));
     }
-    if callbacks.forward_subagent_text {
+    if let Some(forward) = callbacks.forward_subagent_text {
         request.insert(
             "forwardSubagentText".to_string(),
-            serde_json::Value::Bool(true),
+            serde_json::Value::Bool(forward),
         );
     }
     request.extend(callbacks.initialize_fields.clone());

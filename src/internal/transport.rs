@@ -185,7 +185,7 @@ pub struct TransportOptions {
     pub managed_settings: Option<serde_json::Value>,
     pub tool_config: Option<crate::types::ToolConfig>,
     pub mcp_servers_delivery: crate::types::Delivery,
-    pub settings_delivery: crate::types::Delivery,
+    pub settings_delivery: Option<crate::types::Delivery>,
     pub plugin_delivery: crate::types::Delivery,
     /// TS `readsStartupMarks`, set by `alpha::startup` and `alpha::prewarm`:
     /// ask the CLI for the `startup_mark` of its `keep_alive` frames, which

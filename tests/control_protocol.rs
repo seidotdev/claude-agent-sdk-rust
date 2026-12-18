@@ -743,7 +743,9 @@ fn initialize_request_carries_initialize_only_options() {
         request["toolAliases"],
         serde_json::json!({"Bash": "mcp__workspace__bash"})
     );
-    for key in [
+    // TS passes these flags through: unset leaves the key out, `false` is
+    // sent as `false`.
+    const FLAGS: [&str; 9] = [
         "promptSuggestions",
         "agentProgressSummaries",
         "perTaskStopAffordance",
@@ -752,7 +754,9 @@ fn initialize_request_carries_initialize_only_options() {
         "forwardNestedSubagentToolCalls",
         "offersBypassSwitchBack",
         "keepsBypassHeld",
-    ] {
+        "forwardSubagentText",
+    ];
+    for key in &FLAGS[..8] {
         assert_eq!(request[key], true, "{key}");
     }
     assert_eq!(request["jsonSchema"], serde_json::json!({"type": "object"}));
@@ -765,7 +769,6 @@ fn initialize_request_carries_initialize_only_options() {
     for key in [
         "title",
         "toolAliases",
-        "promptSuggestions",
         "jsonSchema",
         "mcpServers",
         "sdkMcpServers",
@@ -773,10 +776,27 @@ fn initialize_request_carries_initialize_only_options() {
         "plugins",
         "appendSubagentSystemPrompt",
         "codeRunningMcpTools",
-        "rapidFollowupPreempt",
         "workspaceTrust",
-    ] {
+    ]
+    .iter()
+    .chain(&FLAGS)
+    {
         assert!(request.get(key).is_none(), "{key}");
+    }
+    let off = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
+        .prompt_suggestions(false)
+        .agent_progress_summaries(false)
+        .per_task_stop_affordance(false)
+        .ask_when_auto_mode_cannot_check(false)
+        .rapid_followup_preempt(false)
+        .forward_nested_subagent_tool_calls(false)
+        .offers_bypass_switch_back(false)
+        .keeps_bypass_held(false)
+        .forward_subagent_text(false)
+        .build();
+    let request = initialize_request(&ControlCallbacks::from_options(&off));
+    for key in FLAGS {
+        assert_eq!(request[key], false, "{key}");
     }
     // No system prompt is sent as `[""]`, as TS `vU` does.
     assert_eq!(request["systemPrompt"], serde_json::json!([""]));

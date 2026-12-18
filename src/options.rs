@@ -405,7 +405,7 @@ impl ClaudeAgentOptionsBuilder {
 
     /// Forward subagent text and thinking blocks into the message stream.
     pub fn forward_subagent_text(mut self, forward: bool) -> Self {
-        self.options.forward_subagent_text = forward;
+        self.options.forward_subagent_text = Some(forward);
         self
     }
 
@@ -588,7 +588,7 @@ impl ClaudeAgentOptionsBuilder {
 
     /// How inline `settings` and `sandbox` reach the CLI (see [`Delivery`]).
     pub fn settings_delivery(mut self, delivery: Delivery) -> Self {
-        self.options.settings_delivery = delivery;
+        self.options.settings_delivery = Some(delivery);
         self
     }
 
@@ -617,22 +617,22 @@ impl ClaudeAgentOptionsBuilder {
     }
 
     pub fn prompt_suggestions(mut self, enabled: bool) -> Self {
-        self.options.prompt_suggestions = enabled;
+        self.options.prompt_suggestions = Some(enabled);
         self
     }
 
     pub fn agent_progress_summaries(mut self, enabled: bool) -> Self {
-        self.options.agent_progress_summaries = enabled;
+        self.options.agent_progress_summaries = Some(enabled);
         self
     }
 
     pub fn per_task_stop_affordance(mut self, enabled: bool) -> Self {
-        self.options.per_task_stop_affordance = enabled;
+        self.options.per_task_stop_affordance = Some(enabled);
         self
     }
 
     pub fn ask_when_auto_mode_cannot_check(mut self, enabled: bool) -> Self {
-        self.options.ask_when_auto_mode_cannot_check = enabled;
+        self.options.ask_when_auto_mode_cannot_check = Some(enabled);
         self
     }
 
@@ -660,22 +660,22 @@ impl ClaudeAgentOptionsBuilder {
     }
 
     pub fn rapid_followup_preempt(mut self, enabled: bool) -> Self {
-        self.options.rapid_followup_preempt = enabled;
+        self.options.rapid_followup_preempt = Some(enabled);
         self
     }
 
     pub fn forward_nested_subagent_tool_calls(mut self, enabled: bool) -> Self {
-        self.options.forward_nested_subagent_tool_calls = enabled;
+        self.options.forward_nested_subagent_tool_calls = Some(enabled);
         self
     }
 
     pub fn offers_bypass_switch_back(mut self, enabled: bool) -> Self {
-        self.options.offers_bypass_switch_back = enabled;
+        self.options.offers_bypass_switch_back = Some(enabled);
         self
     }
 
     pub fn keeps_bypass_held(mut self, enabled: bool) -> Self {
-        self.options.keeps_bypass_held = enabled;
+        self.options.keeps_bypass_held = Some(enabled);
         self
     }
 
