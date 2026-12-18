@@ -152,6 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   row per TS `Query` method, `Options` field, hook event, incoming control
   request, top-level export and `SDKMessage` member, with its Rust mapping,
   status and verifying test.
+- `parity/ported_sources.json` and `parity/check_ported_sources.mjs`: a
+  fingerprint of each TS function and constant table that `src/alpha` ports by
+  hand (240 entries, found in the bundle by a string or code anchor, not by
+  minified name). The check exits 3 naming each entry whose source changed,
+  is missing or is ambiguous; `--update` rewrites the baseline. The daily sync
+  runs it on every new TS version, so a change to hand-ported logic is noticed
+  even when `sdk.d.ts` does not change. `parity/bundle.mjs` holds the acorn
+  parsing and fingerprint code it shares with `extract_settings_schema.mjs`.
 - GitHub Actions CI: fmt, clippy `-D warnings`, tests, MSRV check.
 - CLI-flag options from TS: `project_config_root` (`--project-config-root`),
   `agent` (builder `main_agent`, `--agent`), `debug` / `debug_file`,

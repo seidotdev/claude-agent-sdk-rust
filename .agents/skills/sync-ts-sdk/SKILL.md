@@ -35,6 +35,10 @@ gh pr list --state open --search "head:sync/"
 - `DRIFT`: continue on a branch `sync/ts-<latest>` (or `sync/claude-codes-<latest>` when only
   `claude-codes` moved).
 
+Drift is detected by package version, not by a `sdk.d.ts` diff: a new TS version whose `sdk.d.ts`
+is unchanged still runs every step, since the bundle logic that `src/alpha` ports by hand can
+change on its own.
+
 ## 2. Read what changed
 
 Unpack the new package in a fresh temp directory and read it there. Never run its code.
@@ -73,6 +77,20 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
   Exit 2 means the bundle has a zod function the extractor's table does not know (the output
   names it `unported:<fingerprint>`): port it in `src/alpha/schema.rs` and add it to
   `parity/settings_schema_functions.json`. Any other non-zero exit is a step 4 failure.
+- Check the TS logic that `src/alpha` ports by hand, on every sync (a new TS version included,
+  whatever its `sdk.d.ts` diff):
+
+  ```bash
+  ACORN="$a/node_modules/acorn/dist/acorn.mjs" node parity/check_ported_sources.mjs "$d/package"
+  ```
+
+  Exit 3 lists each entry of `parity/ported_sources.json` whose TS source changed, is missing or
+  is ambiguous, with the Rust item that ports it. Read the old and new TS source (unpack the
+  pinned version beside the new one, as in step 2), port the change, then run the same command
+  with `--update`. A missing or ambiguous entry needs a new
+  `anchor` (a string literal or identifier-free piece of code that only that declaration holds,
+  or `{"ref": <label>}` for a declaration it uses) before `--update` can take it. Any other
+  non-zero exit is a step 4 failure.
 - Set `TS_SDK_PARITY_VERSION`, the README parity line and the checklist title to the new version.
   Add a CHANGELOG `[Unreleased]` entry, and update earlier `[Unreleased]` lines that name the old
   parity version.
@@ -90,6 +108,8 @@ The PR is **needs-review** in exactly these cases; port what you can and name ea
 - a removal or rename of public Rust API;
 - a semantic conflict with a `DECISIONS.md` entry;
 - a CLI version cutoff you could not confirm;
+- any change to `parity/ported_sources.json` (a hand-ported TS function changed: a human
+  reviews the port);
 - a step 4 command that still fails after its retry.
 
 Any other call no source settles: make it, record it with `log-decisions`, and list it in the PR
@@ -106,6 +126,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 cargo +1.89 check --all-features
+ACORN="$a/node_modules/acorn/dist/acorn.mjs" node parity/check_ported_sources.mjs "$d/package"
 ```
 
 Live tests run against the CLI the new SDK release pairs with (`claudeCodeVersion` in the unpacked

@@ -1,0 +1,2219 @@
+{
+ "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.352",
+ "entries": [
+  {
+   "label": "LL (0.3.350)",
+   "rust": "src/alpha/settings.rs::resolve_with",
+   "ts": "uv",
+   "anchor": [
+    ",helper:void 0},!1).find"
+   ],
+   "fingerprint": "727ec1767b8597a8"
+  },
+  {
+   "label": "SO (0.3.350) / $O",
+   "rust": "src/alpha/settings.rs::read_tier_file, src/alpha/schema.rs::refine",
+   "ts": "$O",
+   "anchor": [
+    "\" is only honored from managed settings and was ignored here."
+   ],
+   "fingerprint": "01293a1088365c9d"
+  },
+  {
+   "label": "Qi",
+   "rust": "src/alpha/settings.rs::read_tier_file, src/alpha/schema.rs::parse_settings_document",
+   "ts": "Qi",
+   "anchor": [
+    "()===\"\")return{settings:"
+   ],
+   "fingerprint": "068c37cfec8e3063"
+  },
+  {
+   "label": "xi (0.3.350)",
+   "rust": "src/alpha/settings.rs::move_top_level_default_mode",
+   "ts": "qi",
+   "anchor": [
+    ".permissions,defaultMode"
+   ],
+   "fingerprint": "8e0173c921c766c0"
+  },
+  {
+   "label": "Ay (0.3.350)",
+   "rust": "src/alpha/settings.rs::move_top_level_default_mode",
+   "ts": "tO",
+   "anchor": [
+    "?.defaultMode===void 0&&"
+   ],
+   "fingerprint": "0a55c1c74a410f74"
+  },
+  {
+   "label": "iv (0.3.350)",
+   "rust": "src/alpha/settings.rs::apply_policy_model_keys",
+   "ts": "Hv",
+   "anchor": [
+    ".availableModels=[..."
+   ],
+   "fingerprint": "bdc03a93768151b2"
+  },
+  {
+   "label": "sL (0.3.350)",
+   "rust": "src/alpha/settings.rs::remembered_checkout_local_files",
+   "ts": "Uk",
+   "anchor": [
+    ");return[...new Map([..."
+   ],
+   "fingerprint": "2431ee1bace1910e"
+  },
+  {
+   "label": "Aw (0.3.350)",
+   "rust": "src/alpha/settings.rs::remembered_checkout_local_files",
+   "ts": "UL",
+   "anchor": [
+    ".name))}catch("
+   ],
+   "fingerprint": "16ac35bd506f59be"
+  },
+  {
+   "label": "iL (0.3.350)",
+   "rust": "src/alpha/settings.rs::checkout_restrictions",
+   "ts": "Hk",
+   "anchor": [
+    "[\"permissions\",\"sandbox\""
+   ],
+   "fingerprint": "09fd23caf7a54e07"
+  },
+  {
+   "label": "Qu",
+   "rust": "src/alpha/settings.rs::checkout_marker",
+   "ts": "Qu",
+   "anchor": [
+    "\"settings-checkout\""
+   ],
+   "fingerprint": "5de918ffc7321f90"
+  },
+  {
+   "label": "VO / AO (0.3.350)",
+   "rust": "src/alpha/policy.rs::restrictive_credentials, src/alpha/policy.rs::suppressor_pairs",
+   "ts": "VO",
+   "anchor": [
+    {
+     "ref": "IO"
+    }
+   ],
+   "fingerprint": "8ed7977daf3b1628"
+  },
+  {
+   "label": "sd",
+   "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::read_plists",
+   "ts": "sd",
+   "anchor": [
+    "\"a person writes this plist\""
+   ],
+   "fingerprint": "6df10f541ef316a6"
+  },
+  {
+   "label": "lu",
+   "rust": "src/alpha/managed.rs, src/alpha/managed.rs::parse_managed_document",
+   "ts": "lu",
+   "anchor": [
+    "\"sandbox.credentials.awsPairs\""
+   ],
+   "fingerprint": "9e3abcce34d04478"
+  },
+  {
+   "label": "bl",
+   "rust": "src/alpha/policy.rs::read_plists",
+   "ts": "bl",
+   "anchor": [
+    "\"EACCES: access denied\""
+   ],
+   "fingerprint": "511c353fffdad97a"
+  },
+  {
+   "label": "Bl (0.3.350)",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "od",
+   "anchor": [
+    "\"permissions.disableAutoMode\""
+   ],
+   "fingerprint": "4f46c67e550c281d"
+  },
+  {
+   "label": "No (0.3.350) / qo",
+   "rust": "src/alpha/policy.rs::NOT_CONTENT, src/alpha/managed.rs::NOT_CONTENT",
+   "ts": "qo",
+   "anchor": [
+    "[\"managedSourcesBehavior\",\"wslInheritsWindowsSettings\"]"
+   ],
+   "fingerprint": "6af3e674de89570e"
+  },
+  {
+   "label": "Ur (0.3.350)",
+   "rust": "src/alpha/policy.rs::ALLOW_LISTS",
+   "ts": "ps",
+   "anchor": [
+    "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedProviders\"]"
+   ],
+   "fingerprint": "a13c6cec3e8a9003"
+  },
+  {
+   "label": "_p (0.3.350)",
+   "rust": "src/alpha/policy.rs::OFF_WHEN_TRUE",
+   "ts": "Tp",
+   "anchor": [
+    "[\"disableRemoteControl\",\"disableAgentView\",\"disableWorkflows\",\"disableArtifact\"]"
+   ],
+   "fingerprint": "9b565f582f7952cc"
+  },
+  {
+   "label": "Ep (0.3.350)",
+   "rust": "src/alpha/policy.rs::OFF_WHEN_TRUE",
+   "ts": "Pp",
+   "anchor": [
+    "[\"enableWorkflows\",\"enableArtifact\"]"
+   ],
+   "fingerprint": "9ab95d1a9004808b"
+  },
+  {
+   "label": "Dp",
+   "rust": "src/alpha/policy.rs::HELD_LISTS",
+   "ts": "Dp",
+   "anchor": [
+    "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedChannelPlugins\",\"allowedProviders\",\"allowedMarketplaces\",\"allowedHttpHookUrls\",\"httpHookAllowedEnvVars\"]"
+   ],
+   "fingerprint": "c805445471d00806"
+  },
+  {
+   "label": "xl (0.3.350)",
+   "rust": "src/alpha/policy.rs::ADMIN_ONLY",
+   "ts": "ql",
+   "anchor": [
+    "\"attributionProjectPolicy\""
+   ],
+   "fingerprint": "378b9bd3c10e0c2e"
+  },
+  {
+   "label": "Sm (0.3.350)",
+   "rust": "src/alpha/policy.rs::OVERRIDE_IGNORED",
+   "ts": "wS",
+   "anchor": [
+    "[\"cleanupPeriodDays\",\"desktopSessionCleanupPeriodDays\",\"enabledPlugins\",\"prependPlugins\",\"appendPlugins\",\"extraKnownMarketplaces\",\"additionalMarketplaces\",\"syncClaudeAiSkills\",\"syncClaudeAiPlugins\"]"
+   ],
+   "fingerprint": "c087106d4008c832"
+  },
+  {
+   "label": "Fr",
+   "rust": "src/alpha/policy.rs::WslRoots",
+   "ts": "Fr",
+   "anchor": [
+    "\"/mnt/c/Windows/System32/reg.exe\""
+   ],
+   "fingerprint": "7cdf5fcbe74c7c70"
+  },
+  {
+   "label": "co",
+   "rust": "src/alpha/policy.rs::WslRoots",
+   "ts": "co",
+   "anchor": [
+    "\"/mnt/c/Program Files/ClaudeCode\""
+   ],
+   "fingerprint": "022ba8092f4e3670"
+  },
+  {
+   "label": "Qp (0.3.350)",
+   "rust": "src/alpha/policy.rs::system",
+   "ts": "DS",
+   "anchor": [
+    "/[/\\x00-\\x1f\\x7f]/"
+   ],
+   "fingerprint": "7a157e7b42fbff07"
+  },
+  {
+   "label": "zr",
+   "rust": "src/alpha/policy.rs::reads_windows_policy, src/alpha/policy.rs::resolve_policy_with",
+   "ts": "zr",
+   "anchor": [
+    "(\"/proc/version\",\"utf8\")"
+   ],
+   "fingerprint": "78838855f18f77e8"
+  },
+  {
+   "label": "Ou",
+   "rust": "src/alpha/policy.rs::reads_windows_policy",
+   "ts": "Ou",
+   "anchor": [
+    ".isCoworkCloud===void 0)"
+   ],
+   "fingerprint": "3e873af72dac3167"
+  },
+  {
+   "label": "ai",
+   "rust": "src/alpha/policy.rs::COWORK_ENTRYPOINTS",
+   "ts": "ai",
+   "anchor": [
+    "[\"remote_cowork\",\"remote_cowork_trigger\"]"
+   ],
+   "fingerprint": "a2fd5742ff2fd378"
+  },
+  {
+   "label": "jr (0.3.350)",
+   "rust": "src/alpha/policy.rs::has_content",
+   "ts": "gs",
+   "anchor": [
+    {
+     "ref": "No (0.3.350) / qo"
+    },
+    "])=>!"
+   ],
+   "fingerprint": "001254e5de3f3115"
+  },
+  {
+   "label": "hr (0.3.350) / as",
+   "rust": "src/alpha/policy.rs::all_empty, src/alpha/managed.rs::all_empty",
+   "ts": "as",
+   "anchor": [
+    ")&&Object.values(",
+    "){return"
+   ],
+   "fingerprint": "9030727d714ccf39"
+  },
+  {
+   "label": "Ys",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "Ys",
+   "anchor": [
+    {
+     "ref": "FO"
+    },
+    "))}"
+   ],
+   "fingerprint": "adfb59c35e31d934"
+  },
+  {
+   "label": "ym (0.3.350)",
+   "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::split_override",
+   "ts": "kS",
+   "anchor": [
+    "&&{enabledPlugins:Object"
+   ],
+   "fingerprint": "e6e779c20aefcb52"
+  },
+  {
+   "label": "hO",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "hO",
+   "anchor": [
+    "mdm?.()?.heldDocuments??"
+   ],
+   "fingerprint": "154ce07b48923fbc"
+  },
+  {
+   "label": "UO",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "UO",
+   "anchor": [
+    "()===\"wsl\"&&(!"
+   ],
+   "fingerprint": "5e19d719e4db4c95"
+  },
+  {
+   "label": "HO",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "HO",
+   "anchor": [
+    {
+     "ref": "UO"
+    },
+    "(!0"
+   ],
+   "fingerprint": "896c1e8f894770b2"
+  },
+  {
+   "label": "Hi (0.3.350) / ea",
+   "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::scope_sandbox, src/alpha/policy.rs::merge_tiers",
+   "ts": "ea",
+   "anchor": [
+    "return{admin:null,merged"
+   ],
+   "fingerprint": "baf5349cd4a93aa2"
+  },
+  {
+   "label": "cp",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "cp",
+   "anchor": [
+    "===null)return-1;if("
+   ],
+   "fingerprint": "d8ed97b75b51ed86"
+  },
+  {
+   "label": "sa",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "sa",
+   "anchor": [
+    ".settings)&&!"
+   ],
+   "fingerprint": "8ce0b9fbad81d15e"
+  },
+  {
+   "label": "zk (0.3.350)",
+   "rust": "src/alpha/policy.rs::machine_sets",
+   "ts": "Sk",
+   "anchor": [
+    "\" is only honored from the organization's managed settings sources (server-managed, MDM, managed-settings.json), not from settings a host passes in, and was ignored here."
+   ],
+   "fingerprint": "cbc025a6cbbe994f"
+  },
+  {
+   "label": "wO",
+   "rust": "src/alpha/policy.rs::machine_sets",
+   "ts": "wO",
+   "anchor": [
+    "]===void 0).map((["
+   ],
+   "fingerprint": "2246352a115ed241"
+  },
+  {
+   "label": "jl",
+   "rust": "src/alpha/policy.rs::machine_sets",
+   "ts": "jl",
+   "anchor": [
+    "\" from the parent process's managed settings: a rule starting with \"!\" removes paths from the rules listed before it instead of restricting anything, so it is not merged into the policy rules. Spell the deny without the exception instead."
+   ],
+   "fingerprint": "a9fbf718759136eb"
+  },
+  {
+   "label": "us",
+   "rust": "src/alpha/policy.rs::mdm_origin",
+   "ts": "us",
+   "anchor": [
+    "\"macos\"?\"plist\":\"hklm\"}"
+   ],
+   "fingerprint": "99a69f42d5f9fa90"
+  },
+  {
+   "label": "TO (0.3.350)",
+   "rust": "src/alpha/policy.rs::only_disables_local_mcp",
+   "ts": "JO",
+   "anchor": [
+    "?.disableLocalMcpServers"
+   ],
+   "fingerprint": "305c2a5b85489c25"
+  },
+  {
+   "label": "tp",
+   "rust": "src/alpha/policy.rs::admin_locks",
+   "ts": "tp",
+   "anchor": [
+    "0)?.allowedMcpServers}"
+   ],
+   "fingerprint": "70ecbde9767fb129"
+  },
+  {
+   "label": "Lo (0.3.350)",
+   "rust": "src/alpha/policy.rs::restrictive_subset",
+   "ts": "lr",
+   "anchor": [
+    "/^(?:Read|Edit)\\((?:\\.\\/)?!/"
+   ],
+   "fingerprint": "8f8f6fa056cb761b"
+  },
+  {
+   "label": "fo (0.3.350)",
+   "rust": "src/alpha/policy.rs::plugin_policy_options",
+   "ts": "Go",
+   "anchor": [
+    "]);return Object.entries"
+   ],
+   "fingerprint": "6c64ca2809e825c9"
+  },
+  {
+   "label": "wr",
+   "rust": "src/alpha/policy.rs::AWS_NAMES, src/alpha/policy.rs::held_part, src/alpha/managed.rs::AWS_NAMES",
+   "ts": "wr",
+   "anchor": [
+    "[\"AWS_ACCESS_KEY_ID\",\"AWS_SECRET_ACCESS_KEY\",\"AWS_SESSION_TOKEN\"]"
+   ],
+   "fingerprint": "626ec1cfa6621c4f"
+  },
+  {
+   "label": "IO",
+   "rust": "src/alpha/policy.rs::pair_names",
+   "ts": "IO",
+   "anchor": [
+    ".sessionTokenVar].filter"
+   ],
+   "fingerprint": "6ec8fd53dad45083"
+  },
+  {
+   "label": "Ro",
+   "rust": "src/alpha/policy.rs::restrictive_keys, src/alpha/managed.rs::restrictive",
+   "ts": "Ro",
+   "anchor": [
+    "\"disableDeepLinkRegistration\""
+   ],
+   "fingerprint": "fd2e9024870a8ff1"
+  },
+  {
+   "label": "fL (0.3.350)",
+   "rust": "src/alpha/policy.rs::restrictive_sandbox_values",
+   "ts": "jk",
+   "anchor": [
+    "={};for(let{path:"
+   ],
+   "fingerprint": "9958f3d80d47e431"
+  },
+  {
+   "label": "yR",
+   "rust": "src/alpha/policy.rs::TOP_TIER_ONLY",
+   "ts": "yR",
+   "anchor": [
+    "\"modelCatalogPublicKey\""
+   ],
+   "fingerprint": "e556feb8bca74a93"
+  },
+  {
+   "label": "Wk",
+   "rust": "src/alpha/policy.rs::TOP_TIER_ONLY_PATHS",
+   "ts": "Wk",
+   "anchor": [
+    "\"onlyWhereNeeded\""
+   ],
+   "fingerprint": "fb3db3503a577a7d"
+  },
+  {
+   "label": "QO",
+   "rust": "src/alpha/policy.rs::REPLACED_LISTS",
+   "ts": "QO",
+   "anchor": [
+    "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedChannelPlugins\",\"allowedProviders\"]"
+   ],
+   "fingerprint": "ee82bd5e4ef85248"
+  },
+  {
+   "label": "nv",
+   "rust": "src/alpha/policy.rs::REPLACED_LISTS",
+   "ts": "nv",
+   "anchor": [
+    "[\"awsPairs\",\"ripgrep\"]"
+   ],
+   "fingerprint": "4b631a04f1d63ac3"
+  },
+  {
+   "label": "ev",
+   "rust": "src/alpha/policy.rs::merge_tiers",
+   "ts": "ev",
+   "anchor": [
+    "modelOverrides!==void 0)"
+   ],
+   "fingerprint": "0a1590614d4275e0"
+  },
+  {
+   "label": "mp",
+   "rust": "src/alpha/policy.rs::merge_admin",
+   "ts": "mp",
+   "anchor": [
+    {
+     "ref": "nv"
+    }
+   ],
+   "fingerprint": "81fcca895032088b"
+  },
+  {
+   "label": "eR",
+   "rust": "src/alpha/policy.rs::merge_admin",
+   "ts": "eR",
+   "anchor": [
+    "\"awsPairs\"&&Array.isArray"
+   ],
+   "fingerprint": "834c3d077d57795c"
+  },
+  {
+   "label": "LO",
+   "rust": "src/alpha/policy.rs::bind_tiers",
+   "ts": "LO",
+   "anchor": [
+    "-1));if(Number.isFinite("
+   ],
+   "fingerprint": "f2f41069fcc0e31e"
+  },
+  {
+   "label": "ev (0.3.350)",
+   "rust": "src/alpha/policy.rs::env_union",
+   "ts": "Lv",
+   "anchor": [
+    ".trim()===\"\")continue;if"
+   ],
+   "fingerprint": "b76da6402351e895"
+  },
+  {
+   "label": "Zi",
+   "rust": "src/alpha/policy.rs::read_managed_files",
+   "ts": "Zi",
+   "anchor": [
+    "managed-settings.d read failed: "
+   ],
+   "fingerprint": "a9fc89402da34a94"
+  },
+  {
+   "label": "Jl",
+   "rust": "src/alpha/policy.rs::read_managed_files",
+   "ts": "Jl",
+   "anchor": [
+    "\" was ignored in "
+   ],
+   "fingerprint": "0531e42e4585352a"
+  },
+  {
+   "label": "ky",
+   "rust": "src/alpha/policy.rs::read_managed_files, src/alpha/policy.rs::held_part",
+   "ts": "ky",
+   "anchor": [
+    ".lastIndexOf(\"@\")+1))==="
+   ],
+   "fingerprint": "2ab41df8771474f4"
+  },
+  {
+   "label": "pk",
+   "rust": "src/alpha/policy.rs::read_managed_files",
+   "ts": "pk",
+   "anchor": [
+    "That substitute is not applied: \""
+   ],
+   "fingerprint": "c7548da0f974d359"
+  },
+  {
+   "label": "tf",
+   "rust": "src/alpha/policy.rs::asks_organization",
+   "ts": "tf",
+   "anchor": [
+    ".CLAUDE_CODE_ENTRYPOINT;return",
+    "!==void 0&&"
+   ],
+   "fingerprint": "cc6cfe83df3972ea"
+  },
+  {
+   "label": "Xl",
+   "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::Link",
+   "ts": "Xl",
+   "anchor": [
+    "===\"unverified\")return!0"
+   ],
+   "fingerprint": "1be20e0a012e8981"
+  },
+  {
+   "label": "xu",
+   "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::can_write",
+   "ts": "xu",
+   "anchor": [
+    ",posix:!0,euid:"
+   ],
+   "fingerprint": "e44f5ba54c6328a2"
+  },
+  {
+   "label": "ah",
+   "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::Link, src/alpha/policy.rs::link_of",
+   "ts": "ah",
+   "anchor": [
+    "\"outside\""
+   ],
+   "fingerprint": "e64b48ce2ff0124c"
+  },
+  {
+   "label": "up",
+   "rust": "src/alpha/policy.rs::could_change",
+   "ts": "up",
+   "anchor": [
+    "policy.writableNow??=new"
+   ],
+   "fingerprint": "4394e78816eee1fc"
+  },
+  {
+   "label": "uh",
+   "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::walk_could_change",
+   "ts": "uh",
+   "anchor": [
+    "?.isSymbolicLink()){let"
+   ],
+   "fingerprint": "49e4bd58a66ac223"
+  },
+  {
+   "label": "yO",
+   "rust": "src/alpha/policy.rs::could_change",
+   "ts": "yO",
+   "anchor": [
+    ".managedFileProtections,"
+   ],
+   "fingerprint": "aa1ffcb6293ce38a"
+  },
+  {
+   "label": "ch",
+   "rust": "src/alpha/policy.rs::Ids",
+   "ts": "ch",
+   "anchor": [
+    "],groups:()=>[...process"
+   ],
+   "fingerprint": "bf1e0574c0965ac6"
+  },
+  {
+   "label": "mo",
+   "rust": "src/alpha/policy.rs::can_write",
+   "ts": "mo",
+   "anchor": [
+    ".mode&2)!==0)return!0;if"
+   ],
+   "fingerprint": "c7866df507653b28"
+  },
+  {
+   "label": "Mu",
+   "rust": "src/alpha/policy.rs::Answer",
+   "ts": "Mu",
+   "anchor": [
+    ".W_OK),\"yes\"}catch("
+   ],
+   "fingerprint": "1ec9b0660a1d395a"
+  },
+  {
+   "label": "dh",
+   "rust": "src/alpha/policy.rs::Answer",
+   "ts": "dh",
+   "anchor": [
+    ":case\"EPERM\":case\"EROFS\""
+   ],
+   "fingerprint": "1b3ca682c2b9deeb"
+  },
+  {
+   "label": "wu",
+   "rust": "src/alpha/netpath.rs::place, src/alpha/policy.rs::link_of",
+   "ts": "wu",
+   "anchor": [
+    ":\"networkJunction\",path:"
+   ],
+   "fingerprint": "d0a23abdfc8bc11c"
+  },
+  {
+   "label": "po",
+   "rust": "src/alpha/netpath.rs::is_network",
+   "ts": "po",
+   "anchor": [
+    {
+     "ref": "ir (darwin)"
+    },
+    "{return"
+   ],
+   "fingerprint": "06f71835aaeca0d5"
+  },
+  {
+   "label": "fn",
+   "rust": "src/alpha/netpath.rs::junction",
+   "ts": "fn",
+   "anchor": [
+    ".kind===\"lstat\")return"
+   ],
+   "fingerprint": "3f2f028ae953b68d"
+  },
+  {
+   "label": "Ku",
+   "rust": "src/alpha/policy.rs::held_part",
+   "ts": "Ku",
+   "anchor": [
+    "\"enable\""
+   ],
+   "fingerprint": "8b8f63814f14d904"
+  },
+  {
+   "label": "Ly",
+   "rust": "src/alpha/policy.rs::held_part",
+   "ts": "Ly",
+   "anchor": [
+    ",void 0);for(let{path:"
+   ],
+   "fingerprint": "56cae1620c3f2375"
+  },
+  {
+   "label": "uy",
+   "rust": "src/alpha/policy.rs::SKIPPED",
+   "ts": "uy",
+   "anchor": [
+    "\"disableReplyCheck\""
+   ],
+   "fingerprint": "3ddef4b4a54f6afc"
+  },
+  {
+   "label": "rL",
+   "rust": "src/alpha/policy.rs::LISTS",
+   "ts": "rL",
+   "anchor": [
+    "[\"allowedMcpServers\",\"deniedMcpServers\",\"allowManagedMcpServersOnly\",\"disabledMcpjsonServers\",\"allowManagedHooksOnly\",\"allowedHttpHookUrls\",\"strictKnownMarketplaces\",\"allowedMarketplaces\",\"blockedMarketplaces\",\"strictPluginOnlyCustomization\",\"availableModels\",\"enforceAvailableModels\",\"availableModelsMatch\",\"deniedModels\",\"allowedProviders\"]"
+   ],
+   "fingerprint": "4bf41d78f9ee596b"
+  },
+  {
+   "label": "py",
+   "rust": "src/alpha/policy.rs::held_part",
+   "ts": "py",
+   "anchor": [
+    "[\"accessKeyIdVar\",\"secretAccessKeyVar\",\"sessionTokenVar\"]"
+   ],
+   "fingerprint": "da1b176b27acda3d"
+  },
+  {
+   "label": "Mr",
+   "rust": "src/alpha/policy.rs::held_part, src/alpha/policy.rs::wsl_flag, src/alpha/managed.rs::js_bool",
+   "ts": "Mr",
+   "anchor": [
+    "===\"false\"?!1:"
+   ],
+   "fingerprint": "7a3f8d8c0002433c"
+  },
+  {
+   "label": "ks (0.3.350)",
+   "rust": "src/alpha/policy.rs::has_any_key",
+   "ts": "Xs",
+   "anchor": [
+    {
+     "ref": "No (0.3.350) / qo"
+    },
+    "return Object.keys"
+   ],
+   "fingerprint": "7214ed0ef4a55ec0"
+  },
+  {
+   "label": "LR",
+   "rust": "src/alpha/policy.rs::read_plists, src/alpha/policy.rs::MdmCache, src/alpha/policy.rs::cached_mdm",
+   "ts": "LR",
+   "anchor": [
+    "MDM re-read for resolveSettings failed ("
+   ],
+   "fingerprint": "f09cd1c21d08c4f9"
+  },
+  {
+   "label": "la / Ki (0.3.350)",
+   "rust": "src/alpha/policy.rs::read_plists, src/alpha/policy.rs::parse_policy_document",
+   "ts": "la",
+   "anchor": [
+    ", which the user account can write."
+   ],
+   "fingerprint": "ccb8d0237c22cbb8"
+  },
+  {
+   "label": "lD",
+   "rust": "src/alpha/policy.rs::first_byte",
+   "ts": "lD",
+   "anchor": [
+    ",Buffer.alloc(1),0,1,0),"
+   ],
+   "fingerprint": "58a8afa40afa13d5"
+  },
+  {
+   "label": "Al",
+   "rust": "src/alpha/policy.rs::Run",
+   "ts": "Al",
+   "anchor": [
+    "now();return new Promise"
+   ],
+   "fingerprint": "03d3549c7d891df1"
+  },
+  {
+   "label": "MS",
+   "rust": "src/alpha/policy.rs::Run",
+   "ts": "MS",
+   "anchor": [
+    ".exitCode!==null}"
+   ],
+   "fingerprint": "e1069d03e02d71c4"
+  },
+  {
+   "label": "PR",
+   "rust": "src/alpha/policy.rs::parse_policy_document",
+   "ts": "PR",
+   "anchor": [
+    "?.status===\"exited\"&&"
+   ],
+   "fingerprint": "b896fb04e796cab6"
+  },
+  {
+   "label": "ou",
+   "rust": "src/alpha/policy.rs::WslFlag",
+   "ts": "ou",
+   "anchor": [
+    "===null)return\"disarmed\""
+   ],
+   "fingerprint": "00e3079e4bd13059"
+  },
+  {
+   "label": "gM",
+   "rust": "src/alpha/policy.rs::windows_folder_flag",
+   "ts": "gM",
+   "anchor": [
+    "void 0)return\"disarmed\";"
+   ],
+   "fingerprint": "d869648de0b50cca"
+  },
+  {
+   "label": "fM",
+   "rust": "src/alpha/policy.rs::read_wsl",
+   "ts": "fM",
+   "anchor": [
+    {
+     "ref": "co"
+    },
+    "&&await"
+   ],
+   "fingerprint": "b61fbb8adbd8d279"
+  },
+  {
+   "label": "wR",
+   "rust": "src/alpha/policy.rs::MdmCache",
+   "ts": "wR",
+   "anchor": [
+    "MDM settings load completed in "
+   ],
+   "fingerprint": "fb2d18ca8de9d4fc"
+  },
+  {
+   "label": "eM",
+   "rust": "src/alpha/policy.rs::cached_mdm",
+   "ts": "eM",
+   "anchor": [
+    "readOutcomes?.hkcu??null"
+   ],
+   "fingerprint": "1a2bc18aa881d14c"
+  },
+  {
+   "label": "nM",
+   "rust": "src/alpha/policy.rs::cached_mdm",
+   "ts": "nM",
+   "anchor": [
+    "\"the per-user plist\""
+   ],
+   "fingerprint": "315956e70ca92a57"
+  },
+  {
+   "label": "$l (0.3.350)",
+   "rust": "src/alpha/policy.rs::reg_query_value",
+   "ts": "rd",
+   "anchor": [
+    "[ \\\\t]+REG_(?:EXPAND_)?SZ[ \\\\t]+([\\\\s\\\\S]*)"
+   ],
+   "fingerprint": "5c8ef836e541cc26"
+  },
+  {
+   "label": "_k",
+   "rust": "src/alpha/managed.rs, src/alpha/managed.rs::parse_managed_document",
+   "ts": "_k",
+   "anchor": [
+    ":\"didNotLoad\",removed:[]"
+   ],
+   "fingerprint": "cb7fb719d1eb70ee"
+  },
+  {
+   "label": "hE",
+   "rust": "src/alpha/managed.rs::NEVER_SYNTHESIZED",
+   "ts": "hE",
+   "anchor": [
+    "new Set([\"remoteTools\",\"remoteControl\"])"
+   ],
+   "fingerprint": "57bf8e48f2aa91fe"
+  },
+  {
+   "label": "Vc",
+   "rust": "src/alpha/managed.rs::Member, src/alpha/managed.rs::lock_object",
+   "ts": "Vc",
+   "anchor": [
+    "\" was present but not an object; treating its locks as their restrictive values ("
+   ],
+   "fingerprint": "9c01f423a2c54780"
+  },
+  {
+   "label": "ks",
+   "rust": "src/alpha/managed.rs::nested_lock",
+   "ts": "ks",
+   "anchor": [
+    "(()=>new Map("
+   ],
+   "fingerprint": "9d9ce9bc034df1c3"
+  },
+  {
+   "label": "tu",
+   "rust": "src/alpha/managed.rs::top_lock",
+   "ts": "tu",
+   "anchor": [
+    "0]===\"disableAllHooks\"||"
+   ],
+   "fingerprint": "d6ce817b2ffadf76"
+  },
+  {
+   "label": "il",
+   "rust": "src/alpha/managed.rs::holds_locks",
+   "ts": "il",
+   "anchor": [
+    "}.`))return!0;return!1}"
+   ],
+   "fingerprint": "a3f3e7d316fbe2fb"
+  },
+  {
+   "label": "iu",
+   "rust": "src/alpha/managed.rs::object_of",
+   "ts": "iu",
+   "anchor": [
+    ".unwrap();return"
+   ],
+   "fingerprint": "4745a6a4e535aed4"
+  },
+  {
+   "label": "wI",
+   "rust": "src/alpha/managed.rs::withheld_grants",
+   "ts": "wI",
+   "anchor": [
+    "\"sandbox.filesystem\""
+   ],
+   "fingerprint": "44b7bb84aa1e3227"
+  },
+  {
+   "label": "tI",
+   "rust": "src/alpha/managed.rs::top_field",
+   "ts": "tI",
+   "anchor": [
+    "(\"@\");return{marketplace"
+   ],
+   "fingerprint": "833c2d3c31fd6a38"
+  },
+  {
+   "label": "LI",
+   "rust": "src/alpha/managed.rs::lock_object, src/alpha/managed.rs::lock_member",
+   "ts": "LI",
+   "anchor": [
+    "Invalid entry was ignored ("
+   ],
+   "fingerprint": "e76f2fbe427a771b"
+  },
+  {
+   "label": "su",
+   "rust": "src/alpha/managed.rs::lock_object",
+   "ts": "su",
+   "anchor": [
+    "\" was withheld because "
+   ],
+   "fingerprint": "0e502046eac514cd"
+  },
+  {
+   "label": "Kc",
+   "rust": "src/alpha/managed.rs::read_lock",
+   "ts": "Kc",
+   "anchor": [
+    "\" was set to false; reading it as absent (the key's only value is \"disable\"). Remove the key instead."
+   ],
+   "fingerprint": "dcef145a766047b0"
+  },
+  {
+   "label": "UE",
+   "rust": "src/alpha/managed.rs::lock_skeleton",
+   "ts": "UE",
+   "anchor": [
+    {
+     "ref": "ks"
+    },
+    "else"
+   ],
+   "fingerprint": "5ab870a314c8c812"
+  },
+  {
+   "label": "ol",
+   "rust": "src/alpha/managed.rs::allow_list",
+   "ts": "ol",
+   "anchor": [
+    "\" was invalid; enforcing an empty allowlist ("
+   ],
+   "fingerprint": "aae42df64bcf6ee0"
+  },
+  {
+   "label": "Fa",
+   "rust": "src/alpha/managed.rs::plugin_id",
+   "ts": "Fa",
+   "anchor": [
+    "\"Plugin ID must be in format: plugin@marketplace\""
+   ],
+   "fingerprint": "57caccbbeb0dd795"
+  },
+  {
+   "label": "ru",
+   "rust": "src/alpha/managed.rs::enforceable",
+   "ts": "ru",
+   "anchor": [
+    ": regex does not compile; the entry cannot be enforced"
+   ],
+   "fingerprint": "8497b137191789c1"
+  },
+  {
+   "label": "E_",
+   "rust": "src/alpha/managed.rs::enforceable, src/alpha/managed.rs::git_url_wildcard, src/alpha/managed.rs::canonical_url_text",
+   "ts": "E_",
+   "anchor": [
+    "0}).includes(\"*\"))return"
+   ],
+   "fingerprint": "b0d85f82e23aa457"
+  },
+  {
+   "label": "Ft",
+   "rust": "src/alpha/managed.rs::scheme_prefix, src/alpha/managed.rs::bracket_host_error, src/alpha/managed.rs::rewrite_url",
+   "ts": "Ft",
+   "anchor": [
+    "/^([A-Za-z0-9][A-Za-z0-9+.-]*):\\/\\//"
+   ],
+   "fingerprint": "80bafde056b95809"
+  },
+  {
+   "label": "mn",
+   "rust": "src/alpha/managed.rs::decode_escapes",
+   "ts": "mn",
+   "anchor": [
+    "return decodeURIComponent"
+   ],
+   "fingerprint": "a930988aa19cc174"
+  },
+  {
+   "label": "ns",
+   "rust": "src/alpha/managed.rs::unsafe_backslash, src/alpha/managed.rs::rewrite_url",
+   "ts": "ns",
+   "anchor": [
+    "/^[\\x00-\\x20]+/"
+   ],
+   "fingerprint": "2dcec4e2d59ae4d2"
+  },
+  {
+   "label": "Ht",
+   "rust": "src/alpha/managed.rs::git_host_path",
+   "ts": "Ht",
+   "anchor": [
+    "===\"file\")return null;if"
+   ],
+   "fingerprint": "bdc91976d584b634"
+  },
+  {
+   "label": "dm",
+   "rust": "src/alpha/managed.rs::trim_dots",
+   "ts": "dm",
+   "anchor": [
+    ".length;while(",
+    "-1]===\".\")"
+   ],
+   "fingerprint": "1ecf25c146d6fcd0"
+  },
+  {
+   "label": "_i",
+   "rust": "src/alpha/managed.rs::host_name, src/alpha/managed.rs::bare_host, src/alpha/managed.rs::github_canonical",
+   "ts": "_i",
+   "anchor": [
+    "replace(/[\\t\\n\\r]/g,\"\")."
+   ],
+   "fingerprint": "b3a8df52ad14c124"
+  },
+  {
+   "label": "oc",
+   "rust": "src/alpha/managed.rs::bare_host",
+   "ts": "oc",
+   "anchor": [
+    "\"www.\""
+   ],
+   "fingerprint": "944d9faf1f31f093"
+  },
+  {
+   "label": "Cc",
+   "rust": "src/alpha/managed.rs::github_host",
+   "ts": "Cc",
+   "anchor": [
+    {
+     "ref": "nP"
+    }
+   ],
+   "fingerprint": "5d02fcf78971cf39"
+  },
+  {
+   "label": "ir",
+   "rust": "src/alpha/managed.rs::github_host",
+   "ts": "ir",
+   "anchor": [
+    {
+     "ref": "cm"
+    }
+   ],
+   "fingerprint": "40e59a8a84b9876e"
+  },
+  {
+   "label": "Da",
+   "rust": "src/alpha/managed.rs::forge",
+   "ts": "Da",
+   "anchor": [
+    "return\"bitbucket\";return"
+   ],
+   "fingerprint": "ccc72bbee5d7d321"
+  },
+  {
+   "label": "sc",
+   "rust": "src/alpha/managed.rs::github_canonical",
+   "ts": "sc",
+   "anchor": [
+    {
+     "ref": "ir"
+    },
+    "){let"
+   ],
+   "fingerprint": "31399ad93e0eee41"
+  },
+  {
+   "label": "__",
+   "rust": "src/alpha/managed.rs::normalize_segments",
+   "ts": "__",
+   "anchor": [
+    "!==\"\").join(\"/\")}"
+   ],
+   "fingerprint": "2c10a6a1e2eb3687"
+  },
+  {
+   "label": "bc",
+   "rust": "src/alpha/managed.rs::strip_dot_git",
+   "ts": "bc",
+   "anchor": [
+    ".length;for(;;){let"
+   ],
+   "fingerprint": "6f910cef5928adca"
+  },
+  {
+   "label": "um",
+   "rust": "src/alpha/managed.rs::parse_git_url",
+   "ts": "um",
+   "anchor": [
+    "/^https?$/i"
+   ],
+   "fingerprint": "d5ec35770f436418"
+  },
+  {
+   "label": "aP",
+   "rust": "src/alpha/managed.rs::rewrite_url",
+   "ts": "aP",
+   "anchor": [
+    "/\\.+$/"
+   ],
+   "fingerprint": "69e19c11c18728f3"
+  },
+  {
+   "label": "rc",
+   "rust": "src/alpha/managed.rs::rewrite_url",
+   "ts": "rc",
+   "anchor": [
+    "/^(?:[^@]+@)?([^:]+):/"
+   ],
+   "fingerprint": "a780df5efbfe264f"
+  },
+  {
+   "label": "IE",
+   "rust": "src/alpha/managed.rs::policy_helpers",
+   "ts": "IE",
+   "anchor": [
+    ").omit({path:!0}).extend"
+   ],
+   "fingerprint": "034a02f67303aca4"
+  },
+  {
+   "label": "Fs",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "Fs",
+   "anchor": [
+    ",{keepWholeFieldInvalid:"
+   ],
+   "fingerprint": "f64c5899f51ed7ce"
+  },
+  {
+   "label": "Si",
+   "rust": "src/alpha/schema.rs::GUARD_EVENTS",
+   "ts": "Si",
+   "anchor": [
+    "new Set([\"PreToolUse\",\"PermissionRequest\",\"PreSkillShellCommand\"])"
+   ],
+   "fingerprint": "59df327457df1baa"
+  },
+  {
+   "label": "Zm",
+   "rust": "src/alpha/schema.rs::UNSCANNED",
+   "ts": "Zm",
+   "anchor": [
+    "\"modelSettings\""
+   ],
+   "fingerprint": "dd590919b3b64336"
+  },
+  {
+   "label": "De",
+   "rust": "src/alpha/schema.rs::Schema",
+   "ts": "De",
+   "anchor": [
+    "\"UserPromptExpansion\""
+   ],
+   "fingerprint": "9761b3feaab18aab"
+  },
+  {
+   "label": "cl",
+   "rust": "src/alpha/schema.rs::Schema",
+   "ts": "cl",
+   "anchor": [
+    "=>[\"strictKnownMarketplaces\""
+   ],
+   "fingerprint": "78b97e05f3028e62"
+  },
+  {
+   "label": "Hs",
+   "rust": "src/alpha/schema.rs::parse_settings_document",
+   "ts": "Hs",
+   "anchor": [
+    ". Reduce the nesting under \""
+   ],
+   "fingerprint": "52396a14b8c18275"
+  },
+  {
+   "label": "ts",
+   "rust": "src/alpha/schema.rs::depth_cut",
+   "ts": "ts",
+   "anchor": [
+    "\"settings document has too many objects to copy\""
+   ],
+   "fingerprint": "a25c0ff1f3db6415"
+  },
+  {
+   "label": "vT",
+   "rust": "src/alpha/schema.rs::depth_cut, src/alpha/schema.rs::all_empty_objects",
+   "ts": "vT",
+   "anchor": [
+    ".pop()){if(Array.isArray"
+   ],
+   "fingerprint": "fafc8ed6f06cb74a"
+  },
+  {
+   "label": "gE",
+   "rust": "src/alpha/schema.rs::CAUGHT",
+   "ts": "gE",
+   "anchor": [
+    "Object.freeze({type:"
+   ],
+   "fingerprint": "83d79a65b71413d2"
+  },
+  {
+   "label": "Gm",
+   "rust": "src/alpha/schema.rs::deeper_than",
+   "ts": "Gm",
+   "anchor": [
+    ".container:Object.values"
+   ],
+   "fingerprint": "d0a788a8e203b588"
+  },
+  {
+   "label": "bE",
+   "rust": "src/alpha/schema.rs::unset_helper_entry",
+   "ts": "bE",
+   "anchor": [
+    "!==\"object\"||Array.isArray(",
+    "]===void 0)}"
+   ],
+   "fingerprint": "56baf5c85bf9ada8"
+  },
+  {
+   "label": "Ns",
+   "rust": "src/alpha/schema.rs::PROVIDERS",
+   "ts": "Ns",
+   "anchor": [
+    "\"customEndpoint\""
+   ],
+   "fingerprint": "3703aeb3dd558c03"
+  },
+  {
+   "label": "x_",
+   "rust": "src/alpha/schema.rs::rule_hosts",
+   "ts": "x_",
+   "anchor": [
+    "/^(?:[\\w+]+:\\/\\/)?([\\w.*:[\\]-]*[\\w.*\\]-])(?:[/?#]|$)/"
+   ],
+   "fingerprint": "c4077913d5a01732"
+  },
+  {
+   "label": "F_",
+   "rust": "src/alpha/schema.rs::clean_deny_entry",
+   "ts": "F_",
+   "anchor": [
+    "\"maskDuplicates\""
+   ],
+   "fingerprint": "134cc6ca2eadaf02"
+  },
+  {
+   "label": "U_",
+   "rust": "src/alpha/schema.rs::credential_mask_ok",
+   "ts": "U_",
+   "anchor": [
+    "\"maskClaims must name at least one non-empty claim — omit maskClaims for whole-token masking.\""
+   ],
+   "fingerprint": "92af6154c73ead13"
+  },
+  {
+   "label": "H_",
+   "rust": "src/alpha/schema.rs::credential_mask_ok, src/alpha/schema.rs::js_capture_groups",
+   "ts": "H_",
+   "anchor": [
+    "extract is not a valid regular expression: "
+   ],
+   "fingerprint": "1eff643d37fa4f29"
+  },
+  {
+   "label": "Za",
+   "rust": "src/alpha/schema.rs::mcp_server_name",
+   "ts": "Za",
+   "anchor": [
+    "return/^[A-Za-z0-9_-]+$/"
+   ],
+   "fingerprint": "9f4d1370effa3f94"
+  },
+  {
+   "label": "Z_",
+   "rust": "src/alpha/schema.rs::mcp_server_name",
+   "ts": "Z_",
+   "anchor": [
+    "in Object.prototype&&"
+   ],
+   "fingerprint": "eb5c77380226e44e"
+  },
+  {
+   "label": "Rm",
+   "rust": "src/alpha/schema.rs::http_url",
+   "ts": "Rm",
+   "anchor": [
+    "/^https?:\\/\\/[^/\\\\]/i"
+   ],
+   "fingerprint": "26089da9ad677c86"
+  },
+  {
+   "label": "ka",
+   "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
+   "ts": "ka",
+   "anchor": [
+    {
+     "ref": "uc"
+    }
+   ],
+   "fingerprint": "aa3cb60be486a42d"
+  },
+  {
+   "label": "wm",
+   "rust": "src/alpha/schema.rs::RESERVED_PLUGIN_SOURCES",
+   "ts": "wm",
+   "anchor": [
+    "\"--plugin-dir session plugins\""
+   ],
+   "fingerprint": "d25eb3ac448b7804"
+  },
+  {
+   "label": "Nm",
+   "rust": "src/alpha/schema.rs::impersonates_official",
+   "ts": "Nm",
+   "anchor": [
+    ".toLowerCase()))return!1"
+   ],
+   "fingerprint": "c92b575ac6fb9b4c"
+  },
+  {
+   "label": "ym",
+   "rust": "src/alpha/schema.rs::blocked_host",
+   "ts": "ym",
+   "anchor": [
+    "\".compute.internal\""
+   ],
+   "fingerprint": "7a04b785cfc1f39e"
+  },
+  {
+   "label": "fT",
+   "rust": "src/alpha/schema.rs::blocked_host",
+   "ts": "fT",
+   "anchor": [
+    ".slice(12,16));return"
+   ],
+   "fingerprint": "228eb1cc12f4b784"
+  },
+  {
+   "label": "aI",
+   "rust": "src/alpha/schema.rs::normalized_helper_path",
+   "ts": "aI",
+   "anchor": [
+    "/^([A-Za-z]:)?\\\\$/"
+   ],
+   "fingerprint": "fb00be82734eecc3"
+  },
+  {
+   "label": "sI",
+   "rust": "src/alpha/schema.rs::network_root",
+   "ts": "sI",
+   "anchor": [
+    "/^\\/network\\/servers(\\/|$)/i"
+   ],
+   "fingerprint": "535e412b488f1526"
+  },
+  {
+   "label": "$c",
+   "rust": "src/alpha/schema.rs::permission_rule_is_valid",
+   "ts": "$c",
+   "anchor": [
+    "\"Malformed Tool(content) rule\""
+   ],
+   "fingerprint": "63b86229cfdb6620"
+  },
+  {
+   "label": "ii",
+   "rust": "src/alpha/schema.rs::RuleShape",
+   "ts": "ii",
+   "anchor": [
+    "\"bare\""
+   ],
+   "fingerprint": "b77a6bfb5fc46c7d"
+  },
+  {
+   "label": "si",
+   "rust": "src/alpha/schema.rs::canonical_tool",
+   "ts": "si",
+   "anchor": [
+    "();return Object.hasOwn("
+   ],
+   "fingerprint": "4bdeccff73aeb415"
+  },
+  {
+   "label": "Ni",
+   "rust": "src/alpha/schema.rs::mcp_name",
+   "ts": "Ni",
+   "anchor": [
+    "toolName:void 0}:null}if"
+   ],
+   "fingerprint": "c698faa0aca80e4f"
+  },
+  {
+   "label": "ga",
+   "rust": "src/alpha/schema.rs::permission_rule_is_valid",
+   "ts": "ga",
+   "anchor": [
+    "toolName)return{toolName"
+   ],
+   "fingerprint": "7be8f65862e60f3e"
+  },
+  {
+   "label": "jP",
+   "rust": "src/alpha/schema.rs::permission_rule_is_valid",
+   "ts": "jP",
+   "anchor": [
+    "function",
+    ",\"(\")!=="
+   ],
+   "fingerprint": "3eff709263f9d887"
+  },
+  {
+   "label": "WP",
+   "rust": "src/alpha/schema.rs::mcp_param_content",
+   "ts": "WP",
+   "anchor": [
+    "/^\\s*(?!https?:\\/\\/|[a-z]:\\\\)[\\w.-]+\\s*:\\s*\\S/i"
+   ],
+   "fingerprint": "d0b92395054f0819"
+  },
+  {
+   "label": "Yp",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "Yp",
+   "anchor": [
+    "\" value was ignored. Use only \""
+   ],
+   "fingerprint": "9fcb1d8f10a8f1cc"
+  },
+  {
+   "label": "EN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "EN",
+   "anchor": [
+    ").includes(null))return;"
+   ],
+   "fingerprint": "cc4874db86337d45"
+  },
+  {
+   "label": "zN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "zN",
+   "anchor": [
+    "))return;for(let",
+    "===\"string\"&&"
+   ],
+   "fingerprint": "93e1381010107617"
+  },
+  {
+   "label": "BN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "BN",
+   "anchor": [
+    ".disableDeepLinkRegistration"
+   ],
+   "fingerprint": "f6be7b88f5e808e1"
+  },
+  {
+   "label": "pN",
+   "rust": "src/alpha/schema.rs::sanitize, src/alpha/schema.rs::sanitize_hooks",
+   "ts": "pN",
+   "anchor": [
+    "PreToolUse/PermissionRequest hooks are declared outside \"hooks\" (at the top level or under another key) — "
+   ],
+   "fingerprint": "946ba72a4226951e"
+  },
+  {
+   "label": "PN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "PN",
+   "anchor": [
+    ".crossSessionInbound;if("
+   ],
+   "fingerprint": "dfb6f49000b53915"
+  },
+  {
+   "label": "UN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "UN",
+   "anchor": [
+    " (its only key is \"shareHostProfile\")"
+   ],
+   "fingerprint": "5c96667bbea5e331"
+  },
+  {
+   "label": "xN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "xN",
+   "anchor": [
+    "\"teammateMode\" must be one of "
+   ],
+   "fingerprint": "c99d356ad1364e0c"
+  },
+  {
+   "label": "mN",
+   "rust": "src/alpha/schema.rs::sanitize",
+   "ts": "mN",
+   "anchor": [
+    "\" must be an array; received "
+   ],
+   "fingerprint": "a1ab6ab554473560"
+  },
+  {
+   "label": "lN",
+   "rust": "src/alpha/schema.rs::sanitize_permissions",
+   "ts": "lN",
+   "anchor": [
+    "Invalid permission rule \""
+   ],
+   "fingerprint": "f84def47f857d2d5"
+  },
+  {
+   "label": "AN",
+   "rust": "src/alpha/schema.rs::sanitize_marketplaces",
+   "ts": "AN",
+   "anchor": [
+    "\" must match the settings source name \""
+   ],
+   "fingerprint": "d1b0c04deb5c1ce4"
+  },
+  {
+   "label": "CN",
+   "rust": "src/alpha/schema.rs::sanitize_model_picker",
+   "ts": "CN",
+   "anchor": [
+    ".replaceBuiltInOptions"
+   ],
+   "fingerprint": "e1f64556c87ff8bd"
+  },
+  {
+   "label": "bN",
+   "rust": "src/alpha/schema.rs::sanitize_model_pricing",
+   "ts": "bN",
+   "anchor": [
+    "Invalid pricing row was ignored ("
+   ],
+   "fingerprint": "2538f469f2742e03"
+  },
+  {
+   "label": "fN",
+   "rust": "src/alpha/schema.rs::sanitize_hooks",
+   "ts": "fN",
+   "anchor": [
+    "; entry ignored. Valid types: "
+   ],
+   "fingerprint": "86432d07255a5669"
+  },
+  {
+   "label": "qm",
+   "rust": "src/alpha/schema.rs::names_guard_hooks",
+   "ts": "qm",
+   "anchor": [
+    "))return!1;return Object"
+   ],
+   "fingerprint": "c864d83c34e3194b"
+  },
+  {
+   "label": "Ma",
+   "rust": "src/alpha/schema.rs::looks_like_matcher",
+   "ts": "Ma",
+   "anchor": [
+    ")return!1;if(!(\"matcher\""
+   ],
+   "fingerprint": "94497a6437446e3c"
+  },
+  {
+   "label": "rs",
+   "rust": "src/alpha/schema.rs::holds_guard_hooks",
+   "ts": "rs",
+   "anchor": [
+    "!==\"object\")return!1;if("
+   ],
+   "fingerprint": "ee7d41b106381192"
+  },
+  {
+   "label": "yc",
+   "rust": "src/alpha/schema.rs::matcher_or_guard",
+   "ts": "yc",
+   "anchor": [
+    "return!0;if(Array.isArray"
+   ],
+   "fingerprint": "ff73eb30e51ab9c4"
+  },
+  {
+   "label": "uN",
+   "rust": "src/alpha/schema.rs::deep_null",
+   "ts": "uN",
+   "anchor": [
+    ".array)if(Array.isArray("
+   ],
+   "fingerprint": "f18c8078d4927046"
+  },
+  {
+   "label": "Qm",
+   "rust": "src/alpha/schema.rs::sanitize_hooks",
+   "ts": "Qm",
+   "anchor": [
+    "Invalid hook matcher ("
+   ],
+   "fingerprint": "ed5bb136bee4ae53"
+  },
+  {
+   "label": "zo (0.3.350) / Gn / wn / Jo / Es / kt / rn / Bp / $p / dd / Wp / ni",
+   "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::machine_sets, src/alpha/policy.rs::admin_locks",
+   "ts": "_r",
+   "anchor": [
+    "\"unconfirmed\""
+   ],
+   "fingerprint": "70fa13241d99071e"
+  },
+  {
+   "label": "gq (0.3.350)",
+   "rust": "src/alpha/policy.rs::resolve_policy",
+   "ts": "n5",
+   "anchor": [
+    "\"registry\""
+   ],
+   "fingerprint": "2bea368df962da42"
+  },
+  {
+   "label": "gd",
+   "rust": "src/alpha/managed.rs::strip_port",
+   "ts": "gd",
+   "anchor": [
+    "/^[ \\t\\n\\v\\f\\r]*[+-]?\\d+$/"
+   ],
+   "fingerprint": "57db2a3a1b9e106c"
+  },
+  {
+   "label": "pd",
+   "rust": "src/alpha/managed.rs::split_host_path",
+   "ts": "pd",
+   "anchor": [
+    "ssh://["
+   ],
+   "fingerprint": "29f7f04e3256ed2e"
+  },
+  {
+   "label": "fd",
+   "rust": "src/alpha/managed.rs::split_host_path",
+   "ts": "fd",
+   "anchor": [
+    "+1);return{open:"
+   ],
+   "fingerprint": "a09e3339a25dc9d0"
+  },
+  {
+   "label": "SE",
+   "rust": "src/alpha/managed.rs::allow_list",
+   "ts": "SE",
+   "anchor": [
+    "\"failed validation\"}`}),"
+   ],
+   "fingerprint": "f7bb8ef541b0a75f"
+  },
+  {
+   "label": "EE",
+   "rust": "src/alpha/managed.rs::allow_list",
+   "ts": "EE",
+   "anchor": [
+    "'Every entry of \"blockedMarketplaces\" was invalid; none of them can be enforced until it is fixed.'"
+   ],
+   "fingerprint": "eabe87a7058e1bb2"
+  },
+  {
+   "label": "ml",
+   "rust": "src/alpha/schema.rs::depth_cut",
+   "ts": "ml",
+   "anchor": [
+    ".dropped.filter(({key:"
+   ],
+   "fingerprint": "4bddaf54d1a8fb40"
+  },
+  {
+   "label": "g_",
+   "rust": "src/alpha/schema.rs::credential_mask_ok",
+   "ts": "g_",
+   "anchor": [
+    "){try{return new RegExp("
+   ],
+   "fingerprint": "148e9905dd9c816d"
+  },
+  {
+   "label": "Hu",
+   "rust": "src/alpha/netpath.rs::junction",
+   "ts": "Hu",
+   "anchor": [
+    "\"opaque-except-devices\""
+   ],
+   "fingerprint": "40f1d78ccc1e0c82"
+  },
+  {
+   "label": "Sb (0.3.350)",
+   "rust": "src/alpha/policy.rs::OVERRIDE_REFUSED",
+   "ts": "Np",
+   "anchor": [
+    "[\"policyHelper\",\"policyHelpers\"]"
+   ],
+   "fingerprint": "3fb8591d19193707"
+  },
+  {
+   "label": "uc",
+   "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
+   "ts": "uc",
+   "anchor": [
+    "\"claude-for-financial-services\""
+   ],
+   "fingerprint": "0682d479630e84d2"
+  },
+  {
+   "label": "bm",
+   "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
+   "ts": "bm",
+   "anchor": [
+    "\"claude-plugins-community\""
+   ],
+   "fingerprint": "50dbf9e9dbaeabc6"
+  },
+  {
+   "label": "_T",
+   "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
+   "ts": "_T",
+   "anchor": [
+    "\"claude-plugin-directory\""
+   ],
+   "fingerprint": "b1b23de8af8a0691"
+  },
+  {
+   "label": "Cm",
+   "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
+   "ts": "Cm",
+   "anchor": [
+    "\"healthcare\""
+   ],
+   "fingerprint": "8829a2ffdd616170"
+  },
+  {
+   "label": "mT",
+   "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
+   "ts": "mT",
+   "anchor": [
+    "\"anthropic-plugin-directory\""
+   ],
+   "fingerprint": "f49e45d4171fca60"
+  },
+  {
+   "label": "Yl",
+   "rust": "src/alpha/policy.rs::TOP_TIER_ONLY",
+   "ts": "Yl",
+   "anchor": [
+    ",\"proxyAuthHelper\"]"
+   ],
+   "fingerprint": "e7a7f8ef569c45c8"
+  },
+  {
+   "label": "Vl",
+   "rust": "src/alpha/policy.rs::TOP_TIER_ONLY",
+   "ts": "Vl",
+   "anchor": [
+    "[\"apiKeyHelper\",\"awsAuthRefresh\",\"awsCredentialExport\",\"gcpAuthRefresh\"]"
+   ],
+   "fingerprint": "11ba84053fcd8a96"
+  },
+  {
+   "label": "lo",
+   "rust": "src/alpha/managed.rs::github_host",
+   "ts": "lo",
+   "anchor": [
+    "\"github.com\""
+   ],
+   "fingerprint": "a4984c280151b998"
+  },
+  {
+   "label": "nP",
+   "rust": "src/alpha/managed.rs::github_host",
+   "ts": "nP",
+   "anchor": [
+    "\"ssh.github.com\""
+   ],
+   "fingerprint": "3de3f57c1b0aa842"
+  },
+  {
+   "label": "cm",
+   "rust": "src/alpha/managed.rs::github_host",
+   "ts": "cm",
+   "anchor": [
+    {
+     "ref": "oc"
+    },
+    ")==="
+   ],
+   "fingerprint": "90565d98330a4f81"
+  },
+  {
+   "label": "FO",
+   "rust": "src/alpha/policy.rs::resolve_policy_with",
+   "ts": "FO",
+   "anchor": [
+    {
+     "ref": "_k"
+    }
+   ],
+   "fingerprint": "40853337287b9103"
+  },
+  {
+   "label": "B",
+   "rust": "src/alpha/netpath.rs::unc",
+   "ts": "B",
+   "anchor": [
+    "/^[\\\\/]{2}/"
+   ],
+   "fingerprint": "668269aa4d33213f"
+  },
+  {
+   "label": "Bt",
+   "rust": "src/alpha/netpath.rs::share_root",
+   "ts": "Bt",
+   "anchor": [
+    "\"win32\")return!1;return"
+   ],
+   "fingerprint": "907ef696fbf190f0"
+  },
+  {
+   "label": "ir (darwin)",
+   "rust": "src/alpha/netpath.rs::is_network",
+   "ts": "ir",
+   "anchor": [
+    "\"darwin\")return!1;return"
+   ],
+   "fingerprint": "a98f5774278025bf"
+  },
+  {
+   "label": "Ne",
+   "rust": "src/alpha/netpath.rs::macos_alias",
+   "ts": "Ne",
+   "anchor": [
+    "/^\\.(?:vol|file|nofollow|resolve)$/i"
+   ],
+   "fingerprint": "1e7f981130eca7a6"
+  },
+  {
+   "label": "zr (URL escapes)",
+   "rust": "src/alpha/managed.rs::decode_latin1",
+   "ts": "zr",
+   "anchor": [
+    "/%([0-9A-Fa-f]{2})/g"
+   ],
+   "fingerprint": "efd2fc53369db4f3"
+  },
+  {
+   "label": "qo (netpath)",
+   "rust": "src/alpha/netpath.rs::nt_object",
+   "ts": "qo",
+   "anchor": [
+    ".includes(\"??\")&&",
+    "){return"
+   ],
+   "fingerprint": "55e9ba2cb42e3e7a"
+  },
+  {
+   "label": "Ee",
+   "rust": "src/alpha/netpath.rs::wsl_share",
+   "ts": "Ee",
+   "anchor": [
+    "0&&!(process.platform==="
+   ],
+   "fingerprint": "5499264633c8caf7"
+  },
+  {
+   "label": "up (netpath)",
+   "rust": "src/alpha/netpath.rs::wsl_share",
+   "ts": "up",
+   "anchor": [
+    "/^\\.{0,2}[. ]*$/"
+   ],
+   "fingerprint": "7f32d84a8115e1df"
+  },
+  {
+   "label": "yl",
+   "rust": "src/alpha/netpath.rs::fold",
+   "ts": "yl",
+   "anchor": [
+    "/[\\u200c-\\u200f\\u202a-\\u202e\\u206a-\\u206f\\ufeff]/g"
+   ],
+   "fingerprint": "3144c24139f2ebef"
+  },
+  {
+   "label": "_l",
+   "rust": "src/alpha/netpath.rs::is_share",
+   "ts": "_l",
+   "anchor": [
+    "\"servers\""
+   ],
+   "fingerprint": "0a9c2777459d0b7d"
+  },
+  {
+   "label": "zo (netpath)",
+   "rust": "src/alpha/netpath.rs::share_root",
+   "ts": "zo",
+   "anchor": [
+    "(\"/\"))return null;if("
+   ],
+   "fingerprint": "98c3ff2ce1883545"
+  },
+  {
+   "label": "se",
+   "rust": "src/alpha/netpath.rs::share_root",
+   "ts": "se",
+   "anchor": [
+    {
+     "ref": "zo (netpath)"
+    },
+    ")!=="
+   ],
+   "fingerprint": "cd43df7f2f725e69"
+  },
+  {
+   "label": "sr",
+   "rust": "src/alpha/netpath.rs::share_host",
+   "ts": "sr",
+   "anchor": [
+    "(\"/\"))return null;let"
+   ],
+   "fingerprint": "d2f1aeb5f7e4ad70"
+  },
+  {
+   "label": "Yt",
+   "rust": "src/alpha/netpath.rs::under_network",
+   "ts": "Yt",
+   "anchor": [
+    "startsWith(\"/\"))return!1;if"
+   ],
+   "fingerprint": "7db2971cc59c342f"
+  },
+  {
+   "label": "vn",
+   "rust": "src/alpha/netpath.rs::net_folder",
+   "ts": "vn",
+   "anchor": [
+    "0].toLowerCase()===\"net\""
+   ],
+   "fingerprint": "d49f75df764af5ec"
+  },
+  {
+   "label": "wt",
+   "rust": "src/alpha/netpath.rs::dotted",
+   "ts": "wt",
+   "anchor": [
+    "/(^|[\\\\/])\\.{1,2}[. ]*([\\\\/]|$)/"
+   ],
+   "fingerprint": "e263e6e9197ec9e3"
+  },
+  {
+   "label": "nf",
+   "rust": "src/alpha/netpath.rs::opaque",
+   "ts": "nf",
+   "anchor": [
+    "/^(?:[A-Za-z]:(?![\\\\/])|[\\\\/](?![\\\\/]))/"
+   ],
+   "fingerprint": "5ee792c06bb26c1c"
+  },
+  {
+   "label": "sa (netpath)",
+   "rust": "src/alpha/netpath.rs::within",
+   "ts": "sa",
+   "anchor": [
+    "/\\/+$/"
+   ],
+   "fingerprint": "b730c071190c4098"
+  },
+  {
+   "label": "Mu (netpath)",
+   "rust": "src/alpha/netpath.rs::share_landing",
+   "ts": "Mu",
+   "anchor": [
+    {
+     "ref": "Bt"
+    },
+    ",[]"
+   ],
+   "fingerprint": "602264c7bf61d743"
+  },
+  {
+   "label": "ss",
+   "rust": "src/alpha/netpath.rs::collapse",
+   "ts": "ss",
+   "anchor": [
+    "===\"..\")){if("
+   ],
+   "fingerprint": "073b5c4918fae144"
+  },
+  {
+   "label": "Fu",
+   "rust": "src/alpha/netpath.rs::cut",
+   "ts": "Fu",
+   "anchor": [
+    {
+     "ref": "ef"
+    }
+   ],
+   "fingerprint": "36cb4cf3833faad5"
+  },
+  {
+   "label": "ef",
+   "rust": "src/alpha/netpath.rs::cut",
+   "ts": "ef",
+   "anchor": [
+    "/^\\/+/"
+   ],
+   "fingerprint": "d008523183c3735b"
+  },
+  {
+   "label": "ra",
+   "rust": "src/alpha/netpath.rs::before_dots",
+   "ts": "ra",
+   "anchor": [
+    "/([\\\\/]+)/"
+   ],
+   "fingerprint": "d82b9660eb37a1c1"
+  },
+  {
+   "label": "Iu",
+   "rust": "src/alpha/netpath.rs::unreadable",
+   "ts": "Iu",
+   "anchor": [
+    "?.unreadableAncestry!=="
+   ],
+   "fingerprint": "1b5e8cfc4a29f2e4"
+  },
+  {
+   "label": "Ce",
+   "rust": "src/alpha/netpath.rs::Junction",
+   "ts": "Ce",
+   "anchor": [
+    "\"\\x00unverified-ancestry\""
+   ],
+   "fingerprint": "31936f8836ea8d59"
+  },
+  {
+   "label": "_t",
+   "rust": "src/alpha/netpath.rs::Junction",
+   "ts": "_t",
+   "anchor": [
+    "\"\\x00opaque-link-text\""
+   ],
+   "fingerprint": "fc6c1b6b7c1c57d9"
+  },
+  {
+   "label": "Me",
+   "rust": "src/alpha/netpath.rs::place",
+   "ts": "Me",
+   "anchor": [
+    ".startsWith(\"\\\\\\\\?\\\\\")&&"
+   ],
+   "fingerprint": "d3145feab50e03c3"
+  },
+  {
+   "label": "ih",
+   "rust": "src/alpha/netpath.rs::junction",
+   "ts": "ih",
+   "anchor": [
+    "literalLinkText:\"opaque\""
+   ],
+   "fingerprint": "fe4cfa06ea555a48"
+  },
+  {
+   "label": "ol (netpath)",
+   "rust": "src/alpha/netpath.rs::share_root",
+   "ts": "ol",
+   "anchor": [
+    ".join(\"/\")}return null}"
+   ],
+   "fingerprint": "9652ea97c38bcdc3"
+  },
+  {
+   "label": "sl",
+   "rust": "src/alpha/netpath.rs::under_network",
+   "ts": "sl",
+   "anchor": [
+    "()===\"network\")return!0}"
+   ],
+   "fingerprint": "aa005f8a39a0ca97"
+  },
+  {
+   "label": "tn",
+   "rust": "src/alpha/netpath.rs::opaque",
+   "ts": "tn",
+   "anchor": [
+    "/(^|[\\\\/])\\.\\.([\\\\/]|$)/"
+   ],
+   "fingerprint": "0096e5216d572c2b"
+  },
+  {
+   "label": "tf (netpath)",
+   "rust": "src/alpha/netpath.rs::opaque",
+   "ts": "tf",
+   "anchor": [
+    "/^(?:\\.\\.?(?:[\\\\/]+|$))+/"
+   ],
+   "fingerprint": "ea89954662bcc0b8"
+  },
+  {
+   "label": "sf",
+   "rust": "src/alpha/netpath.rs::junction",
+   "ts": "sf",
+   "anchor": [
+    ".errno}:void 0)}}"
+   ],
+   "fingerprint": "2047adb78800fb24"
+  },
+  {
+   "label": "MD",
+   "rust": "src/alpha/netpath.rs::place",
+   "ts": "MD",
+   "anchor": [
+    "()}case\"networkJunction\""
+   ],
+   "fingerprint": "937aaab2b39bf359"
+  }
+ ]
+}
