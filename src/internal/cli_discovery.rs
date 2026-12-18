@@ -18,7 +18,8 @@ const WINDOWS_NOT_FOUND_MESSAGE: &str = "Claude Code not found. Install the nati
 /// (TS runs the binary bundled with its package); the version warnings
 /// below exist for the same reason.
 pub(crate) fn find_cli_path(explicit: Option<&str>) -> Result<String> {
-    if let Some(path) = explicit {
+    // TS `vU`: `if (!pathToClaudeCodeExecutable)`, so `""` means unset.
+    if let Some(path) = explicit.filter(|path| !path.is_empty()) {
         return Ok(resolve_bare_cli_name(
             path,
             std::env::var_os("PATH"),
