@@ -160,13 +160,9 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
         "subtype".to_string(),
         serde_json::Value::String("initialize".to_string()),
     );
-    request.insert(
-        "hooks".to_string(),
-        callbacks
-            .hooks_config
-            .clone()
-            .unwrap_or(serde_json::Value::Null),
-    );
+    if let Some(hooks) = &callbacks.hooks_config {
+        request.insert("hooks".to_string(), hooks.clone());
+    }
     if let Some(agents) = &callbacks.agents {
         request.insert("agents".to_string(), agents.clone());
     }
@@ -204,7 +200,8 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
     let configs: serde_json::Map<_, _> = names
         .iter()
         .filter_map(|name| {
-            let timeout = servers[*name].timeout?;
+            // TS `aU`/`Qy`: only a positive integer timeout is sent.
+            let timeout = servers[*name].timeout.filter(|timeout| *timeout > 0)?;
             Some((name.to_string(), serde_json::json!({"timeout": timeout})))
         })
         .collect();
@@ -299,7 +296,7 @@ pub(crate) async fn send_control_request_with_callbacks_and_timeout(
     callbacks: &ControlCallbacks,
     timeout_duration: Duration,
 ) -> Result<serde_json::Map<String, serde_json::Value>> {
-    let request_id = new_request_id(1);
+    let request_id = new_request_id();
     let subtype = request_subtype(&request);
     match tokio::time::timeout(
         timeout_duration,
@@ -312,10 +309,18 @@ pub(crate) async fn send_control_request_with_callbacks_and_timeout(
     }
 }
 
-/// `req_{counter}_{8 hex}`; the CLI treats request ids as opaque.
-pub(crate) fn new_request_id(counter: u64) -> String {
-    let random = uuid::Uuid::new_v4().simple().to_string();
-    format!("req_{counter}_{}", &random[..8])
+/// TS `Query.request`'s id, `Math.random().toString(36).substring(2, 15)`:
+/// up to 13 random base-36 digits.
+pub(crate) fn new_request_id() -> String {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut random = uuid::Uuid::new_v4().as_u128();
+    (0..13)
+        .map(|_| {
+            let digit = DIGITS[(random % 36) as usize] as char;
+            random /= 36;
+            digit
+        })
+        .collect()
 }
 
 pub(crate) fn request_subtype(request: &serde_json::Value) -> String {
@@ -554,8 +559,8 @@ pub(crate) fn control_error_text(error: &ClaudeSDKError) -> String {
     }
 }
 
-/// Build the initialize `hooks` config: one entry per event with at least
-/// one matcher (empty lists are skipped), `None` when no event remains.
+/// Build the initialize `hooks` config (TS `buildInitializeRequest`): one
+/// entry per event with at least one matcher, `None` without hooks.
 fn build_hooks_config(
     options: &ClaudeAgentOptions,
 ) -> (Option<serde_json::Value>, HashMap<String, HookCallback>) {
@@ -586,10 +591,9 @@ fn build_hooks_config(
         config.insert(event, serde_json::Value::Array(matcher_values));
     }
 
-    if config.is_empty() {
-        return (None, hook_callbacks);
-    }
-    (Some(serde_json::Value::Object(config)), hook_callbacks)
+    // TS sends `hooks` whenever the option is set, `{}` if every list is empty.
+    let config = (!options.hooks.is_empty()).then_some(serde_json::Value::Object(config));
+    (config, hook_callbacks)
 }
 
 async fn answer_hook_callback(
@@ -615,24 +619,10 @@ async fn answer_hook_callback(
         .cloned()
         .unwrap_or(serde_json::Value::Null);
     let tool_use_id = string_field(request, "tool_use_id");
-    let output = callback
+    // TS `handleHookCallbacks` answers with whatever the callback returned.
+    callback
         .call(input, tool_use_id, HookContext { signal })
-        .await?;
-    hook_output_object(output)
-}
-
-/// A hook must return a JSON object; anything else is a failed hook (an
-/// error response), which a matcher with `on_failure: "block"` turns into a
-/// block.
-fn hook_output_object(output: serde_json::Value) -> Result<serde_json::Value> {
-    if !output.is_object() {
-        return Err(ClaudeSDKError::ControlRequest {
-            subtype: "hook_callback".to_string(),
-            message: "hook callback must return a JSON object".to_string(),
-            error_code: None,
-        });
-    }
-    Ok(output)
+        .await
 }
 
 async fn answer_can_use_tool(
@@ -799,14 +789,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn request_ids_have_counter_and_random_suffix() {
-        let id = new_request_id(7);
-        let (prefix, random) = id.rsplit_once('_').unwrap();
-        assert_eq!(prefix, "req_7");
-        assert_eq!(random.len(), 8);
-        assert!(random.chars().all(|c| c.is_ascii_hexdigit()));
-    }
 
     #[test]
     fn control_error_text_drops_sdk_prefixes() {
@@ -826,11 +808,5 @@ mod tests {
             control_error_text(&CLIConnectionError::new("gone").into()),
             "gone"
         );
-    }
-
-    #[test]
-    fn hook_output_must_be_an_object() {
-        assert!(hook_output_object(serde_json::Value::Null).is_err());
-        assert!(hook_output_object(serde_json::json!([1])).is_err());
     }
 }

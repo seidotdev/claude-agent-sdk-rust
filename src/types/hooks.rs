@@ -305,23 +305,16 @@ impl HookMatcher {
 pub type HookMap = HashMap<String, Vec<HookMatcher>>;
 
 /// Build the per-matcher object sent in the initialize request's `hooks`
-/// config: `{"matcher", "hookCallbackIds", "timeout"?, "onFailure"?}`.
-///
-/// As the initialize request sends them: `timeout` and
-/// `onFailure` are emitted only when set.
+/// config (TS `buildInitializeRequest`): `{"matcher"?, "hookCallbackIds",
+/// "timeout"?, "onFailure"?}`, each optional key only when set.
 pub(crate) fn hook_matcher_wire_config(
     matcher: &HookMatcher,
     callback_ids: Vec<String>,
 ) -> serde_json::Value {
     let mut value = serde_json::Map::new();
-    value.insert(
-        "matcher".to_string(),
-        matcher
-            .matcher
-            .clone()
-            .map(serde_json::Value::String)
-            .unwrap_or(serde_json::Value::Null),
-    );
+    if let Some(text) = &matcher.matcher {
+        value.insert("matcher".to_string(), text.clone().into());
+    }
     value.insert(
         "hookCallbackIds".to_string(),
         serde_json::Value::Array(
@@ -343,38 +336,27 @@ pub(crate) fn hook_matcher_wire_config(
     serde_json::Value::Object(value)
 }
 
-/// Whether any matcher in `hooks` is set to fail closed. Mirrors the SDK's
-/// `blocks_on_failure` accumulator in `initialize()`.
+/// Whether any matcher in `hooks` is set to fail closed (TS
+/// `hasHookSetToBlock`).
 pub(crate) fn hooks_block_on_failure(hooks: &HookMap) -> bool {
     hooks.values().flatten().any(HookMatcher::blocks_on_failure)
 }
 
+/// TS `initialize` error texts.
 pub(crate) const HOOK_ON_FAILURE_UNSUPPORTED_MESSAGE: &str =
-    "The process answering initialize does not honor on_failure on hook matchers, \
-     so a hook that fails would not block. Update Claude Code if it is old, or \
-     remove on_failure=\"block\" from your hooks.";
+    "The process answering initialize does not honor onFailure on hook matchers, so a \
+     hook that fails would not block. Update Claude Code if it is old, or remove \
+     onFailure: \"block\" from your hooks.";
 
 pub(crate) const HOOKS_NOT_APPLIED_MESSAGE: &str =
-    "This session was already running and did not register your hooks, so a hook \
-     set to on_failure=\"block\" would never run. Start a new session, or remove \
-     on_failure=\"block\" from your hooks.";
-
-/// Truthiness of an optional JSON value.
-fn json_truthy(value: Option<&serde_json::Value>) -> bool {
-    match value {
-        None | Some(serde_json::Value::Null) => false,
-        Some(serde_json::Value::Bool(b)) => *b,
-        Some(serde_json::Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(serde_json::Value::String(s)) => !s.is_empty(),
-        Some(serde_json::Value::Array(a)) => !a.is_empty(),
-        Some(serde_json::Value::Object(o)) => !o.is_empty(),
-    }
-}
+    "This session was already running and did not register your hooks, so a hook set to \
+     onFailure: \"block\" would never run. Start a new session, or remove onFailure: \
+     \"block\" from your hooks.";
 
 /// Guard to run after every initialize response.
 ///
 /// When a matcher is set to fail closed, a responder that does not honor
-/// `onFailure` (no truthy `hook_on_failure_supported`) or that did not
+/// `onFailure` (`hook_on_failure_supported` is not exactly `true`) or that did not
 /// register the hooks on the first initialize (`hooks_applied` is exactly
 /// `false`; a missing key passes) would make the guard fail open or never run, so this returns a
 /// `CLIConnectionError`.
@@ -386,7 +368,7 @@ pub(crate) fn check_initialize_response_hook_on_failure(
     if !blocks_on_failure {
         return Ok(());
     }
-    if !json_truthy(response.get("hook_on_failure_supported")) {
+    if response.get("hook_on_failure_supported") != Some(&serde_json::Value::Bool(true)) {
         return Err(
             crate::error::CLIConnectionError::new(HOOK_ON_FAILURE_UNSUPPORTED_MESSAGE).into(),
         );
@@ -1395,7 +1377,7 @@ mod tests {
         let bare = HookMatcher::new(noop());
         assert_eq!(
             hook_matcher_wire_config(&bare, vec!["hook_0".into()]),
-            serde_json::json!({"matcher": null, "hookCallbackIds": ["hook_0"]})
+            serde_json::json!({"hookCallbackIds": ["hook_0"]})
         );
 
         let full = HookMatcher::new(noop())
@@ -1446,7 +1428,7 @@ mod tests {
         let err = check_initialize_response_hook_on_failure(true, true, &serde_json::json!({}))
             .unwrap_err()
             .to_string();
-        assert!(err.contains("does not honor on_failure"), "{err}");
+        assert!(err.contains("does not honor onFailure"), "{err}");
 
         let err = check_initialize_response_hook_on_failure(
             true,
@@ -1455,7 +1437,7 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("does not honor on_failure"), "{err}");
+        assert!(err.contains("does not honor onFailure"), "{err}");
 
         let err = check_initialize_response_hook_on_failure(
             true,

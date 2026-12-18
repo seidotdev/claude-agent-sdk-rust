@@ -27,7 +27,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -360,7 +360,6 @@ pub(crate) struct Shared {
     closed: AtomicBool,
     /// Set once the CLI process has exited (or the transport is closed).
     exited: Arc<Event>,
-    request_counter: AtomicU64,
     bidirectional: bool,
     ceiling_ms: u64,
     verbatim_prompts: bool,
@@ -424,8 +423,7 @@ impl Shared {
 
     fn begin_control_request(&self, request: Value) -> Result<PendingCall> {
         let subtype = request_subtype(&request);
-        let counter = self.request_counter.fetch_add(1, Ordering::SeqCst) + 1;
-        let request_id = new_request_id(counter);
+        let request_id = new_request_id();
         let (tx, response) = oneshot::channel();
         lock(&self.pending).insert(
             request_id.clone(),
@@ -812,7 +810,6 @@ impl Runtime {
             run: Mutex::new(RunState::new()),
             closed: AtomicBool::new(false),
             exited: Arc::new(Event::default()),
-            request_counter: AtomicU64::new(0),
             bidirectional,
             ceiling_ms: run_end_ceiling_ms,
             verbatim_prompts,

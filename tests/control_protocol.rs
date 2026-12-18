@@ -497,7 +497,9 @@ fn initialize_request_skips_events_without_matchers() {
         .hooks(hooks.clone())
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
-    assert!(request["hooks"].is_null());
+    assert_eq!(request["hooks"], serde_json::json!({}));
+    let request = initialize_request(&ControlCallbacks::default());
+    assert!(request.get("hooks").is_none());
 
     hooks.insert(
         "Stop".to_string(),
@@ -511,7 +513,7 @@ fn initialize_request_skips_events_without_matchers() {
     let request = initialize_request(&ControlCallbacks::from_options(&options));
     assert_eq!(
         request["hooks"],
-        serde_json::json!({"Stop": [{"matcher": null, "hookCallbackIds": ["hook_0"]}]})
+        serde_json::json!({"Stop": [{"hookCallbackIds": ["hook_0"]}]})
     );
 }
 
@@ -881,11 +883,13 @@ fn initialize_names_sdk_servers_and_sends_their_timeout() {
             create_sdk_mcp_server("slow", vec![]).with_timeout(30_000),
         )
         .sdk_mcp_server("fast", create_sdk_mcp_server("fast", vec![]))
+        // TS `Qy` keeps only a positive timeout.
+        .sdk_mcp_server("zero", create_sdk_mcp_server("zero", vec![]).with_timeout(0))
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
     assert_eq!(
         request["sdkMcpServers"],
-        serde_json::json!(["fast", "slow"])
+        serde_json::json!(["fast", "slow", "zero"])
     );
     assert_eq!(
         request["sdkMcpServerConfigs"],

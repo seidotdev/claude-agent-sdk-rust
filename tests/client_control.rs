@@ -321,10 +321,6 @@ async fn dynamic_control_methods_send_requests() {
     assert_eq!(writes[3]["request"]["subtype"], "set_model");
     assert!(writes[3]["request"]["model"].is_null());
     assert_eq!(writes[4]["request"]["subtype"], "interrupt");
-    // Request ids: req_{counter}_{8 hex}.
-    let id = writes[4]["request_id"].as_str().unwrap();
-    assert!(id.starts_with("req_5_"), "{id}");
-    assert_eq!(id.len(), "req_5_".len() + 8);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -602,9 +598,10 @@ async fn control_handler_errors_send_error_text() {
     let state = transport.lock();
     let error = |id: &str| state.response_for(id).unwrap()["response"]["error"].clone();
     assert_eq!(error("missing"), "No hook callback found for ID: hook_9");
+    // TS `handleHookCallbacks` answers with whatever the callback returned.
     assert_eq!(
-        error("null_output"),
-        "hook callback must return a JSON object"
+        state.response_for("null_output").unwrap()["response"],
+        serde_json::json!({"subtype": "success", "request_id": "null_output", "response": null})
     );
     assert_eq!(error("no_callback"), "canUseTool callback is not provided.");
 }
@@ -840,7 +837,7 @@ async fn blocking_hook_requires_cli_support_and_tears_down_on_failure() {
     assert!(err.is_connection_error());
     assert!(err
         .to_string()
-        .starts_with("The process answering initialize does not honor on_failure"));
+        .starts_with("The process answering initialize does not honor onFailure"));
     let state = transport.lock();
     assert!(state.closed);
     assert_eq!(
