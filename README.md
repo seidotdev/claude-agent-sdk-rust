@@ -241,6 +241,8 @@ let options = ClaudeAgentOptions::builder()
             command: "docs-mcp".into(),
             args: Some(vec!["--stdio".into()]),
             env: None,
+            timeout: None,
+            always_load: None,
         },
     )
     .client_app("my-app/1.0")

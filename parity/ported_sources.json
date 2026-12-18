@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/client.rs::ClaudeAgentClient, src/internal/runtime.rs::{Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/internal/transport.rs::CLEANUP_EXIT_WAIT",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -4817,7 +4817,7 @@
   },
   {
    "label": "nU",
-   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args",
+   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}",
    "module": "sdk.mjs",
    "ts": "nU",
    "anchor": [
@@ -4828,7 +4828,7 @@
   },
   {
    "label": "vU",
-   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options",
+   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options",
    "module": "sdk.mjs",
    "ts": "vU",
    "anchor": [
@@ -6428,6 +6428,54 @@
    ],
    "fingerprint": "40f1d78ccc1e0c82",
    "deep": "09cbd9071692d7c5"
+  },
+  {
+   "label": "gse",
+   "rust": "src/internal/runtime.rs::prompt_item_check",
+   "module": "sdk.mjs",
+   "ts": "gse",
+   "anchor": [
+    "A prompt stream may not carry control messages. Send SDKUserMessage items."
+   ],
+   "fingerprint": "03c404ef5d747031",
+   "deep": "fb9b2df6c453f8ea"
+  },
+  {
+   "label": "Sse",
+   "rust": "src/internal/runtime.rs::Shared::warn_of_history_item",
+   "module": "sdk.mjs",
+   "ts": "Sse",
+   "anchor": [
+    "Sending conversation history this way is deprecated"
+   ],
+   "fingerprint": "5125e071862b54ca",
+   "deep": "9ce87c270254618c"
+  },
+  {
+   "label": "DU",
+   "rust": "src/client.rs::user_message",
+   "module": "sdk.mjs",
+   "ts": "DU",
+   "anchor": [
+    "session_id:\"\",message:{role:\"user\",content:[{type:\"text\",text:",
+    "client_composed:!0"
+   ],
+   "fingerprint": "d019417945fef973",
+   "deep": "58244fa5159b63e0"
+  },
+  {
+   "label": "ift",
+   "rust": "src/internal/session_resume.rs::MaterializedResume::spawn_cleanup_after_exit",
+   "module": "sdk.mjs",
+   "ts": "ift",
+   "anchor": [
+    {
+     "ref": "cR"
+    },
+    ".waitForExit().catch(()=>{}).finally("
+   ],
+   "fingerprint": "0f3d524c5ec9e9b1",
+   "deep": "0b379ac816d0ba6c"
   }
  ]
 }

@@ -18,6 +18,7 @@ use crate::client_stream::json_map;
 use crate::client_stream::stream_events_from_message;
 use crate::client_types::{MessageResponse, StreamEvent};
 use crate::error::{CLIConnectionError, Result};
+use crate::internal::control::initialize_deadline;
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
@@ -27,11 +28,11 @@ use crate::internal::transport::{SubprocessCLITransport, Transport, TransportOpt
 use crate::types::config::warn_if_can_use_tool_shadowed;
 use crate::types::{
     AccountInfo, AgentInfo, ClaudeAgentOptions, ContextUsageDetail, ContextUsageResponse,
-    InitializationResult, InterruptReceipt, MCPStatusResponse, McpPermissionModeOverride,
-    McpReadResourceResponse, McpSetServersResult, Message, ModelInfo, PermissionMode,
-    ReadFileEncoding, ReadFileResponse, ReloadOutputStylesResponse, ReloadPluginsOptions,
-    ReloadPluginsResponse, ReloadSkillsResponse, RewindFilesResult, SettingsUpdateSource,
-    SlashCommand, ThinkingDisplayOverride, UserMessageInput,
+    InitializationResult, InterruptReceipt, MCPServerStatus, MCPStatusResponse,
+    McpPermissionModeOverride, McpReadResourceResponse, McpSetServersResult, Message, ModelInfo,
+    PermissionMode, ReadFileEncoding, ReadFileResponse, ReloadOutputStylesResponse,
+    ReloadPluginsOptions, ReloadPluginsResponse, ReloadSkillsResponse, RewindFilesResult,
+    SettingsUpdateSource, SlashCommand, ThinkingDisplayOverride, UserMessageInput,
 };
 use claude_codes::{ClaudeOutput, ContentBlock};
 
@@ -56,6 +57,8 @@ pub struct ClaudeAgentClient {
     /// Fallback session id for [`StreamEvent`]s whose message carries none.
     session_id: String,
     materialized_resume: Option<MaterializedResume>,
+    /// The subprocess CLI's exit, for work that must follow it.
+    cli_exit: Option<tokio::sync::watch::Receiver<bool>>,
     /// Set by `startup`/`prewarm` for one connect: their own clock bounds
     /// its initialize.
     startup_hooks: Option<Arc<tokio::sync::watch::Sender<crate::alpha::StartupHooks>>>,
@@ -94,9 +97,9 @@ impl std::fmt::Debug for SpawnedStreamCleanup {
 
 impl SpawnedStreamCleanup {
     /// Waits until the stream task has disconnected its client. The task
-    /// notices a dropped receiver, disconnects, and the subprocess transport
-    /// ends and waits for the CLI child before this resolves. Returns the
-    /// task's result (a connect or stream error, if any).
+    /// notices a dropped receiver, disconnects, and waits for the subprocess
+    /// CLI child to exit before this resolves. Returns the task's result (a
+    /// connect or stream error, if any).
     pub async fn wait_for_cleanup(&self) -> Result<()> {
         let Some(task) = self.task.lock().await.take() else {
             return Ok(());
@@ -185,7 +188,12 @@ impl ClaudeAgentClient {
         // at once instead of waiting for it to exit on stdin EOF.
         let abandoned = matches!(result, Ok(true)) || tx.is_closed();
         drop(tx);
+        let exit = client.cli_exit.clone();
         let close_result = client.disconnect_with(!abandoned).await;
+        // Unlike TS `close`, the CLI child is gone when this returns.
+        if let Some(exit) = exit {
+            crate::internal::transport::cli_exited(exit).await;
+        }
         result.map(|_| ()).and(close_result)
     }
 
@@ -222,6 +230,7 @@ impl ClaudeAgentClient {
             history: Arc::new(Mutex::new(Vec::new())),
             session_id,
             materialized_resume: None,
+            cli_exit: None,
             startup_hooks: None,
         })
     }
@@ -257,15 +266,15 @@ impl ClaudeAgentClient {
             cli_version = crate::internal::delivery::resolve_deliveries(&mut options).await?;
             // A directory left by a connect that was cancelled midway.
             if let Some(stale) = self.materialized_resume.take() {
-                stale.cleanup().await;
+                stale.spawn_cleanup_after_exit(self.cli_exit.take());
             }
             self.materialized_resume = materialize_resume_session(&options).await?;
             if let Some(materialized) = &self.materialized_resume {
                 options = apply_materialized_options(&options, materialized);
             }
-            self.transport = Some(Box::new(SubprocessCLITransport::new(
-                TransportOptions::from(&options),
-            )));
+            let transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+            self.cli_exit = Some(transport.exit_watch());
+            self.transport = Some(Box::new(transport));
         }
         let mut transport = self.transport.take().ok_or_else(|| {
             CLIConnectionError::new("The transport is gone; create a new client to reconnect.")
@@ -279,17 +288,18 @@ impl ClaudeAgentClient {
         let mut config = RuntimeConfig::from_options(&options, !self.custom_transport, cli_version);
         // Only this connect: a later reconnect has the usual timeout.
         config.startup_hooks = self.startup_hooks.take();
-        // TS `startup()`'s default initialize timeout (`dh`).
-        let timeout = config
+        // As TS `query()`: no limit unless initialize holds the prompt.
+        let deadline = config
             .startup_hooks
             .is_none()
-            .then_some(std::time::Duration::from_secs(60));
+            .then(|| initialize_deadline(&options))
+            .flatten();
         // The runtime is kept local until initialize succeeds: if this future
         // is dropped while waiting, dropping the runtime closes the session,
         // instead of leaving a half-initialized runtime that makes the next
         // `connect()` a no-op and every call fail with "Not connected".
         let (runtime, init) = Runtime::start(transport, config);
-        let response = match runtime.finish_initialize(init, timeout).await {
+        let response = match runtime.finish_initialize(init, deadline).await {
             Ok(response) => response,
             Err(error) => {
                 self.runtime = Some(runtime);
@@ -313,7 +323,9 @@ impl ClaudeAgentClient {
     /// Connect and stream `stream` as the prompt.
     ///
     /// The messages are written by a background task, as given (apart from
-    /// the `verbatim_prompts` stamp). Once the stream ends stdin is closed:
+    /// the `verbatim_prompts` stamp), and checked as TS `streamPrompt` does
+    /// (see [`crate::QueryPrompt::Messages`]). Once the stream ends stdin is
+    /// closed:
     /// when the run ends if SDK MCP servers, hooks or `can_use_tool` need the
     /// control channel, otherwise at once.
     pub async fn connect_with_stream<S>(&mut self, stream: S) -> Result<()>
@@ -417,8 +429,24 @@ impl ClaudeAgentClient {
         shared.write_json(&shared.stamp(message)).await
     }
 
-    /// Stream prompt messages (TS `streamInput`), filling in an empty
-    /// `session_id` where a message has none.
+    /// Write every message of `stream` as given (apart from the
+    /// `verbatim_prompts` stamp), then close stdin (TS `streamInput`): once
+    /// the run ends when SDK MCP servers, hooks or `can_use_tool` need the
+    /// control channel, otherwise at once. The session takes no prompt after
+    /// this; use [`Self::query_stream`] to keep it open. Items are checked as
+    /// TS does: an `update_environment_variables` item is skipped (with a
+    /// warning), and a control message fails the call before stdin closes.
+    pub async fn stream_input<S>(&self, stream: S) -> Result<()>
+    where
+        S: Stream<Item = serde_json::Value>,
+    {
+        let shared = Arc::clone(self.runtime()?.shared());
+        shared.stream_input(stream).await
+    }
+
+    /// Stream prompt messages, filling in an empty `session_id` where a
+    /// message has none. Unlike [`Self::stream_input`] (TS `streamInput`),
+    /// stdin stays open for later prompts.
     pub async fn query_stream<S>(&self, stream: S) -> Result<()>
     where
         S: Stream<Item = serde_json::Value>,
@@ -533,9 +561,12 @@ impl ClaudeAgentClient {
         self.disconnect().await
     }
 
-    /// Close the session: flush the transcript mirror, cancel in-flight
-    /// control handlers, close the transport (stdin EOF, then SIGTERM/SIGKILL
-    /// if the CLI does not exit) and remove a materialized resume directory.
+    /// Close the session (TS `close`, awaited as TS `Query.cleanup`): flush
+    /// the transcript mirror, cancel in-flight control handlers and close the
+    /// transport. The subprocess CLI gets stdin EOF, then SIGTERM and SIGKILL
+    /// in the background if it does not exit; this returns once it has
+    /// exited or after 2 s. A materialized resume directory is removed in
+    /// the background once the CLI has exited (TS `ift`).
     pub async fn disconnect(&mut self) -> Result<()> {
         self.disconnect_with(true).await
     }
@@ -556,8 +587,9 @@ impl ClaudeAgentClient {
             }
         }
         *self.init_lock() = None;
+        let exit = self.cli_exit.take();
         if let Some(materialized) = self.materialized_resume.take() {
-            materialized.cleanup().await;
+            materialized.spawn_cleanup_after_exit(exit);
         }
         result
     }
@@ -651,12 +683,14 @@ impl ClaudeAgentClient {
             .map(String::from))
     }
 
+    /// Change the model (TS `setModel`); `None` leaves `model` out, as TS
+    /// `setModel()` does.
     pub async fn set_model(&self, model: Option<String>) -> Result<()> {
-        self.control(serde_json::json!({
-            "subtype": "set_model",
-            "model": model,
-        }))
-        .await?;
+        let mut request = serde_json::json!({"subtype": "set_model"});
+        if let Some(model) = model {
+            request["model"] = serde_json::Value::String(model);
+        }
+        self.control(request).await?;
         Ok(())
     }
 
@@ -784,6 +818,7 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
+    /// Reconnect one MCP server (TS `reconnectMcpServer`).
     pub async fn reconnect_mcp_server(&self, server_name: impl Into<String>) -> Result<()> {
         self.control(serde_json::json!({
             "subtype": "mcp_reconnect",
@@ -793,6 +828,7 @@ impl ClaudeAgentClient {
         Ok(())
     }
 
+    /// Enable or disable one MCP server (TS `toggleMcpServer`).
     pub async fn toggle_mcp_server(
         &self,
         server_name: impl Into<String>,
@@ -868,6 +904,7 @@ impl ClaudeAgentClient {
         .await
     }
 
+    /// Stop a running task (TS `stopTask`).
     pub async fn stop_task(&self, task_id: impl Into<String>) -> Result<()> {
         self.control(serde_json::json!({
             "subtype": "stop_task",
@@ -892,6 +929,14 @@ impl ClaudeAgentClient {
             .unwrap_or(true))
     }
 
+    /// The MCP servers' status (TS `mcpServerStatus`): the `mcpServers`
+    /// list of [`Self::get_mcp_status`].
+    pub async fn mcp_server_status(&self) -> Result<Vec<MCPServerStatus>> {
+        Ok(self.get_mcp_status().await?.mcp_servers)
+    }
+
+    /// The whole `mcp_status` answer (TS `getMcpStatus`, which `sdk.d.ts`
+    /// does not declare).
     pub async fn get_mcp_status(&self) -> Result<MCPStatusResponse> {
         self.control_as(serde_json::json!({"subtype": "mcp_status"}))
             .await
@@ -1011,6 +1056,7 @@ impl Drop for ClaudeAgentClient {
     fn drop(&mut self) {
         let runtime = self.runtime.take();
         let materialized = self.materialized_resume.take();
+        let exit = self.cli_exit.take();
         if runtime.is_none() && materialized.is_none() {
             return;
         }
@@ -1021,7 +1067,7 @@ impl Drop for ClaudeAgentClient {
                         let _ = runtime.close().await;
                     }
                     if let Some(materialized) = materialized {
-                        materialized.cleanup().await;
+                        materialized.spawn_cleanup_after_exit(exit);
                     }
                 });
             }
@@ -1035,15 +1081,18 @@ impl Drop for ClaudeAgentClient {
     }
 }
 
-/// The user message written for a prompt.
+/// The user message written for a prompt. Text goes as one text block, as
+/// TS `DU` writes a string prompt.
 pub(crate) fn user_message(content: &UserMessageInput, session_id: &str) -> serde_json::Value {
-    // `content` is a JSON string for text-only prompts, or an array of
-    // content blocks (text + images) for multimodal prompts.
+    let content = match content {
+        UserMessageInput::Text(text) => serde_json::json!([{"type": "text", "text": text}]),
+        blocks => blocks.to_content_value(),
+    };
     serde_json::json!({
         "type": "user",
-        "message": {"role": "user", "content": content.to_content_value()},
-        "parent_tool_use_id": null,
         "session_id": session_id,
+        "message": {"role": "user", "content": content},
+        "parent_tool_use_id": null,
     })
 }
 

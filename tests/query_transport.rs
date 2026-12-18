@@ -295,6 +295,36 @@ async fn query_stream_messages_writes_frames_as_given_and_waits_for_the_run() {
     assert!(state.closed);
 }
 
+/// TS `gse`: a prompt stream's `update_environment_variables` item is
+/// skipped, and a control message ends the query with this error, unsent.
+#[tokio::test]
+async fn prompt_stream_skips_env_updates_and_refuses_control_messages() {
+    let transport = MockTransport::new();
+    let stream = futures::stream::iter([
+        serde_json::json!({"type": "update_environment_variables", "variables": {"A": "1"}}),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "a"}}),
+        serde_json::json!({"type": "control_request", "request_id": "x",
+            "request": {"subtype": "interrupt"}}),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "b"}}),
+    ]);
+    let err = tokio::time::timeout(
+        Duration::from_secs(5),
+        query_stream_messages_with_transport(stream, None, transport.boxed()),
+    )
+    .await
+    .expect("the refusal ends the query")
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "A prompt stream may not carry control messages. Send SDKUserMessage items."
+    );
+    let state = transport.lock();
+    let types: Vec<_> = state.writes.iter().map(|w| w["type"].clone()).collect();
+    assert_eq!(types, ["control_request", "user"], "{:?}", state.writes);
+    assert_eq!(state.writes[0]["request"]["subtype"], "initialize");
+    assert!(state.closed);
+}
+
 #[tokio::test]
 async fn empty_prompt_stream_closes_stdin_at_once() {
     let transport = MockTransport::new();

@@ -52,6 +52,17 @@ impl MaterializedResume {
         }
     }
 
+    /// TS `ift`: [`Self::cleanup`] once the CLI has exited, in the
+    /// background (no exit watch: at once).
+    pub(crate) fn spawn_cleanup_after_exit(self, exit: Option<tokio::sync::watch::Receiver<bool>>) {
+        tokio::spawn(async move {
+            if let Some(exit) = exit {
+                crate::internal::transport::cli_exited(exit).await;
+            }
+            self.cleanup().await;
+        });
+    }
+
     /// [`Self::cleanup`] for callers without a Tokio runtime (a `Drop`):
     /// the retries run on a thread, as TS runs them in the background.
     pub fn cleanup_blocking(&self) {

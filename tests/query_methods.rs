@@ -749,6 +749,9 @@ async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
     let external = ExternalConfig::Http {
         url: "https://example.test/mcp".into(),
         headers: None,
+        tools: None,
+        timeout: None,
+        always_load: None,
     };
     let result = client
         .set_mcp_servers(

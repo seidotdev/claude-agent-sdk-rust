@@ -670,14 +670,14 @@ fn stdio_mcp_server_config_type_is_optional_on_input() {
         serde_json::to_value(&parsed).unwrap(),
         serde_json::json!({"type": "stdio", "command": "python", "args": ["s.py"]})
     );
-    let http: MCPServerConfig = serde_json::from_value(serde_json::json!({
-        "type": "http", "url": "https://x", "headers": {"A": "b"}
-    }))
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(&http).unwrap(),
-        serde_json::json!({"type": "http", "url": "https://x", "headers": {"A": "b"}})
-    );
+    // TS passes `tools`, `timeout` and `alwaysLoad` through to the CLI.
+    let http_json = serde_json::json!({
+        "type": "http", "url": "https://x", "headers": {"A": "b"},
+        "tools": [{"name": "rm", "permission_policy": "always_deny"}, {"name": "ls"}],
+        "timeout": 5000, "alwaysLoad": true
+    });
+    let http: MCPServerConfig = serde_json::from_value(http_json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&http).unwrap(), http_json);
     let sse: MCPServerConfig =
         serde_json::from_value(serde_json::json!({"type": "sse", "url": "https://y"})).unwrap();
     assert_eq!(

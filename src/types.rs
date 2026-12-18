@@ -254,29 +254,82 @@ open_string_enum! {
 /// As in TS `McpStdioServerConfig`, `type` is optional for stdio
 /// servers on input: `{"command": "..."}` deserializes as [`Self::Stdio`].
 /// Serialization always writes `type`.
+///
+/// `timeout` (per-call tool timeout in ms; the CLI ignores values below
+/// 1000), `always_load` and `tools` (per-tool permission policy) are sent as
+/// given, as TS passes the config through.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", tag = "type", rename_all = "camelCase")]
 pub enum MCPServerConfig {
-    #[serde(rename = "stdio")]
+    /// TS `McpStdioServerConfig`.
+    #[serde(rename = "stdio", rename_all = "camelCase")]
     Stdio {
         command: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         args: Option<Vec<String>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         env: Option<HashMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always_load: Option<bool>,
     },
+    /// TS `McpSSEServerConfig`.
+    #[serde(rename_all = "camelCase")]
     Sse {
         url: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         headers: Option<HashMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tools: Option<Vec<McpServerToolPolicy>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always_load: Option<bool>,
     },
+    /// TS `McpHttpServerConfig`.
+    #[serde(rename_all = "camelCase")]
     Http {
         url: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         headers: Option<HashMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tools: Option<Vec<McpServerToolPolicy>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always_load: Option<bool>,
     },
     #[serde(rename = "sdk")]
     Sdk { name: String },
+}
+
+open_string_enum! {
+    /// TS `McpServerToolPolicy.permission_policy`.
+    pub enum McpToolPermissionPolicy {
+        AlwaysAllow => "always_allow",
+        AlwaysAsk => "always_ask",
+        AlwaysDeny => "always_deny",
+    }
+}
+
+open_string_enum! {
+    /// TS `McpServerToolPolicy.org_max_permission`.
+    pub enum McpToolOrgMaxPermission {
+        Allow => "allow",
+        Ask => "ask",
+        Blocked => "blocked",
+    }
+}
+
+/// Per-tool permission policy for an MCP server (TS `McpServerToolPolicy`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerToolPolicy {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_policy: Option<McpToolPermissionPolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_max_permission: Option<McpToolOrgMaxPermission>,
 }
 
 impl Serialize for MCPServerConfig {
@@ -902,24 +955,42 @@ pub enum MCPServerStatusConfig {
     Sdk { name: String },
     #[serde(rename = "claudeai-proxy")]
     ClaudeAiProxy { url: String, id: String },
+    #[serde(rename_all = "camelCase")]
     Sse {
         url: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         headers: Option<HashMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tools: Option<Vec<McpServerToolPolicy>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always_load: Option<bool>,
     },
+    #[serde(rename_all = "camelCase")]
     Http {
         url: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         headers: Option<HashMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tools: Option<Vec<McpServerToolPolicy>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always_load: Option<bool>,
     },
-    #[serde(rename = "stdio")]
+    #[serde(rename = "stdio", rename_all = "camelCase")]
     Stdio {
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         command: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         args: Option<Vec<String>>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         env: Option<HashMap<String, String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always_load: Option<bool>,
     },
     /// A config type this SDK does not model (for example an IDE transport
     /// such as `ws`), or a known type with an unexpected shape. Holds the

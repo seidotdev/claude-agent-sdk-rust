@@ -619,6 +619,8 @@ mod delivery_gate {
                     command: "srv".into(),
                     args: None,
                     env: Some([("TOKEN".to_string(), "secret".to_string())].into()),
+                    timeout: None,
+                    always_load: None,
                 },
             )
             .sdk_mcp_server(

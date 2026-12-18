@@ -177,6 +177,8 @@ async fn real_claude_cli_reads_initialize_deliveries() {
                 command: "sei-no-such-mcp-server".into(),
                 args: None,
                 env: None,
+                timeout: None,
+                always_load: None,
             },
         )
         .system_prompt_config(SystemPrompt::Blocks(vec![

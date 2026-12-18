@@ -28,6 +28,9 @@ pub(crate) const SDK_READS_SESSION_STATE_ENV: &str = "CLAUDE_CODE_SDK_READS_SESS
 const CLOSE_GRACE: Duration = Duration::from_millis(2000);
 /// TS `shutDown`: SIGKILL follows SIGTERM after this long.
 const KILL_AFTER: Duration = Duration::from_millis(5000);
+/// TS `Query.performCleanup`'s `On(2000)`: how long a close waits for the
+/// CLI to exit before it returns.
+const CLEANUP_EXIT_WAIT: Duration = Duration::from_millis(2000);
 /// TS `Sdt`: how long the exit waits for stderr to close.
 const STDERR_DRAIN: Duration = Duration::from_millis(200);
 /// TS `XM`: the stderr tail an exit error shows, in UTF-16 code units.
@@ -113,6 +116,8 @@ pub struct SubprocessCLITransport {
     /// wait instead of losing the reader (or restarting the window).
     stderr_drain_deadline: Option<tokio::time::Instant>,
     kill_after: Duration,
+    /// `true` once the CLI has exited or a close found none running.
+    exited: Arc<tokio::sync::watch::Sender<bool>>,
 }
 
 #[derive(Debug, Clone)]
@@ -269,6 +274,7 @@ impl SubprocessCLITransport {
             stderr_task: None,
             stderr_drain_deadline: None,
             kill_after: KILL_AFTER,
+            exited: Arc::new(tokio::sync::watch::Sender::new(false)),
         }
     }
 
@@ -312,6 +318,7 @@ impl SubprocessCLITransport {
             return Ok(None);
         };
         let status = child.wait().await?;
+        self.exited.send_replace(true);
         self.ready = false;
         // The handle is polled in place (cancel-safe: a dropped read leaves
         // it in `self`) and cleared once it has completed, as a JoinHandle
@@ -1031,57 +1038,79 @@ impl Transport for SubprocessCLITransport {
 }
 
 impl SubprocessCLITransport {
-    /// TS `shutDown`: end stdin, then end the CLI. One that was sent input
+    /// TS `shutDown` (`close`, or `closeNow` when `now`): end stdin, then end
+    /// the CLI in the background as TS's timers do. One that was sent input
     /// gets `CLOSE_GRACE` to exit on stdin EOF (so it can flush its session
-    /// transcript) unless `now` (TS `closeNow`); then SIGTERM, and SIGKILL
-    /// `KILL_AFTER` later. Unlike TS, this waits for the CLI to be reaped.
+    /// transcript) unless `now`; then SIGTERM, and SIGKILL `KILL_AFTER`
+    /// later (Windows: SIGKILL `KILL_AFTER` after the grace). Returns once
+    /// the CLI has exited or after `CLEANUP_EXIT_WAIT`, as TS
+    /// `Query.performCleanup` waits on `waitForExit`.
     async fn shutdown(&mut self, now: bool) -> Result<()> {
         self.stdin = None;
         self.has_stdin = false;
         self.ready = false;
-
-        if let Some(mut child) = self.child.take() {
-            let running = matches!(child.try_wait(), Ok(None));
-            let exited_on_eof = running
-                && !now
-                && self.wrote_to_child
-                && tokio::time::timeout(CLOSE_GRACE, child.wait())
-                    .await
-                    .is_ok();
-            if running && !exited_on_eof {
-                terminate(&mut child);
-                if tokio::time::timeout(self.kill_after, child.wait())
+        self.stdout_reader = None;
+        let stdin_task = self.stdin_task.take();
+        let stderr_task = self.stderr_task.take();
+        let child = self.child.take();
+        let exited = Arc::clone(&self.exited);
+        let quick = now || !self.wrote_to_child;
+        let kill_after = self.kill_after;
+        tokio::spawn(async move {
+            if let Some(mut child) = child {
+                end_child(&mut child, quick, kill_after).await;
+            }
+            exited.send_replace(true);
+            // Once the CLI is gone a pending write fails at once; don't wait
+            // on a grandchild that still holds the pipe open.
+            if let Some(mut task) = stdin_task {
+                if tokio::time::timeout(Duration::from_millis(500), &mut task)
                     .await
                     .is_err()
                 {
-                    let _ = child.start_kill();
-                    let _ = tokio::time::timeout(self.kill_after, child.wait()).await;
+                    task.abort();
                 }
             }
-        }
-
-        if let Some(mut task) = self.stdin_task.take() {
-            // Once the CLI is gone a pending write fails at once; don't wait
-            // on a grandchild that still holds the pipe open.
-            if tokio::time::timeout(Duration::from_millis(500), &mut task)
-                .await
-                .is_err()
-            {
-                task.abort();
-            }
-        }
-
-        if let Some(mut task) = self.stderr_task.take() {
             // The pipe closes when the CLI exits; TS stops reading it `Sdt`
             // after the exit when a grandchild still holds it.
-            if tokio::time::timeout(STDERR_DRAIN, &mut task).await.is_err() {
-                task.abort();
+            if let Some(mut task) = stderr_task {
+                if tokio::time::timeout(STDERR_DRAIN, &mut task).await.is_err() {
+                    task.abort();
+                }
             }
-        }
-
-        self.stdout_reader = None;
-
+        });
+        let _ = tokio::time::timeout(CLEANUP_EXIT_WAIT, cli_exited(self.exit_watch())).await;
         Ok(())
+    }
+
+    /// Resolves once the CLI has exited (or the transport was dropped
+    /// without a close, which kills it). TS `waitForExit` without its error.
+    pub(crate) fn exit_watch(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.exited.subscribe()
+    }
+}
+
+/// Waits until an [`SubprocessCLITransport::exit_watch`] reports the exit.
+pub(crate) async fn cli_exited(mut exit: tokio::sync::watch::Receiver<bool>) {
+    let _ = exit.wait_for(|exited| *exited).await;
+}
+
+/// TS `shutDown`'s timers (`setImmediate`/`setTimeout(_dt)` then `d`), run
+/// to the end: the child is reaped here.
+async fn end_child(child: &mut Child, quick: bool, kill_after: Duration) {
+    let grace = if quick { Duration::ZERO } else { CLOSE_GRACE };
+    if !matches!(child.try_wait(), Ok(None))
+        || tokio::time::timeout(grace, child.wait()).await.is_ok()
+    {
+        return;
+    }
+    terminate(child);
+    if tokio::time::timeout(kill_after, child.wait())
+        .await
+        .is_err()
+    {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
     }
 }
 
@@ -1622,6 +1651,35 @@ mod tests {
         transport.close().await.unwrap();
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(started.elapsed() < Duration::from_secs(3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// TS `shutDown` and `Query.performCleanup`: close waits at most 2 s for
+    /// the exit; SIGTERM (at the 2 s grace) and SIGKILL follow in the
+    /// background.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn close_returns_after_the_exit_wait_and_kills_in_the_background() {
+        let (dir, script) =
+            fake_cli("trap '' TERM\nprintf '{}\\n'\nwhile true; do sleep 0.05; done\n");
+        let mut transport = transport_for(&script);
+        transport.set_kill_after(Duration::from_millis(1000));
+        transport.connect().await.unwrap();
+        transport.read().await.unwrap();
+        transport.write(b"{}\n").await.unwrap();
+        let exit = transport.exit_watch();
+        let started = std::time::Instant::now();
+        transport.close().await.unwrap();
+        let closed = started.elapsed();
+        assert!(
+            closed >= Duration::from_millis(1900) && closed < Duration::from_millis(2800),
+            "{closed:?}"
+        );
+        assert!(!*exit.borrow(), "the CLI ignores SIGTERM until SIGKILL");
+        tokio::time::timeout(Duration::from_secs(5), cli_exited(exit))
+            .await
+            .expect("SIGKILL ends it");
+        assert!(started.elapsed() >= Duration::from_millis(2900));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
