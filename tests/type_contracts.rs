@@ -178,6 +178,7 @@ fn mcp_status_types_accept_wire_shapes() {
         "serverInfo": {"name": "my-server", "version": "1.2.3"},
         "config": {"type": "http", "url": "https://example.com"},
         "scope": "project",
+        "source": "plugin",
         "tools": [{
             "name": "greet",
             "description": "Greet a user",
@@ -185,11 +186,17 @@ fn mcp_status_types_accept_wire_shapes() {
                 "readOnly": true,
                 "destructive": false,
                 "openWorld": false
-            }
+            },
+            "_meta": {"ui": {"resourceUri": "ui://greet"}}
         }]
     }))
     .unwrap();
     assert_eq!(connected.status, MCPServerConnectionStatus::Connected);
+    assert_eq!(connected.source.as_deref(), Some("plugin"));
+    assert_eq!(
+        connected.tools.as_ref().unwrap()[0].meta.as_ref().unwrap()["ui"]["resourceUri"],
+        "ui://greet"
+    );
     assert_eq!(connected.server_info.unwrap().version, "1.2.3");
     assert!(connected.tools.unwrap()[0]
         .annotations
@@ -204,13 +211,14 @@ fn mcp_status_types_accept_wire_shapes() {
         "config": {
             "type": "claudeai-proxy",
             "url": "https://claude.ai/proxy",
-            "id": "proxy-abc"
+            "id": "proxy-abc",
+            "timeout": 30000
         }
     }))
     .unwrap();
     assert!(matches!(
         proxy.config,
-        Some(MCPServerStatusConfig::ClaudeAiProxy { id, .. }) if id == "proxy-abc"
+        Some(MCPServerStatusConfig::ClaudeAiProxy { id, timeout: Some(30000), .. }) if id == "proxy-abc"
     ));
 
     let response: MCPStatusResponse = serde_json::from_value(serde_json::json!({

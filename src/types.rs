@@ -844,6 +844,9 @@ pub struct MCPToolInfo {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub annotations: Option<MCPToolAnnotations>,
+    /// The MCP Apps members of the tool's `_meta` (TS `_meta`).
+    #[serde(rename = "_meta", default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -866,6 +869,10 @@ pub struct MCPServerStatus {
     pub config: Option<MCPServerStatusConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    /// Where the server definition came from (`sdk`, `plugin`, or a config
+    /// scope; an open set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<MCPToolInfo>>,
 }
@@ -954,7 +961,12 @@ pub enum MCPServerStatusConfig {
     #[serde(rename = "sdk")]
     Sdk { name: String },
     #[serde(rename = "claudeai-proxy")]
-    ClaudeAiProxy { url: String, id: String },
+    ClaudeAiProxy {
+        url: String,
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+    },
     #[serde(rename_all = "camelCase")]
     Sse {
         url: String,
