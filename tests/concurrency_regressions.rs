@@ -281,10 +281,11 @@ async fn panicking_prompt_stream_aborts_the_session() {
             s.log.contains(&"abort".to_string())
         })
         .await;
-    let state = transport.lock();
-    assert_eq!(state.writes_of("user").len(), 1);
-    assert!(!state.input_closed);
-    drop(state);
+    {
+        let state = transport.lock();
+        assert_eq!(state.writes_of("user").len(), 1);
+        assert!(!state.input_closed);
+    }
     let mut messages = client.receive_messages();
     let error = loop {
         match messages
