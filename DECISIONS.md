@@ -88,7 +88,7 @@
 **Chosen:** `RwLock` table: clone handler `Arc`s under a short read lock, never hold it across `await`, keep routing correct during replacement and the registry usable if the control request fails. Bounded, connection-scoped request-id dedupe: a replay gets the response without a second callback; entries are cleared on completion, cancellation and disconnect.
 **Decided-by:** advisor
 **Justification:** Both preserve correctness under concurrency without leaving requests waiting forever.
-**Outcome:** applied
+**Outcome:** superseded by Q40 (duplicate handling only)
 **Ref:** 68943e1 (RwLock table), 1baaaff (request-id dedupe)
 
 ## Q10 — sdk/03-parity — deviation
@@ -393,4 +393,24 @@
 **Justification:** The CLI treats only `sdk-cli`, `sdk-ts` and `sdk-py` as SDK entrypoints (classification `claude_code_sdk`, SDK memory flags), so `sdk-rust` changed CLI behavior. Cost: the CLI's analytics count these sessions as TS SDK sessions.
 **Outcome:** applied
 **Ref:** 8695ebd
+
+## Q40 — sdk/11-deviations — parity
+
+**Question:** How are the last unapproved deviations closed (Windows sandbox paths, JSON lines serde_json rejects, reused MCP request ids, lone surrogates, error texts, uncited top-level behavior)?
+**Options considered:** keep as documented shortcuts / port TS
+**Chosen:** Port TS. Sandbox paths use node's `path.win32` rules on Windows. One `JSON.parse` port reads every CLI line: any depth, JS key order, numbers as JS doubles (out of range becomes ±Infinity, written back as `null`); a lone surrogate becomes U+FFFD where a value reaches a caller (a Rust `String` cannot hold one) and is kept where TS writes text back (keychain merge, resume files, `--settings`). A reused in-flight MCP request id runs again, as TS `pI`. Errors display TS's bare messages and carry TS's runtime fields in `ErrorMetadata`, plus a `TelemetrySafe` variant. A duplicate in-flight control request is skipped, as TS: the first handler's single answer, under the same `request_id`, answers the replay too, so Q9's two conditions (one callback, the replay answered) still hold. Options TS reads at runtime without declaring them are exposed (Q36 precedent).
+**Decided-by:** advisor
+**Justification:** The source sweep finds no unapproved deviation. Node runs of the copied TS functions agree with Rust on over 2 million values, 0 mismatches.
+**Outcome:** applied
+**Ref:** 3a04618
+
+## Q41 — sdk/11-deviations — gate-resolution
+
+**Question:** fa9e60c removed the CLI-version gate (Q7, Q13, Q17) to copy TS exactly. Keep that?
+**Options considered:** keep the removal / restore the gate
+**Chosen:** Restore it. `Delivery::Auto` sends in initialize only on a CLI verified for that mode, else argv; an explicit `Initialize` on a CLI known to be too old fails before spawn; `updatedInput` is filled only below 2.1.207 or on an unknown version. Cutoffs, from the binaries: MCP servers 2.1.326, settings 2.1.327, plugins 2.1.261, managed settings 2.1.323, disallowed tools 2.1.327, additional directories 2.1.336, `required_by_organization` plugins 2.1.326 (string evidence only). A custom transport or `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` counts as an unknown version.
+**Decided-by:** advisor
+**Justification:** Decision (10) keeps CLI 2.0.0 as the minimum, and the gate gives exactly TS behavior on every CLI at or above each cutoff. Without it, a CLI below 2.1.326 exits on MCP servers in initialize, and one below 2.1.207 turns an allow into a deny. A live run on CLI 2.1.300 with an in-process MCP server and an allow without `updated_input` started and ran the tool.
+**Outcome:** applied
+**Ref:** d2c4380
 
