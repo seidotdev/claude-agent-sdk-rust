@@ -423,4 +423,4 @@
 **Decided-by:** advisor
 **Justification:** The advisor asked to verify the cutoff beyond string presence where practical and to settle the Q38 locale doubt for supported inputs. Both are now backed by behavior, not by reading strings.
 **Outcome:** applied
-**Ref:** f0693c1
+**Ref:** 463f4d4
