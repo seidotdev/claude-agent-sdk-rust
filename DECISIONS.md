@@ -343,3 +343,13 @@
 **Outcome:** applied
 **Ref:** d795beb, 6a5dacc
 
+
+## Q35 — sdk/09-sessions — parity
+
+**Question:** `src/sessions` still followed Python SDK ports (first prompt, field readers, summaries, import, paths) while the checklist said `done`. Port to TS?
+**Options considered:** keep Python behavior / port TS 0.3.352
+**Chosen:** Port TS. One `Vs` port (with `Uz`) serves every prompt reader. Summaries persist TS keys and still read the old snake_case keys. Import is keyed by `directory` or the current directory (TS `zn`), and a sidecar's own `type` wins over `agent_metadata`; both reverse earlier tests. The 39 ported `sdk.mjs` functions join the source baseline with a `module` field.
+**Decided-by:** advisor
+**Justification:** Full `sdk.d.ts` parity; Python is not a reference (Q3). Node runs of the copied TS functions agree with Rust on 430,244 values, 0 mismatches.
+**Outcome:** applied
+**Ref:** 6acc1ac
