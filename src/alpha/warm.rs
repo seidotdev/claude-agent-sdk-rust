@@ -293,6 +293,11 @@ pub struct ClaimOptions {
     pub title: Option<String>,
     /// Agent definitions, as the initialize `agents` object.
     pub agents: Option<JsonMap>,
+    /// The host's workspace trust attestation for `cwd`, as
+    /// `ClaudeAgentOptions::workspace_trust` (read by TS at runtime, not
+    /// declared in `sdk.d.ts`). Sent only when accepted with an absolute
+    /// `directory`.
+    pub workspace_trust: Option<crate::types::WorkspaceTrust>,
 }
 
 /// The claim's answer (TS `SpareProcess.claimed` value).
@@ -422,6 +427,11 @@ async fn prewarm_inner(
     };
     if let Some(dir) = &park_dir {
         options.cwd = Some(dir.to_string_lossy().into_owned());
+    }
+    if options.workspace_trust.take().is_some() {
+        tracing::warn!(
+            "prewarm(): workspaceTrust is a per-session attestation — pass it to claim(); not sent to the spare"
+        );
     }
     options.extra_args.push(("await-claim".to_string(), None));
     let mut sdk_mcp_servers: Vec<String> = options.sdk_mcp_servers.keys().cloned().collect();
@@ -619,6 +629,12 @@ impl SpareProcess {
             ),
             ("title", options.title.as_ref().map(|t| json!(t))),
             ("agents", options.agents.clone().map(Value::Object)),
+            (
+                "workspace_trust",
+                crate::types::WorkspaceTrust::checked(options.workspace_trust.as_ref())
+                    .filter(|trust| trust.accepted)
+                    .map(|trust| json!(trust)),
+            ),
         ];
         for (key, value) in fields {
             if let Some(value) = value {

@@ -14,9 +14,10 @@ use crate::types::config::permission_suggestions_from_values;
 use crate::types::hooks::{hook_matcher_wire_config, hooks_block_on_failure};
 use crate::types::{
     AbortSignal, CanUseToolCallback, ClaudeAgentOptions, ControlRequestOptions, ElicitationAction,
-    ElicitationRequest, ElicitationResult, HookCallback, HookContext, OnElicitationCallback,
-    OnUserDialogCallback, PermissionResult, SkillsConfig, SystemPrompt, SystemPromptCustom,
-    SystemPromptText, ToolPermissionContext, UserDialogRequest,
+    ElicitationRequest, ElicitationResult, GetHostAuthTokenCallback, GetOAuthTokenCallback,
+    HookCallback, HookContext, HostAuthTokenAnswer, HostAuthTokenRequest, OAuthTokenAnswer,
+    OAuthTokenRequest, OnElicitationCallback, OnUserDialogCallback, PermissionResult, SkillsConfig,
+    SystemPrompt, SystemPromptCustom, SystemPromptText, ToolPermissionContext, UserDialogRequest,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -30,6 +31,8 @@ pub struct ControlCallbacks {
     pub can_use_tool: Option<CanUseToolCallback>,
     pub on_elicitation: Option<OnElicitationCallback>,
     pub on_user_dialog: Option<OnUserDialogCallback>,
+    pub get_oauth_token: Option<GetOAuthTokenCallback>,
+    pub get_host_auth_token: Option<GetHostAuthTokenCallback>,
     /// When set, a request whose subtype is not listed gets an error answer
     /// (TS `allowedControlRequests`).
     pub allowed_control_requests: Option<Vec<String>>,
@@ -54,8 +57,13 @@ pub struct ControlCallbacks {
     /// The other initialize keys, as sent: `title`, `planModeInstructions`,
     /// `toolAliases`, `promptSuggestions`, `agentProgressSummaries`,
     /// `perTaskStopAffordance`, `askWhenAutoModeCannotCheck`, `jsonSchema`,
-    /// `systemPrompt` / `appendSystemPrompt`, and the delivered `mcpServers`,
-    /// `settings` and `plugins`. `sdkMcpServers` and `sdkMcpServerConfigs`
+    /// `systemPrompt` / `appendSystemPrompt`, the options TS reads without
+    /// declaring them (`appendSubagentSystemPrompt`, `codeRunningMcpTools`,
+    /// `webSearchIsolationExemptMcpServers`, `rapidFollowupPreempt`,
+    /// `forwardNestedSubagentToolCalls`, `offersBypassSwitchBack`,
+    /// `keepsBypassHeld`, `agentSdkVersion`, `workspaceTrust`), and the
+    /// delivered `mcpServers`, `settings`, `plugins`, `managedSettings`,
+    /// `disallowedTools` and `additionalDirectories`. `sdkMcpServers` and `sdkMcpServerConfigs`
     /// come from the live server table at each initialize.
     pub initialize_fields: serde_json::Map<String, serde_json::Value>,
 }
@@ -67,6 +75,8 @@ impl ControlCallbacks {
             can_use_tool: options.can_use_tool.clone(),
             on_elicitation: options.on_elicitation.clone(),
             on_user_dialog: options.on_user_dialog.clone(),
+            get_oauth_token: options.get_oauth_token.clone(),
+            get_host_auth_token: options.get_host_auth_token.clone(),
             allowed_control_requests: options.allowed_control_requests.clone(),
             sdk_mcp_servers: Arc::new(std::sync::RwLock::new(
                 options
@@ -125,6 +135,35 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
     if let Some(kinds) = &options.supported_dialog_kinds {
         put("supportedDialogKinds", json!(kinds));
     }
+    if let Some(text) = &options.append_subagent_system_prompt {
+        put("appendSubagentSystemPrompt", json!(text));
+    }
+    if let Some(tools) = &options.code_running_mcp_tools {
+        let tools: std::collections::BTreeMap<_, _> = tools.iter().collect();
+        put("codeRunningMcpTools", json!(tools));
+    }
+    if let Some(servers) = &options.web_search_isolation_exempt_mcp_servers {
+        put("webSearchIsolationExemptMcpServers", json!(servers));
+    }
+    for (key, on) in [
+        ("rapidFollowupPreempt", options.rapid_followup_preempt),
+        (
+            "forwardNestedSubagentToolCalls",
+            options.forward_nested_subagent_tool_calls,
+        ),
+        ("offersBypassSwitchBack", options.offers_bypass_switch_back),
+        ("keepsBypassHeld", options.keeps_bypass_held),
+    ] {
+        if on {
+            put(key, Value::Bool(true));
+        }
+    }
+    if let Some(version) = desktop_sdk_version(options) {
+        put("agentSdkVersion", json!(version));
+    }
+    if let Some(trust) = crate::types::WorkspaceTrust::checked(options.workspace_trust.as_ref()) {
+        put("workspaceTrust", json!(trust));
+    }
     if let Some(schema) = options
         .output_format
         .as_ref()
@@ -163,7 +202,33 @@ fn initialize_fields(options: &ClaudeAgentOptions) -> serde_json::Map<String, se
     if let Some(plugins) = delivered.plugins {
         put("plugins", json!(plugins));
     }
+    if let Some(managed) = delivered.managed_settings {
+        put("managedSettings", managed);
+    }
+    if let Some(tools) = delivered.disallowed_tools {
+        put("disallowedTools", json!(tools));
+    }
+    if let Some(dirs) = delivered.additional_directories {
+        put("additionalDirectories", json!(dirs));
+    }
     fields
+}
+
+/// TS `vU`'s `agentSdkVersion`: the CLI's `CLAUDE_AGENT_SDK_VERSION` when
+/// its `CLAUDE_CODE_ENTRYPOINT` (default `sdk-ts`) names Claude Desktop.
+fn desktop_sdk_version(options: &ClaudeAgentOptions) -> Option<String> {
+    let env = options
+        .env
+        .clone()
+        .unwrap_or_else(crate::internal::transport::process_env);
+    let set = |key: &str| env.get(key).filter(|value| !value.is_empty());
+    set("CLAUDE_CODE_ENTRYPOINT")
+        .is_some_and(|entry| entry.starts_with("claude-desktop"))
+        .then(|| {
+            set("CLAUDE_AGENT_SDK_VERSION")
+                .cloned()
+                .unwrap_or_else(|| crate::TS_SDK_PARITY_VERSION.to_string())
+        })
 }
 
 /// The `initialize` control request body.
@@ -350,26 +415,35 @@ pub(crate) fn control_timeout_error(subtype: &str) -> ClaudeSDKError {
 
 /// Whether the prompt waits for the initialize answer (TS `promptHold`:
 /// `hasHookSetToBlock() || sendsLaunchFields()`). Otherwise it follows the
-/// initialize request at once.
-pub(crate) fn initialize_holds_prompt(options: &ClaudeAgentOptions) -> bool {
-    let fields = initialize_fields(options);
+/// initialize request at once. `fields`: [`ControlCallbacks::initialize_fields`].
+pub(crate) fn initialize_holds_prompt(
+    options: &ClaudeAgentOptions,
+    fields: &serde_json::Map<String, serde_json::Value>,
+) -> bool {
     hooks_block_on_failure(&options.hooks)
-        || fields.contains_key("settings")
-        || fields.contains_key("mcpServers")
+        || crate::internal::delivery::Delivered::of(fields).launch_fields()
 }
 
 /// How long `query` waits for the initialize answer, and the error it ends
 /// with, as the TS `Query` constructor: `dh + _se` (660 s) when a hook is set
-/// to block on failure or launch fields go in initialize, which hold the
-/// prompt; otherwise no limit.
+/// to block on failure or launch fields other than MCP servers go in
+/// initialize, which hold the prompt; otherwise no limit. `fields`:
+/// [`ControlCallbacks::initialize_fields`].
 pub(crate) fn initialize_deadline(
     options: &ClaudeAgentOptions,
+    fields: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<(Duration, &'static str)> {
     let message = if hooks_block_on_failure(&options.hooks) {
         "Claude Code did not answer initialize, so a hook set to onFailure: \"block\" could \
          not be confirmed and the prompt was not sent. Check the connection and start a new \
          session."
-    } else if initialize_fields(options).contains_key("settings") {
+    } else if fields.contains_key("managedSettings") {
+        "Claude Code did not answer initialize, so the managed settings could not be confirmed \
+         and the prompt was not sent. Start a new session."
+    } else if ["settings", "disallowedTools", "additionalDirectories"]
+        .iter()
+        .any(|key| fields.contains_key(*key))
+    {
         "Claude Code did not answer initialize, so the values sent in it could not be confirmed \
          and the prompt was not sent. Start a new session."
     } else {
@@ -533,9 +607,21 @@ pub async fn control_request_response(
         | "remote_plumbing_call"
         | "remote_tools_probe"
         | "remote_tools_reannounce" => Ok(None),
-        // TS options this crate does not offer; the error text is TS's.
-        "oauth_token_refresh" => Err("getOAuthToken callback is not provided.".to_string()),
-        "host_auth_token_refresh" => Err("getHostAuthToken callback is not provided.".to_string()),
+        "oauth_token_refresh" => match &callbacks.get_oauth_token {
+            Some(callback) => answer_oauth_token(&request, callback, signal)
+                .await
+                .map(Some)
+                .map_err(|error| error.to_string()),
+            None => Err("getOAuthToken callback is not provided.".to_string()),
+        },
+        "host_auth_token_refresh" => match &callbacks.get_host_auth_token {
+            Some(callback) => answer_host_auth_token(&request, callback, signal)
+                .await
+                .map(Some)
+                .map_err(|error| error.to_string()),
+            None => Err("getHostAuthToken callback is not provided.".to_string()),
+        },
+        // TS `refreshWorkSecret` (remote control); the error text is TS's.
         "remote_control_work_secret" => {
             Err("refreshWorkSecret callback is not provided.".to_string())
         }
@@ -556,6 +642,69 @@ pub async fn control_request_response(
         Ok(Some(response)) => Some(control_success_response_payload(request_id, response)),
         Err(error) => Some(control_error_response_payload(request_id, &error)),
     }
+}
+
+/// Answer `oauth_token_refresh` as TS: the request's known fields go to
+/// the callback, its answer comes back as `{accessToken}` (plus `reason`
+/// when declined).
+async fn answer_oauth_token(
+    request: &serde_json::Map<String, serde_json::Value>,
+    callback: &GetOAuthTokenCallback,
+    signal: AbortSignal,
+) -> Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    let text = |key: &str| request.get(key).and_then(Value::as_str);
+    let token_state = text("token_state").filter(|s| matches!(*s, "refused" | "not_refused"));
+    let refused_call = text("refused_call").filter(|call| {
+        token_state == Some("refused") && matches!(*call, "model" | "connector" | "other")
+    });
+    let answer = callback
+        .call(OAuthTokenRequest {
+            signal,
+            kind: request.get("kind").cloned(),
+            token_state: token_state.map(str::to_string),
+            refused_call: refused_call.map(str::to_string),
+            refused_bearer_sha256: request
+                .get("refused_bearer_sha256")
+                .and_then(Value::as_array)
+                .cloned(),
+        })
+        .await?;
+    Ok(match answer {
+        OAuthTokenAnswer::Token(token) => json!({"accessToken": token}),
+        OAuthTokenAnswer::NoToken => json!({"accessToken": null}),
+        OAuthTokenAnswer::Declined(reason) => json!({"accessToken": null, "reason": reason}),
+    })
+}
+
+/// Answer `host_auth_token_refresh` as TS: a token (or none) as
+/// `{authToken}`, an object as the whole answer.
+async fn answer_host_auth_token(
+    request: &serde_json::Map<String, serde_json::Value>,
+    callback: &GetHostAuthTokenCallback,
+    signal: AbortSignal,
+) -> Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    let answer = callback
+        .call(HostAuthTokenRequest {
+            signal,
+            status: request.get("status").cloned(),
+            token_state: request
+                .get("token_state")
+                .and_then(Value::as_str)
+                .filter(|state| *state == "not_refused")
+                .map(str::to_string),
+            // TS: any value but `undefined` and `false`, `null` included.
+            has_waited: request
+                .get("has_waited")
+                .is_some_and(|waited| *waited != Value::Bool(false)),
+        })
+        .await?;
+    Ok(match answer {
+        HostAuthTokenAnswer::Token(token) => json!({"authToken": token}),
+        HostAuthTokenAnswer::NoToken => json!({"authToken": null}),
+        HostAuthTokenAnswer::Response(response) => Value::Object(response),
+    })
 }
 
 /// Answer `elicitation`: the callback's result, or `{action: "decline"}`

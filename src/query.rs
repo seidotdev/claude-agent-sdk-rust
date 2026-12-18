@@ -308,19 +308,19 @@ impl QuerySession {
             session.close().await;
             return Err(error);
         }
-        let (runtime, init) = Runtime::start(
-            transport,
-            RuntimeConfig::from_options(&options, !custom_transport),
-        );
+        let mut config = RuntimeConfig::from_options(&options, !custom_transport);
+        config.capture_sdk_mcp_manifests().await;
+        let fields = &config.callbacks.initialize_fields;
+        let holds = initialize_holds_prompt(&options, fields);
+        let deadline = initialize_deadline(&options, fields);
+        let (runtime, init) = Runtime::start(transport, config);
         let runtime = session.runtime.insert(runtime);
         // TS `promptHold`: only then does the prompt wait for the answer.
-        if !initialize_holds_prompt(&options) {
+        if !holds {
             runtime.spawn_initialize(init);
             return Ok(session);
         }
-        let initialized = runtime
-            .finish_initialize(init, initialize_deadline(&options))
-            .await;
+        let initialized = runtime.finish_initialize(init, deadline).await;
         if let Err(error) = initialized {
             session.close().await;
             return Err(error);

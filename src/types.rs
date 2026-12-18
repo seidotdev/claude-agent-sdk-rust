@@ -927,6 +927,130 @@ impl StderrCallback {
     }
 }
 
+/// Declares a synchronous callback newtype: `new(closure)`, `call(...)`
+/// and a `Debug` that hides the closure.
+macro_rules! sync_callback {
+    ($(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $out:ty) => {
+        $(#[$meta])*
+        #[derive(Clone)]
+        #[allow(clippy::type_complexity, clippy::unused_unit)]
+        pub struct $name(Arc<dyn Fn($($ty),*) -> $out + Send + Sync>);
+
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_tuple(stringify!($name)).field(&"<callback>").finish()
+            }
+        }
+
+        #[allow(clippy::unused_unit)]
+        impl $name {
+            pub fn new<F>(callback: F) -> Self
+            where
+                F: Fn($($ty),*) -> $out + Send + Sync + 'static,
+            {
+                Self(Arc::new(callback))
+            }
+
+            pub fn call(&self, $($arg: $ty),*) -> $out {
+                (self.0)($($arg),*)
+            }
+        }
+    };
+}
+
+sync_callback! {
+    /// TS `hostSpawn`: spawns the CLI from the command the SDK prepared
+    /// (program, argv, environment, cwd, piped stdio).
+    HostSpawnCallback(command: &mut tokio::process::Command)
+        -> std::io::Result<tokio::process::Child>
+}
+
+sync_callback! {
+    /// TS `onProcessSpawned`: the CLI's process id and how long the spawn
+    /// call took.
+    ProcessSpawnedCallback(pid: u32, info: ProcessSpawnInfo) -> ()
+}
+
+sync_callback! {
+    /// TS `onProcessExit`: the CLI's exit code, `None` when a signal
+    /// ended it.
+    ProcessExitCallback(code: Option<i32>) -> ()
+}
+
+/// The second argument of [`ProcessSpawnedCallback`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProcessSpawnInfo {
+    /// Milliseconds the spawn call took (TS `spawnSyncMs`).
+    pub spawn_sync_ms: f64,
+}
+
+/// An `oauth_token_refresh` request (TS `getOAuthToken`'s argument).
+#[derive(Debug, Clone, Default)]
+pub struct OAuthTokenRequest {
+    /// Fires when the CLI withdraws the request or the session closes.
+    pub signal: AbortSignal,
+    pub kind: Option<serde_json::Value>,
+    /// `"refused"` or `"not_refused"`.
+    pub token_state: Option<String>,
+    /// With `token_state` `"refused"`: `"model"`, `"connector"` or
+    /// `"other"`.
+    pub refused_call: Option<String>,
+    pub refused_bearer_sha256: Option<Vec<serde_json::Value>>,
+}
+
+/// Why the host has no OAuth token (TS `onDecline` reasons).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OAuthDeclineReason {
+    SignedOut,
+    IdentityChanged,
+    Transient,
+    RefreshFailed,
+}
+
+/// What [`GetOAuthTokenCallback`] answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OAuthTokenAnswer {
+    /// `{accessToken: token}`.
+    Token(String),
+    /// `{accessToken: null}`.
+    NoToken,
+    /// `{accessToken: null, reason}` (TS `onDecline(reason)`, then no token).
+    Declined(OAuthDeclineReason),
+}
+
+/// A `host_auth_token_refresh` request (TS `getHostAuthToken`'s argument).
+#[derive(Debug, Clone, Default)]
+pub struct HostAuthTokenRequest {
+    /// Fires when the CLI withdraws the request or the session closes.
+    pub signal: AbortSignal,
+    pub status: Option<serde_json::Value>,
+    /// `"not_refused"` when the CLI says so, else `None`.
+    pub token_state: Option<String>,
+    pub has_waited: bool,
+}
+
+/// What [`GetHostAuthTokenCallback`] answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HostAuthTokenAnswer {
+    /// `{authToken: token}`.
+    Token(String),
+    /// `{authToken: null}`.
+    NoToken,
+    /// This object, as the whole answer.
+    Response(serde_json::Map<String, serde_json::Value>),
+}
+
+async_callback! {
+    /// TS `getOAuthToken`.
+    GetOAuthTokenCallback(request: OAuthTokenRequest) -> OAuthTokenAnswer
+}
+
+async_callback! {
+    /// TS `getHostAuthToken`.
+    GetHostAuthTokenCallback(request: HostAuthTokenRequest) -> HostAuthTokenAnswer
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SDKPluginConfig {
@@ -936,6 +1060,11 @@ pub struct SDKPluginConfig {
     /// MCP servers (`--plugin-dir-no-mcp`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip_mcp_discovery: Option<bool>,
+    /// The organization requires this plugin (read by TS at runtime, not
+    /// declared in `sdk.d.ts`): it also goes in the initialize request, and
+    /// the CLI reads that at launch (`--await-initialize`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_by_organization: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

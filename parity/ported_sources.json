@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, answer_can_use_tool, initialize_request, new_request_id, initialize_deadline}, src/internal/runtime.rs::{spawn_control_handler, route_control_response, REPLAY_DROPPED_PERMISSION_FIELDS}, src/types.rs::{ToolPermissionContext, PermissionUpdate, PermissionRuleValue}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::{Shared::refuse, Shared::check_open_for_initialize, Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/client.rs::ClaudeAgentClient, src/internal/transport.rs::CLEANUP_EXIT_WAIT",
+   "rust": "src/internal/control.rs::{control_request_response, answer_can_use_tool, initialize_request, new_request_id, initialize_deadline}, src/internal/runtime.rs::{spawn_control_handler, route_control_response, REPLAY_DROPPED_PERMISSION_FIELDS}, src/types.rs::{ToolPermissionContext, PermissionUpdate, PermissionRuleValue}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::{Shared::refuse, Shared::check_open_for_initialize, Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/client.rs::ClaudeAgentClient, src/internal/transport.rs::CLEANUP_EXIT_WAIT, src/internal/control.rs::{answer_oauth_token, answer_host_auth_token, initialize_holds_prompt}, src/internal/sdk_mcp.rs::{capture_manifests, capture_manifest}",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -4865,7 +4865,7 @@
   },
   {
    "label": "nU",
-   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}",
+   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}, src/internal/transport.rs::notify_exit",
    "module": "sdk.mjs",
    "ts": "nU",
    "anchor": [
@@ -4876,7 +4876,7 @@
   },
   {
    "label": "vU",
-   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options",
+   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options, src/internal/control.rs::desktop_sdk_version, src/internal/delivery.rs::init_deliveries",
    "module": "sdk.mjs",
    "ts": "vU",
    "anchor": [
@@ -6535,6 +6535,52 @@
    ],
    "fingerprint": "0f3d524c5ec9e9b1",
    "deep": "0b379ac816d0ba6c"
+  },
+  {
+   "label": "xie",
+   "rust": "src/types/agent_options.rs::WorkspaceTrust::checked",
+   "module": "sdk.mjs",
+   "ts": "xie",
+   "anchor": [
+    "workspaceTrust ignored: accepted requires an absolute directory"
+   ],
+   "fingerprint": "ffd530bdc26f2be7",
+   "deep": "9312bff6b8eb67db"
+  },
+  {
+   "label": "Zoe",
+   "rust": "src/internal/transport.rs::args_from_env",
+   "module": "sdk.mjs",
+   "ts": "Zoe",
+   "anchor": [
+    "\"--args-from-env\""
+   ],
+   "fingerprint": "105720f2dbbf642c",
+   "deep": "b9d76a83ae80d2a2"
+  },
+  {
+   "label": "Ddt",
+   "rust": "src/types.rs::OAuthDeclineReason",
+   "module": "sdk.mjs",
+   "ts": "Ddt",
+   "anchor": [
+    "\"signed_out\",\"identity_changed\",\"transient\",\"refresh_failed\""
+   ],
+   "fingerprint": "b74962b368082d1a",
+   "deep": "6317693a05a3c428"
+  },
+  {
+   "label": "mse",
+   "rust": "src/types.rs::OAuthDeclineReason",
+   "module": "sdk.mjs",
+   "ts": "mse",
+   "anchor": [
+    {
+     "ref": "Ddt"
+    }
+   ],
+   "fingerprint": "359e2b781964a6d9",
+   "deep": "671501c273edd9a1"
   }
  ]
 }

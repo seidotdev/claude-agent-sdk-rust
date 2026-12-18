@@ -192,14 +192,109 @@ pub struct ClaudeAgentOptions {
     /// (with `autoModeUnchecked`) instead of refusing. Set it only if a
     /// person answers (initialize `askWhenAutoModeCannotCheck`).
     pub ask_when_auto_mode_cannot_check: bool,
+    // The options below are read by TS at runtime but not declared in
+    // `sdk.d.ts`; each follows TS 0.3.352 `vU`/`nU`/`ph`.
+    /// Text appended to every subagent's system prompt (initialize
+    /// `appendSubagentSystemPrompt`).
+    pub append_subagent_system_prompt: Option<String>,
+    /// MCP tools that run code, by server name, e.g. `{"workspace":
+    /// ["bash"]}` (initialize `codeRunningMcpTools`). Read from the first
+    /// initialize only.
+    pub code_running_mcp_tools: Option<HashMap<String, Vec<String>>>,
+    /// MCP servers exempt from web-search isolation (initialize
+    /// `webSearchIsolationExemptMcpServers`).
+    pub web_search_isolation_exempt_mcp_servers: Option<Vec<String>>,
+    /// This consumer handles a rapid follow-up stopping the running turn
+    /// (initialize `rapidFollowupPreempt`).
+    pub rapid_followup_preempt: bool,
+    /// Forward the tool calls of nested subagents (initialize
+    /// `forwardNestedSubagentToolCalls`).
+    pub forward_nested_subagent_tool_calls: bool,
+    /// This host offers auto mode when a session launched in
+    /// `bypassPermissions` is switched back (initialize
+    /// `offersBypassSwitchBack`).
+    pub offers_bypass_switch_back: bool,
+    /// This host keeps `bypassPermissions` held until the user answers
+    /// (initialize `keepsBypassHeld`).
+    pub keeps_bypass_held: bool,
+    /// The host's attestation that the user accepted the workspace trust
+    /// dialog (initialize `workspaceTrust`). With `accepted: true` it needs
+    /// an absolute `directory` (POSIX or Windows); otherwise it is dropped
+    /// with a warning, as TS. `prewarm` drops it too: pass it to
+    /// `ClaimOptions` instead.
+    pub workspace_trust: Option<WorkspaceTrust>,
+    /// How `disallowed_tools` reach the CLI. `Initialize` sends them in the
+    /// initialize request (`--initialize-fields=disallowedTools`) and ends
+    /// the session unless the answer confirms `disallowed_tools_applied`.
+    /// Default `Argv`, as TS.
+    pub disallowed_tools_delivery: Delivery,
+    /// How `add_dirs` reach the CLI, as `disallowed_tools_delivery`
+    /// (`additional_directories_applied`). Default `Argv`, as TS.
+    pub additional_directories_delivery: Delivery,
+    /// How `managed_settings` reach the CLI. `Initialize` sends
+    /// `--managed-settings-in-initialize` and the settings in initialize,
+    /// and ends the session unless the answer confirms
+    /// `managed_settings_applied`. Default `Argv`, as TS.
+    pub managed_settings_delivery: Delivery,
+    /// A workload tag, sent as `--workload <tag>` after `extra_args`.
+    pub workload: Option<String>,
+    /// Pass the CLI flags in `CLAUDE_CODE_ARGS_FROM_ENV` (a JSON list) with
+    /// `--args-from-env`, unless the JSON is over 120000 bytes or a flag
+    /// holds a NUL character.
+    pub args_in_environment: bool,
+    /// Spawns the CLI from the prepared command (TS `hostSpawn`, which
+    /// replaces `child_process.spawn`). Default: `Command::spawn`.
+    pub host_spawn: Option<HostSpawnCallback>,
+    /// Called with the CLI's process id right after it is spawned.
+    pub on_process_spawned: Option<ProcessSpawnedCallback>,
+    /// Called once with the CLI's exit code (`None` when a signal ended
+    /// it) when the transport sees it exit.
+    pub on_process_exit: Option<ProcessExitCallback>,
+    /// Supplies an OAuth access token when the CLI asks
+    /// (`oauth_token_refresh`); sets `CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH=1`.
+    pub get_oauth_token: Option<GetOAuthTokenCallback>,
+    /// Supplies a host auth token when the CLI asks
+    /// (`host_auth_token_refresh`); sets
+    /// `CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH=1`.
+    pub get_host_auth_token: Option<GetHostAuthTokenCallback>,
+}
+
+/// The host's workspace trust attestation (TS `workspaceTrust`, read at
+/// runtime, not declared in `sdk.d.ts`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceTrust {
+    /// The user accepted the trust dialog for `directory`.
+    pub accepted: bool,
+    /// The trusted folder, as it exists where Claude Code runs. Must be
+    /// absolute when `accepted`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<String>,
+}
+
+impl WorkspaceTrust {
+    /// TS `xie`: an accepted attestation without an absolute (POSIX or
+    /// Windows) directory is dropped with a warning.
+    pub(crate) fn checked(trust: Option<&Self>) -> Option<&Self> {
+        let absolute =
+            |dir: &str| dir.starts_with('/') || crate::alpha::netpath::win32::is_absolute(dir);
+        let trust = trust?;
+        if trust.accepted && !trust.directory.as_deref().is_some_and(absolute) {
+            tracing::warn!(
+                "workspaceTrust ignored: accepted requires an absolute directory, as it exists where Claude Code runs"
+            );
+            return None;
+        }
+        Some(trust)
+    }
 }
 
 /// How an option reaches the CLI: on its command line or in the
 /// `initialize` request over stdin (TS `*Delivery`).
 ///
 /// As TS, no CLI version is probed: `mcp_servers_delivery` defaults to
-/// `Initialize` (Claude Code 2.1.326 or newer), `settings_delivery` and
-/// `plugin_delivery` to `Argv`.
+/// `Initialize` (Claude Code 2.1.326 or newer), the others
+/// (`settings_delivery`, `plugin_delivery`, `managed_settings_delivery`,
+/// `disallowed_tools_delivery`, `additional_directories_delivery`) to `Argv`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Delivery {
     #[default]
@@ -287,6 +382,24 @@ impl Default for ClaudeAgentOptions {
             agent_progress_summaries: false,
             per_task_stop_affordance: false,
             ask_when_auto_mode_cannot_check: false,
+            append_subagent_system_prompt: None,
+            code_running_mcp_tools: None,
+            web_search_isolation_exempt_mcp_servers: None,
+            rapid_followup_preempt: false,
+            forward_nested_subagent_tool_calls: false,
+            offers_bypass_switch_back: false,
+            keeps_bypass_held: false,
+            workspace_trust: None,
+            disallowed_tools_delivery: Delivery::Argv,
+            additional_directories_delivery: Delivery::Argv,
+            managed_settings_delivery: Delivery::Argv,
+            workload: None,
+            args_in_environment: false,
+            host_spawn: None,
+            on_process_spawned: None,
+            on_process_exit: None,
+            get_oauth_token: None,
+            get_host_auth_token: None,
         }
     }
 }
@@ -328,6 +441,14 @@ pub struct AskUserQuestionConfig {
     /// (`CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`). The CLI default is markdown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_format: Option<QuestionPreviewFormat>,
+    /// `Some(true)` sets `CLAUDE_CODE_QUESTION_EXTENDED=1` (read by TS at
+    /// runtime, not declared in `sdk.d.ts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extended_questions: Option<bool>,
+    /// `Some(true)` sets `CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS=1`
+    /// (read by TS at runtime, not declared in `sdk.d.ts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optional_descriptions: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

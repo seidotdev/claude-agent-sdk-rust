@@ -508,7 +508,7 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     if !allowed_tools.is_empty() {
         args.push(eq("--allowedTools", allowed_tools.join(",")));
     }
-    if !options.disallowed_tools.is_empty() {
+    if !options.disallowed_tools.is_empty() && init.disallowed_tools.is_none() {
         args.push(eq("--disallowedTools", options.disallowed_tools.join(",")));
     }
     if options.tools_preset.is_some() {
@@ -561,13 +561,15 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     if let Some(root) = &options.project_config_root {
         args.push(eq("--project-config-root", root));
     }
-    for dir in &options.add_dirs {
-        args.push(eq("--add-dir", dir));
+    if init.additional_directories.is_none() {
+        for dir in &options.add_dirs {
+            args.push(eq("--add-dir", dir));
+        }
     }
     if init.await_initialize() {
         args.push("--await-initialize".to_string());
     }
-    if init.plugins.is_none() {
+    if !init.plugins_via_initialize {
         for plugin in &options.plugins {
             if plugin.r#type != "local" {
                 return Err(ClaudeSDKError::Other(format!(
@@ -602,10 +604,13 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     if !options.persist_session {
         args.push("--no-session-persistence".to_string());
     }
-    if init.settings.is_some() {
-        args.push("--initialize-fields=settings".to_string());
+    let fields = init.initialize_fields();
+    if !fields.is_empty() {
+        args.push(eq("--initialize-fields", fields.join(",")));
     }
-    if let Some(managed) = &options.managed_settings {
+    if init.managed_settings.is_some() {
+        args.push("--managed-settings-in-initialize".to_string());
+    } else if let Some(managed) = &options.managed_settings {
         args.extend(flag_value("--managed-settings", json_stringify(managed)));
     }
 
@@ -617,6 +622,10 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
             flag.clone(),
             value.clone().map_or(Value::Null, Value::String),
         );
+    }
+    // TS `vU`: `{...extraArgs, ...(workload && {workload})}`.
+    if let Some(workload) = options.workload.as_deref().filter(|w| !w.is_empty()) {
+        extra.insert("workload".to_string(), Value::from(workload));
     }
     if init.settings.is_none() {
         if let Some(settings) = options.settings.as_deref().filter(|s| !s.is_empty()) {

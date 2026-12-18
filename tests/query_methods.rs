@@ -375,6 +375,7 @@ async fn reload_plugins_sends_options_and_surfaces_the_busy_code() {
                 r#type: "local".into(),
                 path: "/p".into(),
                 skip_mcp_discovery: None,
+                required_by_organization: None,
             }],
             refuse_if_busy: true,
         })
