@@ -128,9 +128,19 @@ impl Delivered {
                         .and_then(serde_json::Value::as_str)
                         .map(|version| format!(" (version {version})"))
                         .unwrap_or_default();
-                    return Err(CLIConnectionError::new(format!(
-                        "This Claude Code{version} is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to {a}.{b}.{c} or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
-                    ))
+                    return Err(CLIConnectionError {
+                        metadata: crate::error::ErrorMetadata {
+                            telemetry_message: Some(
+                                "Claude Code too old to read MCP servers from initialize"
+                                    .to_string(),
+                            ),
+                            ..Default::default()
+                        }
+                        .boxed(),
+                        ..CLIConnectionError::new(format!(
+                            "This Claude Code{version} is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to {a}.{b}.{c} or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
+                        ))
+                    }
                     .into());
                 }
                 Some(false) if first => tracing::warn!(

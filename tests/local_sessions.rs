@@ -545,6 +545,8 @@ async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
         .unwrap_err();
     assert!(err.to_string().contains("Invalid sessionId: bad"));
     assert_eq!(err.error_code(), None);
+    // A plain `Error` in TS's local rename, unlike the store form.
+    assert_eq!(err.telemetry_message(), None);
 
     let missing = new_id();
     let err = rename_session(&missing, "x", &mutation_opts(&missing))
@@ -689,6 +691,14 @@ async fn delete_removes_transcript_and_errors_when_missing() {
         "Session {session_id} not found in any project directory"
     )));
     assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
+    assert_eq!(err.telemetry_message(), None);
+    let err = delete_session("bad", &mutation_opts("bad"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.telemetry_message(),
+        Some("deleteSession: invalid sessionId (must be a UUID)")
+    );
 
     // A 0-byte stub is not a session.
     std::fs::write(&transcript, "").unwrap();
@@ -1067,6 +1077,15 @@ async fn fork_builds_fork_lines() {
     assert!(err.to_string().contains(&format!(
         "Message {missing} not found in session {session_id}"
     )));
+    assert_eq!(
+        err.telemetry_message(),
+        Some("forkSession: upToMessageId not found in session")
+    );
+    let err = fork_session("bad", &opts, None, None).await.unwrap_err();
+    assert_eq!(
+        err.telemetry_message(),
+        Some("forkSession: invalid sessionId (not a UUID)")
+    );
     // TS does not check that upToMessageId is a UUID; it is just not found.
     let err = fork_session(&session_id, &opts, Some("not-a-uuid"), None)
         .await
@@ -1172,6 +1191,17 @@ async fn archive_programmatic_filter_and_system_messages() {
         .await
         .unwrap_err();
     assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
+    assert_eq!(
+        err.telemetry_message(),
+        Some("setSessionArchived: session not found")
+    );
+    let err = archive_session("bad", &mutation_opts("bad"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.telemetry_message(),
+        Some("setSessionArchived: invalid sessionId (must be a UUID)")
+    );
 
     let types = |include_system_messages| {
         let human = human.clone();

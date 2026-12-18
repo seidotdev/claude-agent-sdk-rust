@@ -6,9 +6,11 @@ mod support;
 use futures::channel::mpsc;
 use futures::StreamExt;
 use sei_claude_agent_sdk::alpha::{
-    prewarm, prewarm_with_transport, startup_with_transport, ClaimOptions, SpareProcess,
+    prewarm, prewarm_with_transport, startup, startup_with_transport, ClaimOptions, SpareProcess,
 };
-use sei_claude_agent_sdk::{ClaudeAgentOptions, PermissionMode, QueryPrompt};
+use sei_claude_agent_sdk::{
+    ClaudeAgentOptions, ClaudeSDKError, ErrorMetadata, PermissionMode, QueryPrompt,
+};
 use serde_json::{json, Value};
 use std::time::Duration;
 use support::{MockTransport, ReadItem};
@@ -142,14 +144,17 @@ fn stalled(hook: bool) -> MockTransport {
     transport
 }
 
-async fn startup_error(transport: &MockTransport, timeout_ms: Option<u64>) -> (String, u64) {
+async fn startup_error(
+    transport: &MockTransport,
+    timeout_ms: Option<u64>,
+) -> (ClaudeSDKError, u64) {
     let started = tokio::time::Instant::now();
     let error =
         startup_with_transport(ClaudeAgentOptions::default(), transport.boxed(), timeout_ms)
             .await
             .err()
             .expect("startup times out");
-    (error.to_string(), started.elapsed().as_secs())
+    (error, started.elapsed().as_secs())
 }
 
 #[tokio::test(start_paused = true)]
@@ -169,24 +174,77 @@ async fn startup_does_not_count_startup_hook_time() {
 
 #[tokio::test(start_paused = true)]
 async fn startup_counts_a_stall_an_explicit_timeout_and_hooks_past_ten_minutes() {
-    let (message, secs) = startup_error(&stalled(false), None).await;
+    let (error, secs) = startup_error(&stalled(false), None).await;
+    let message = error.to_string();
     assert_eq!(secs, 60);
     assert!(
         message.contains("did not complete within 60000ms.")
             && message.contains("reported no SessionStart or Setup hook running"),
         "{message}"
     );
+    // TS `oU.expire`'s `_n` fields and `vie`'s marks, with no mark seen.
+    assert_eq!(error.error_class(), Some("initialize_timeout"));
+    assert_eq!(
+        error.telemetry_message(),
+        Some("Subprocess initialization did not complete within 60000ms")
+    );
+    assert_eq!(
+        (
+            error.startup_mark(),
+            error.startup_mark_age_ms(),
+            error.startup_hooks_open()
+        ),
+        (Some("none"), None, Some(0))
+    );
     // A value that is passed counts throughout.
     let (_, secs) = startup_error(&stalled(true), Some(1_000)).await;
     assert_eq!(secs, 1);
     // Hook time is not counted for at most 10 minutes.
-    let (message, secs) = startup_error(&stalled(true), None).await;
+    let (error, secs) = startup_error(&stalled(true), None).await;
+    let message = error.to_string();
     assert_eq!(secs, 660);
     assert!(
         message.contains("Not counted: 600 seconds")
             && message.contains("reported 1 SessionStart hook, which had not finished"),
         "{message}"
     );
+    assert_eq!(error.startup_hooks_open(), Some(1));
+}
+
+/// A TS `Ee`'s fields: a `telemetryMessage` alone.
+fn telemetry_only(telemetry_message: &str) -> Option<Box<ErrorMetadata>> {
+    Some(Box::new(ErrorMetadata {
+        telemetry_message: Some(telemetry_message.into()),
+        ..ErrorMetadata::default()
+    }))
+}
+
+fn keep_alive(mark: Value) -> Value {
+    json!({"type": "keep_alive", "startup_mark": mark})
+}
+
+/// TS `ph.readMessages` keeps the last `startup_mark` that is a string of at
+/// most 64 UTF-16 units; `vie` reports it and its age on the timeout.
+#[tokio::test(start_paused = true)]
+async fn startup_timeout_reports_the_last_startup_mark_and_its_age() {
+    let transport = stalled(false);
+    transport.push(keep_alive(json!("early")));
+    let startup = tokio::spawn(startup_with_transport(
+        ClaudeAgentOptions::default(),
+        transport.boxed(),
+        None,
+    ));
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    // 64 UTF-16 units (128 bytes): kept.
+    let kept = "\u{1F389}".repeat(32);
+    transport.push(keep_alive(json!(kept)));
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    // 66 units in 33 chars, and a number: ignored.
+    transport.push(keep_alive(json!("\u{1F389}".repeat(33))));
+    transport.push(keep_alive(json!(5)));
+    let error = startup.await.unwrap().err().expect("startup times out");
+    assert_eq!(error.startup_mark(), Some(kept.as_str()));
+    assert_eq!(error.startup_mark_age_ms(), Some(40_000));
 }
 
 #[tokio::test]
@@ -219,7 +277,10 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
             },
         )
         .await;
-    assert!(refused.is_err());
+    assert_eq!(
+        refused.err().unwrap().telemetry_message(),
+        Some("SpareProcess.claim(): hook settings cannot be applied at claim")
+    );
     assert_eq!(requests(&transport).len(), 1);
 
     let client = spare
@@ -248,6 +309,7 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
             .starts_with("option_not_applied: model: unknown model"),
         "{error}"
     );
+    assert_eq!(error.metadata, telemetry_only("option_not_applied"));
     let claim = error.claim.expect("option_not_applied carries the claim");
     assert_eq!(
         (claim.session_id.as_str(), claim.cwd.as_str()),
@@ -303,7 +365,8 @@ async fn refused_claim_answers_the_prompt_with_not_claimed() {
         .unwrap()["request_id"]
         .clone();
     transport.push(json!({"type": "control_response", "response": {
-        "subtype": "error", "request_id": claim_id, "error": "not_a_spare: no claim awaited"}}));
+        "subtype": "error", "request_id": claim_id, "error": "not_a_spare: no claim awaited",
+        "error_code": "not_a_spare"}}));
     let mut not_claimed = support::error_result_frame();
     not_claimed["subtype"] = json!("error_during_execution");
     not_claimed["errors"] = json!(["not_claimed: not_a_spare"]);
@@ -316,6 +379,16 @@ async fn refused_claim_answers_the_prompt_with_not_claimed() {
         .unwrap_err();
     assert_eq!(error.message, "not_a_spare: no claim awaited");
     assert!(error.claim.is_none());
+    // TS rejects `claimed` with the claim request's own error.
+    assert_eq!(
+        error.metadata.as_deref(),
+        Some(&ErrorMetadata {
+            telemetry_message: Some("Claude Code control request failed (claim_session)".into()),
+            error_class: Some("control_request_failed".into()),
+            error_code: Some("not_a_spare".into()),
+            ..ErrorMetadata::default()
+        })
+    );
     let messages: Vec<_> = client.receive_response().collect().await;
     assert!(
         format!("{messages:?}").contains("not_claimed"),
@@ -377,6 +450,7 @@ async fn refused_overlay_closes_the_claimed_process_without_the_prompt() {
     assert!(error
         .message
         .starts_with("settings_not_applied: invalid effortLevel"));
+    assert_eq!(error.metadata, telemetry_only("settings_not_applied"));
     assert!(error.claim.is_some());
     tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
     assert!(transport.lock().closed);
@@ -450,6 +524,31 @@ drain_stdin
     tokio::time::timeout(WAIT, spare.exited()).await.unwrap();
     wait_for_exit(&pid).await;
     drop(client);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `startup` asks the CLI for its start-up marks (TS `readsStartupMarks`)
+/// and reports the last one when initialize times out.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_asks_the_cli_for_startup_marks() {
+    let (dir, script) = support::fake_cli(
+        r#"printf '%s' "${CLAUDE_CODE_SDK_READS_STARTUP_MARKS-unset}" > "$(dirname "$0")/marks"
+printf '{"type":"keep_alive","startup_mark":"plugins_loaded"}\n'
+drain_stdin
+"#,
+    );
+    let options = ClaudeAgentOptions::builder()
+        .cli_path(script.to_string_lossy().to_string())
+        .cwd(dir.to_string_lossy().to_string())
+        .build();
+    let error = startup(options, Some(3_000))
+        .await
+        .err()
+        .expect("startup times out");
+    assert_eq!(std::fs::read_to_string(dir.join("marks")).unwrap(), "1");
+    assert_eq!(error.startup_mark(), Some("plugins_loaded"));
+    assert!(error.startup_mark_age_ms().is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

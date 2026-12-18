@@ -44,8 +44,12 @@ fn flag_value(flag: &str, value: String) -> Vec<String> {
     }
 }
 
-fn skill_error(message: String) -> Result<()> {
-    Err(ClaudeSDKError::Other(message))
+/// A plain `Error`, or TS `Ee` with its `telemetryMessage`.
+fn skill_error(message: String, telemetry: Option<&str>) -> Result<()> {
+    Err(match telemetry {
+        Some(telemetry) => ClaudeSDKError::telemetry_safe(message, telemetry),
+        None => ClaudeSDKError::Other(message),
+    })
 }
 
 /// TS `ydt`: reject skill names that cannot ride safely in a `Skill(name)`
@@ -53,46 +57,53 @@ fn skill_error(message: String) -> Result<()> {
 pub(crate) fn validate_skill_name(name: &str) -> Result<()> {
     let repr = json_stringify(&Value::from(name));
     if js_trim(name).is_empty() {
-        return skill_error("Skill names must be non-empty strings.".to_string());
+        return skill_error("Skill names must be non-empty strings.".to_string(), None);
     }
     if name != js_trim(name) {
-        return skill_error(format!(
-            "Invalid skill name {repr}: leading or trailing whitespace is not allowed \u{2014} the Skill tool trims the invoked name, so a padded rule can never match. Remove the padding."
-        ));
+        return skill_error(
+            format!("Invalid skill name {repr}: leading or trailing whitespace is not allowed \u{2014} the Skill tool trims the invoked name, so a padded rule can never match. Remove the padding."),
+            Some("skill name with surrounding whitespace rejected"),
+        );
     }
     // TS `Edt`: /[(),\u0000-\u001f\u007f-\u009f]/
     if name
         .chars()
         .any(|c| matches!(c, '(' | ')' | ',' | '\0'..='\u{1f}' | '\u{7f}'..='\u{9f}'))
     {
-        return skill_error(format!(
-            "Invalid skill name {repr}: parentheses, commas, and control characters are not allowed in skill names. Skill names match the skill's directory name (or 'plugin:skill' for plugin-qualified skills); rename the skill if its directory name contains these characters."
-        ));
+        return skill_error(
+            format!("Invalid skill name {repr}: parentheses, commas, and control characters are not allowed in skill names. Skill names match the skill's directory name (or 'plugin:skill' for plugin-qualified skills); rename the skill if its directory name contains these characters."),
+            Some("invalid skill name rejected"),
+        );
     }
     if name == "*" {
         return skill_error(
             "Invalid skill name '*': use skills: 'all' to enable every skill.".to_string(),
+            None,
         );
     }
     if name.ends_with(":*") || name.ends_with(" *") || name.ends_with("__*") {
-        return skill_error(format!(
-            "Invalid skill name {repr}: wildcard-suffix names are not allowed; list each skill by its exact name."
-        ));
+        return skill_error(
+            format!("Invalid skill name {repr}: wildcard-suffix names are not allowed; list each skill by its exact name."),
+            Some("wildcard-suffix skill name rejected"),
+        );
     }
     if name.starts_with('/') {
-        return skill_error(format!(
-            "Invalid skill name {repr}: skill names may not start with '/'. Skills are invoked as slash commands, but the skills option takes the skill's canonical name \u{2014} the directory name, or 'plugin:skill'."
-        ));
+        return skill_error(
+            format!("Invalid skill name {repr}: skill names may not start with '/'. Skills are invoked as slash commands, but the skills option takes the skill's canonical name \u{2014} the directory name, or 'plugin:skill'."),
+            Some("skill name with leading slash rejected"),
+        );
     }
     if name.contains("\\\\") {
-        return skill_error(format!(
-            "Invalid skill name {repr}: consecutive backslashes are not allowed \u{2014} the permission-rule parser collapses escaped backslashes, so the rule would name a different skill. Rename the skill."
-        ));
+        return skill_error(
+            format!("Invalid skill name {repr}: consecutive backslashes are not allowed \u{2014} the permission-rule parser collapses escaped backslashes, so the rule would name a different skill. Rename the skill."),
+            Some("skill name with consecutive backslashes rejected"),
+        );
     }
     if name.ends_with('\\') {
-        return skill_error(format!(
-            "Invalid skill name {repr}: names may not end with an unpaired backslash."
-        ));
+        return skill_error(
+            format!("Invalid skill name {repr}: names may not end with an unpaired backslash."),
+            Some("skill name with unpaired trailing backslash rejected"),
+        );
     }
     Ok(())
 }

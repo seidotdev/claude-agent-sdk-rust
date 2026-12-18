@@ -38,8 +38,8 @@ use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::alpha::StartupHooks;
 use crate::error::{
-    CLIConnectionError, CLIJSONDecodeError, CLINotFoundError, ClaudeSDKError, ErrorResultTracker,
-    MessageParseError, ProcessError, Result,
+    CLIConnectionError, CLIJSONDecodeError, ClaudeSDKError, ErrorResultTracker, MessageParseError,
+    Result,
 };
 use crate::internal::cli_discovery::ClaudeVersionCheck;
 use crate::internal::control::{
@@ -1460,8 +1460,20 @@ async fn route_frame(
             }
             return Ok(());
         }
-        // TS consumes keep-alives; they never reach the caller.
-        Some("keep_alive") => return Ok(()),
+        // TS consumes keep-alives; they never reach the caller. It keeps the
+        // last `startup_mark` for `startup`'s `initialize_timeout`.
+        Some("keep_alive") => {
+            if let (Some(hooks), Some(mark)) =
+                (&shared.startup_hooks, keep_alive_startup_mark(&value))
+            {
+                let mark = (mark.to_string(), tokio::time::Instant::now());
+                hooks.send_if_modified(|hooks| {
+                    hooks.mark = Some(mark);
+                    false
+                });
+            }
+            return Ok(());
+        }
         Some("control_cancel_request") => {
             if let Some(id) = value.get("request_id").and_then(Value::as_str) {
                 if let Some(request) = lock(&shared.inflight_requests).remove(id) {
@@ -1544,6 +1556,15 @@ async fn route_frame(
     };
     let _ = messages.send(item);
     Ok(())
+}
+
+/// TS `ph.readMessages`: a `keep_alive` frame's `startup_mark` (TS `sU`)
+/// counts when it is a string of at most 64 UTF-16 units (TS `Rse`).
+fn keep_alive_startup_mark(frame: &Value) -> Option<&str> {
+    frame
+        .get("startup_mark")
+        .and_then(Value::as_str)
+        .filter(|mark| mark.encode_utf16().count() <= 64)
 }
 
 fn route_control_response(shared: &Arc<Shared>, value: &Value) {
@@ -1665,23 +1686,12 @@ fn panic_text(panic: &Box<dyn std::any::Any + Send>) -> Option<String> {
 }
 
 /// Duplicate an error for each pending request (the SDK error type is not
-/// `Clone`). Variants keep their kind and text.
+/// `Clone`). Variants keep their kind, text and TS fields.
 pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
     match error {
-        ClaudeSDKError::CLIConnection(e) => CLIConnectionError::new(e.message.clone()).into(),
-        ClaudeSDKError::CLINotFound(e) => CLINotFoundError {
-            message: e.message.clone(),
-            cli_path: e.cli_path.clone(),
-        }
-        .into(),
-        ClaudeSDKError::Process(e) => ProcessError {
-            message: e.message.clone(),
-            exit_code: e.exit_code,
-            stderr: e.stderr.clone(),
-            signal: e.signal.clone(),
-            resume_failed: e.resume_failed,
-        }
-        .into(),
+        ClaudeSDKError::CLIConnection(e) => e.clone().into(),
+        ClaudeSDKError::CLINotFound(e) => e.clone().into(),
+        ClaudeSDKError::Process(e) => e.clone().into(),
         ClaudeSDKError::Result(e) => ClaudeSDKError::Result(e.clone()),
         ClaudeSDKError::CLIJSONDecode(e) => {
             CLIJSONDecodeError::new(e.line.clone(), e.original_error.to_string()).into()
@@ -1701,11 +1711,20 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
             message,
             error_code,
             refusal_cause,
+            metadata,
         } => ClaudeSDKError::ControlRequest {
             subtype: subtype.clone(),
             message: message.clone(),
             error_code: error_code.clone(),
             refusal_cause: refusal_cause.clone(),
+            metadata: metadata.clone(),
+        },
+        ClaudeSDKError::TelemetrySafe {
+            message,
+            telemetry_message,
+        } => ClaudeSDKError::TelemetrySafe {
+            message: message.clone(),
+            telemetry_message: telemetry_message.clone(),
         },
         ClaudeSDKError::TypeError {
             message,
@@ -1721,6 +1740,7 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ProcessError;
 
     #[test]
     fn run_end_ceiling_reads_options_env_then_default() {

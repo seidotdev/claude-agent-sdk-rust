@@ -48,13 +48,25 @@ pub enum ClaudeSDKError {
     /// the CLI's `error` text (TS `Error(h.error)`). `error_code` and
     /// `refusal_cause` are the CLI's `error_code` and `refusal_cause` (TS
     /// `errorCode`, `refusalCause`), such as `reload_plugins_busy`, kept only
-    /// when they match TS `cU` (`^[a-z][a-z0-9_]{0,63}$`).
+    /// when they match TS `cU` (`^[a-z][a-z0-9_]{0,63}$`). `metadata` of a
+    /// request the SDK sent has `error_class` `"control_request_failed"` and
+    /// `telemetry_message` `"Claude Code control request failed ({subtype})"`.
     #[error("{message}")]
     ControlRequest {
         subtype: String,
         message: String,
         error_code: Option<String>,
         refusal_cause: Option<String>,
+        metadata: Option<Box<ErrorMetadata>>,
+    },
+
+    /// TS `TelemetrySafeError` (class `Ee`): an error TS throws with a
+    /// fixed `telemetry_message` that holds no user data, such as an
+    /// invalid session id given to `fork_session`. `Display` is `message`.
+    #[error("{message}")]
+    TelemetrySafe {
+        message: String,
+        telemetry_message: String,
     },
 
     /// A JS `TypeError` TS throws (a result's malformed `errors`, a
@@ -127,16 +139,95 @@ impl ClaudeSDKError {
     }
 
     /// The CLI's `error_code` of a failed control request (TS `errorCode`),
-    /// or `"SESSION_NOT_FOUND"` (TS `code`) for the `IO(NotFound)` that
-    /// rename, tag, archive, unarchive and delete return for a missing session.
+    /// or TS `code`: Node's code of a failed CLI spawn (`ENOENT`, ...),
+    /// `"SESSION_NOT_FOUND"` for the `IO(NotFound)` that rename, tag,
+    /// archive, unarchive and delete return for a missing session, and
+    /// `"ENOTEMPTY"` for a session folder delete could not empty.
     pub fn error_code(&self) -> Option<&str> {
         match self {
             ClaudeSDKError::ControlRequest { error_code, .. } => error_code.as_deref(),
-            ClaudeSDKError::IO(err) if err.get_ref().is_some_and(|e| e.is::<SessionNotFound>()) => {
-                Some("SESSION_NOT_FOUND")
-            }
+            ClaudeSDKError::IO(err) => ts_io_error(err).and_then(|e| e.code),
+            _ => self.metadata()?.error_code.as_deref(),
+        }
+    }
+
+    /// The TS runtime fields of the error kinds that carry an
+    /// [`ErrorMetadata`].
+    fn metadata(&self) -> Option<&ErrorMetadata> {
+        match self {
+            ClaudeSDKError::CLIConnection(err) => err.metadata.as_deref(),
+            ClaudeSDKError::CLINotFound(err) => err.metadata.as_deref(),
+            ClaudeSDKError::Process(err) => err.metadata.as_deref(),
+            ClaudeSDKError::Result(err) => err.metadata.as_deref(),
+            ClaudeSDKError::ControlRequest { metadata, .. } => metadata.as_deref(),
             _ => None,
         }
+    }
+
+    /// TS `telemetryMessage`: the error's text without user data, where TS
+    /// sets one: a failed spawn or exit of the CLI, an error result, a
+    /// failed control request, an initialize timeout, a CLI too old for MCP
+    /// servers over stdin, [`ClaudeSDKError::TelemetrySafe`], and a few
+    /// session `IO` errors.
+    pub fn telemetry_message(&self) -> Option<&str> {
+        match self {
+            ClaudeSDKError::TelemetrySafe {
+                telemetry_message, ..
+            } => Some(telemetry_message),
+            ClaudeSDKError::IO(err) => ts_io_error(err).and_then(|e| e.telemetry_message),
+            _ => self.metadata()?.telemetry_message.as_deref(),
+        }
+    }
+
+    /// TS `errorClass`: `executable_not_found`, `executable_launch_failed`,
+    /// `spawn_failed`, `process_exited_nonzero`, `process_killed_by_signal`,
+    /// `error_result`, `control_request_failed` or `initialize_timeout`.
+    pub fn error_class(&self) -> Option<&str> {
+        self.metadata()?.error_class.as_deref()
+    }
+
+    /// TS `startupMark` of an `initialize_timeout` from `alpha::startup` or
+    /// `alpha::prewarm`: the last start-up stage the CLI reported, or
+    /// `"none"`.
+    pub fn startup_mark(&self) -> Option<&str> {
+        self.metadata()?.startup_mark.as_deref()
+    }
+
+    /// TS `startupMarkAgeMs`: how long before the timeout that stage was
+    /// reported; `None` when none was.
+    pub fn startup_mark_age_ms(&self) -> Option<u64> {
+        self.metadata()?.startup_mark_age_ms
+    }
+
+    /// TS `startupHooksOpen` of an `initialize_timeout`: the SessionStart
+    /// and Setup hooks still running.
+    pub fn startup_hooks_open(&self) -> Option<usize> {
+        self.metadata()?.startup_hooks_open
+    }
+
+    /// TS `new Ee(message, telemetryMessage)`.
+    pub(crate) fn telemetry_safe(message: impl Into<String>, telemetry_message: &str) -> Self {
+        ClaudeSDKError::TelemetrySafe {
+            message: message.into(),
+            telemetry_message: telemetry_message.to_string(),
+        }
+    }
+
+    /// An `IO` error with the TS `code` and `telemetryMessage` TS sets on it.
+    pub(crate) fn ts_io(
+        kind: std::io::ErrorKind,
+        message: String,
+        code: Option<&'static str>,
+        telemetry_message: Option<&'static str>,
+    ) -> Self {
+        ClaudeSDKError::IO(std::io::Error::new(
+            kind,
+            TsIoError {
+                message,
+                code,
+                telemetry_message,
+            },
+        ))
     }
 
     /// The [`ResultError`] when this is one.
@@ -148,23 +239,79 @@ impl ClaudeSDKError {
     }
 }
 
-/// Inner error of a session mutation's `IO(NotFound)`, so
-/// [`ClaudeSDKError::error_code`] can tell it from other missing files.
+/// Inner error of an `IO` error TS decorates (a missing session, a folder
+/// delete could not empty): what [`ClaudeSDKError::error_code`] and
+/// [`ClaudeSDKError::telemetry_message`] read.
 #[derive(Debug, Error)]
-#[error("{0}")]
-pub(crate) struct SessionNotFound(pub(crate) String);
+#[error("{message}")]
+pub(crate) struct TsIoError {
+    message: String,
+    code: Option<&'static str>,
+    telemetry_message: Option<&'static str>,
+}
 
-/// Reports failures when the SDK cannot connect to the CLI
-#[derive(Debug, Error)]
+fn ts_io_error(err: &std::io::Error) -> Option<&TsIoError> {
+    err.get_ref()?.downcast_ref()
+}
+
+/// The fields TS sets on an error at runtime (TS `_n`), which the
+/// [`ClaudeSDKError`] accessors read. Boxed in each error, so a `Result`
+/// stays small.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ErrorMetadata {
+    /// TS `telemetryMessage`: the error's text without user data.
+    pub telemetry_message: Option<String>,
+    /// TS `errorClass`.
+    pub error_class: Option<String>,
+    /// TS `code`: Node's code of a failed CLI spawn (`ENOENT`, ...). On a
+    /// claim error, also the `errorCode` of the control request that
+    /// refused the claim.
+    pub error_code: Option<String>,
+    /// TS `startupMark` of an `initialize_timeout`: the last `startup_mark`
+    /// a `keep_alive` frame carried, or `"none"`.
+    pub startup_mark: Option<String>,
+    /// TS `startupMarkAgeMs`: milliseconds from that frame to the timeout;
+    /// `None` without one.
+    pub startup_mark_age_ms: Option<u64>,
+    /// TS `startupHooksOpen`: SessionStart/Setup hooks still running at an
+    /// `initialize_timeout`.
+    pub startup_hooks_open: Option<usize>,
+}
+
+impl ErrorMetadata {
+    /// TS `_n(error, {telemetryMessage, errorClass})`.
+    pub(crate) fn new(telemetry_message: impl Into<String>, error_class: &str) -> Self {
+        Self {
+            telemetry_message: Some(telemetry_message.into()),
+            error_class: Some(error_class.to_string()),
+            ..Self::default()
+        }
+    }
+
+    /// As an error's `metadata` field.
+    pub(crate) fn boxed(self) -> Option<Box<Self>> {
+        Some(Box::new(self))
+    }
+}
+
+/// Reports failures when the SDK cannot connect to the CLI.
+///
+/// `metadata` is set where TS sets its fields: a CLI that could not be
+/// started (`executable_launch_failed`, `spawn_failed`), a CLI too old for
+/// MCP servers over stdin, and an `initialize_timeout` of `alpha::startup` /
+/// `alpha::prewarm`.
+#[derive(Debug, Clone, Default, Error)]
 #[error("{message}")]
 pub struct CLIConnectionError {
     pub message: String,
+    pub metadata: Option<Box<ErrorMetadata>>,
 }
 
 impl CLIConnectionError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            ..Self::default()
         }
     }
 }
@@ -172,10 +319,13 @@ impl CLIConnectionError {
 /// Reports that the Claude CLI could not be located.
 ///
 /// Formats as `"{message}: {cli_path}"` when a path is set, else `"{message}"`.
-#[derive(Debug, Error)]
+/// `metadata` is set for a CLI path the spawn did not find (TS `errorClass`
+/// `executable_not_found`).
+#[derive(Debug, Clone, Error)]
 pub struct CLINotFoundError {
     pub message: String,
     pub cli_path: Option<String>,
+    pub metadata: Option<Box<ErrorMetadata>>,
 }
 
 impl std::fmt::Display for CLINotFoundError {
@@ -192,6 +342,7 @@ impl Default for CLINotFoundError {
         Self {
             message: "Claude Code not found".to_string(),
             cli_path: None,
+            metadata: None,
         }
     }
 }
@@ -204,6 +355,7 @@ impl CLINotFoundError {
         Self {
             message: message.into(),
             cli_path: (!cli_path.is_empty()).then_some(cli_path),
+            ..Self::default()
         }
     }
 
@@ -211,7 +363,7 @@ impl CLINotFoundError {
     pub fn without_path(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
-            cli_path: None,
+            ..Self::default()
         }
     }
 }
@@ -219,7 +371,7 @@ impl CLINotFoundError {
 /// The CLI exited with a non-zero code or was killed by a signal (TS
 /// `getProcessExitError`). `Display` is the message, which already ends with
 /// the stderr tail when there is one; `exit_code` is `None` for a signal.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ProcessError {
     pub message: String,
     /// TS `exitCode`.
@@ -233,6 +385,11 @@ pub struct ProcessError {
     /// TS `resumeFailed`: the last `result` before the failure carried
     /// `resume_failed: true`.
     pub resume_failed: bool,
+    /// For the CLI's exit: `telemetry_message` `"Claude Code process exited
+    /// with code {n}"` (`error_class` `process_exited_nonzero`) or `"Claude
+    /// Code process terminated by signal {signal}"`
+    /// (`process_killed_by_signal`).
+    pub metadata: Option<Box<ErrorMetadata>>,
 }
 
 impl std::fmt::Display for ProcessError {
@@ -255,6 +412,7 @@ impl ProcessError {
             stderr: stderr.into(),
             signal: None,
             resume_failed: false,
+            metadata: None,
         }
     }
 }
@@ -409,6 +567,9 @@ pub struct ResultError {
     pub startup_failure_label_length: Option<serde_json::Value>,
     /// TS `resumeFailed`: the last result carried `resume_failed: true`.
     pub resume_failed: bool,
+    /// `telemetry_message` `"Claude Code returned an error result"` and
+    /// `error_class` `"error_result"` when it ended a session.
+    pub metadata: Option<Box<ErrorMetadata>>,
 }
 
 impl std::fmt::Display for ResultError {
@@ -447,6 +608,7 @@ impl ResultError {
             startup_failure_reason: string("startup_failure_reason").filter(|_| is_error),
             startup_failure_label_length: data.get("startup_failure_label_length").cloned(),
             resume_failed: data.get("resume_failed") == Some(&serde_json::Value::Bool(true)),
+            metadata: None,
             data,
         }
     }
@@ -573,8 +735,8 @@ impl ErrorResultTracker {
 
     /// TS `ph.readMessages`' catch and `setError`: with a recorded error
     /// result (the last one, or the one before model-less turns), any error
-    /// becomes a [`ClaudeSDKError::Result`]; then the error gets
-    /// `resume_failed`.
+    /// becomes a [`ClaudeSDKError::Result`] with TS's `_n` fields; then the
+    /// error gets `resume_failed`.
     pub(crate) fn replace(&self, error: ClaudeSDKError) -> ClaudeSDKError {
         let recorded = self.last_error_result.as_ref().or(self
             .error_before_model_less_turns
@@ -590,6 +752,9 @@ impl ErrorResultTracker {
                 result.startup_failure_reason = self.startup_failure_reason.clone();
                 result.startup_failure_label_length = self.startup_failure_label_length.clone();
                 result.resume_failed = false;
+                result.metadata =
+                    ErrorMetadata::new("Claude Code returned an error result", "error_result")
+                        .boxed();
                 result.into()
             }
             None => error,
@@ -673,7 +838,7 @@ where
     if let Some(e) =
         (&err as &(dyn std::error::Error + 'static)).downcast_ref::<CLIConnectionError>()
     {
-        return ClaudeSDKError::CLIConnection(CLIConnectionError::new(&e.message));
+        return ClaudeSDKError::CLIConnection(e.clone());
     }
 
     ClaudeSDKError::Other(err.to_string())

@@ -64,6 +64,7 @@ fn wrapper_variants_display_the_bare_message() {
             message: "busy".into(),
             error_code: Some("reload_plugins_busy".into()),
             refusal_cause: None,
+            metadata: None,
         }
         .to_string(),
         "busy"

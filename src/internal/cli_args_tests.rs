@@ -364,27 +364,28 @@ fn plugin_type_is_checked_only_on_argv() {
 // Messages: TS `ydt`.
 #[test]
 fn skill_names_are_validated() {
-    let cases: &[(&str, &str)] = &[
-        ("", "Skill names must be non-empty strings."),
-        ("\u{feff}", "Skill names must be non-empty strings."),
-        (" a", "Invalid skill name \" a\": leading or trailing whitespace is not allowed \u{2014} the Skill tool trims the invoked name, so a padded rule can never match. Remove the padding."),
-        ("\u{feff}a", "leading or trailing whitespace"),
-        ("a(b)", "Invalid skill name \"a(b)\": parentheses, commas, and control characters are not allowed in skill names. Skill names match the skill's directory name (or 'plugin:skill' for plugin-qualified skills); rename the skill if its directory name contains these characters."),
-        ("a\u{85}", "parentheses, commas, and control characters"),
-        ("*", "Invalid skill name '*': use skills: 'all' to enable every skill."),
-        ("x__*", "Invalid skill name \"x__*\": wildcard-suffix names are not allowed; list each skill by its exact name."),
-        ("p:*", "wildcard-suffix"),
-        ("/a", "Invalid skill name \"/a\": skill names may not start with '/'. Skills are invoked as slash commands, but the skills option takes the skill's canonical name \u{2014} the directory name, or 'plugin:skill'."),
-        ("a\\\\b", "Invalid skill name \"a\\\\\\\\b\": consecutive backslashes are not allowed \u{2014} the permission-rule parser collapses escaped backslashes, so the rule would name a different skill. Rename the skill."),
-        ("a\\", "Invalid skill name \"a\\\\\": names may not end with an unpaired backslash."),
+    // Message, and the TS `Ee` `telemetryMessage` (`None`: a plain `Error`).
+    let cases: &[(&str, &str, Option<&str>)] = &[
+        ("", "Skill names must be non-empty strings.", None),
+        ("\u{feff}", "Skill names must be non-empty strings.", None),
+        (" a", "Invalid skill name \" a\": leading or trailing whitespace is not allowed \u{2014} the Skill tool trims the invoked name, so a padded rule can never match. Remove the padding.", Some("skill name with surrounding whitespace rejected")),
+        ("\u{feff}a", "leading or trailing whitespace", Some("skill name with surrounding whitespace rejected")),
+        ("a(b)", "Invalid skill name \"a(b)\": parentheses, commas, and control characters are not allowed in skill names. Skill names match the skill's directory name (or 'plugin:skill' for plugin-qualified skills); rename the skill if its directory name contains these characters.", Some("invalid skill name rejected")),
+        ("a\u{85}", "parentheses, commas, and control characters", Some("invalid skill name rejected")),
+        ("*", "Invalid skill name '*': use skills: 'all' to enable every skill.", None),
+        ("x__*", "Invalid skill name \"x__*\": wildcard-suffix names are not allowed; list each skill by its exact name.", Some("wildcard-suffix skill name rejected")),
+        ("p:*", "wildcard-suffix", Some("wildcard-suffix skill name rejected")),
+        ("/a", "Invalid skill name \"/a\": skill names may not start with '/'. Skills are invoked as slash commands, but the skills option takes the skill's canonical name \u{2014} the directory name, or 'plugin:skill'.", Some("skill name with leading slash rejected")),
+        ("a\\\\b", "Invalid skill name \"a\\\\\\\\b\": consecutive backslashes are not allowed \u{2014} the permission-rule parser collapses escaped backslashes, so the rule would name a different skill. Rename the skill.", Some("skill name with consecutive backslashes rejected")),
+        ("a\\", "Invalid skill name \"a\\\\\": names may not end with an unpaired backslash.", Some("skill name with unpaired trailing backslash rejected")),
     ];
-    for (name, message) in cases {
-        let err = error_for(
-            ClaudeAgentOptions::builder()
-                .skills(vec![name.to_string()])
-                .build(),
-        );
-        assert!(err.contains(message), "{name:?}: {err}");
+    for (name, message, telemetry) in cases {
+        let options = ClaudeAgentOptions::builder()
+            .skills(vec![name.to_string()])
+            .build();
+        let err = build_cli_args(&TransportOptions::from(&options)).expect_err("argv should fail");
+        assert!(err.to_string().contains(message), "{name:?}: {err}");
+        assert_eq!(err.telemetry_message(), *telemetry, "{name:?}");
     }
     // Allowed: an inner BOM or a space, as TS.
     for name in ["a\u{feff}b", "a b", "plugin:skill"] {

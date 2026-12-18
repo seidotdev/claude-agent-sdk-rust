@@ -80,8 +80,9 @@ impl SDKSessionInfo {
 /// readers now share one type.
 pub type SDKSessionMessage = SessionMessage;
 
-fn invalid_session_id(session_id: &str) -> ClaudeSDKError {
-    ClaudeSDKError::Session(format!("Invalid sessionId: {session_id}"))
+/// TS `Ee("Invalid sessionId: <id>", telemetry)`.
+fn invalid_session_id(session_id: &str, telemetry: &str) -> ClaudeSDKError {
+    ClaudeSDKError::telemetry_safe(format!("Invalid sessionId: {session_id}"), telemetry)
 }
 
 /// `project_path` (canonical directory, default `.`) and its `project_key`.
@@ -111,7 +112,10 @@ pub async fn rename_session_via_store(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(
+            session_id,
+            "renameSession: invalid sessionId (must be a UUID)",
+        ));
     }
     let title = title.trim();
     if title.is_empty() {
@@ -140,7 +144,10 @@ pub async fn tag_session_via_store(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(
+            session_id,
+            "tagSession: invalid sessionId (must be a UUID)",
+        ));
     }
     let tag = tag.map(sanitize::sanitize_tag).transpose()?;
     let (_, project_key) = project_path_and_key(directory);
@@ -163,7 +170,10 @@ pub async fn delete_session_via_store(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(
+            session_id,
+            "deleteSession: invalid sessionId (must be a UUID)",
+        ));
     }
     let (_, project_key) = project_path_and_key(directory);
     session_store

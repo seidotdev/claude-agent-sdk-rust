@@ -4435,7 +4435,7 @@
   },
   {
    "label": "vie",
-   "rust": "src/internal/session_resume.rs::materialize_resume_session",
+   "rust": "src/internal/session_resume.rs::materialize_resume_session, src/alpha/warm.rs::{warm, startup_clock}",
    "module": "sdk.mjs",
    "ts": "vie",
    "anchor": [
@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::{Shared::refuse, Shared::check_open_for_initialize, Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/client.rs::ClaudeAgentClient, src/internal/transport.rs::CLEANUP_EXIT_WAIT",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::{Shared::refuse, Shared::check_open_for_initialize, Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/client.rs::ClaudeAgentClient, src/internal/transport.rs::CLEANUP_EXIT_WAIT, src/internal/runtime.rs::{route_frame, keep_alive_startup_mark}",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -4854,7 +4854,7 @@
   },
   {
    "label": "nU",
-   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}",
+   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}, src/internal/transport.rs::{spawn_error, errno_name}",
    "module": "sdk.mjs",
    "ts": "nU",
    "anchor": [
@@ -6524,6 +6524,116 @@
    ],
    "fingerprint": "0f3d524c5ec9e9b1",
    "deep": "0b379ac816d0ba6c"
+  },
+  {
+   "label": "_n",
+   "rust": "src/error.rs::ErrorMetadata",
+   "module": "sdk.mjs",
+   "anchor": [
+    "\"object\"&&Object.isExtensible("
+   ],
+   "ts": "_n",
+   "fingerprint": "c2b5aecf4cd64dce",
+   "deep": "e7b23236c2c785ec"
+  },
+  {
+   "label": "he (Ee TelemetrySafeError, rle)",
+   "rust": "src/error.rs::ClaudeSDKError::TelemetrySafe, src/internal/transport.rs::spawn_error",
+   "module": "sdk.mjs",
+   "anchor": [
+    "\"TelemetrySafeError\""
+   ],
+   "ts": "he",
+   "fingerprint": "c1cc8c76fff82ed4",
+   "deep": "097d5133a865f6f2"
+  },
+  {
+   "label": "tU",
+   "rust": "src/internal/transport.rs::spawn_error",
+   "module": "sdk.mjs",
+   "anchor": [
+    "===void 0?\"\":` (${"
+   ],
+   "ts": "tU",
+   "fingerprint": "24353383f0ca003c",
+   "deep": "7e6026aee27502e0"
+  },
+  {
+   "label": "tle",
+   "rust": "src/internal/transport.rs::errno_name",
+   "module": "sdk.mjs",
+   "anchor": [
+    "/^[A-Z][A-Z0-9_]{0,63}$/"
+   ],
+   "ts": "tle",
+   "fingerprint": "5ce9f64899a3072e",
+   "deep": "7c625855334441d1"
+  },
+  {
+   "label": "oU",
+   "rust": "src/alpha/warm.rs::{StartupHooks, startup_clock, startup_timeout_message}",
+   "module": "sdk.mjs",
+   "anchor": [
+    "Subprocess initialization did not complete within "
+   ],
+   "ts": "oU",
+   "fingerprint": "e87930973c4eacfc",
+   "deep": "6ab6fdc43f6345c9"
+  },
+  {
+   "label": "cft (prewarm)",
+   "rust": "src/alpha/warm.rs::{prewarm_inner, SpareProcess::claim, ClaimError}",
+   "module": "sdk.mjs",
+   "anchor": [
+    "SpareProcess.claim(): hook settings cannot be applied at claim"
+   ],
+   "ts": "cft",
+   "fingerprint": "e4116ec1c12e4ac6",
+   "deep": "1e6b23b7db81ceb5"
+  },
+  {
+   "label": "Hft",
+   "rust": "src/internal/sessions_fs.rs::delete_session_in, src/sessions/store.rs::delete_session_via_store",
+   "module": "sdk.mjs",
+   "anchor": [
+    "deleteSession: invalid sessionId (must be a UUID)"
+   ],
+   "ts": "Hft",
+   "fingerprint": "50239ae1cf9a9070",
+   "deep": "b6c95f437872dc78"
+  },
+  {
+   "label": "$ft",
+   "rust": "src/sessions/store.rs::rename_session_via_store",
+   "module": "sdk.mjs",
+   "anchor": [
+    "renameSession: invalid sessionId (must be a UUID)"
+   ],
+   "ts": "$ft",
+   "fingerprint": "2b46d8401e261f99",
+   "deep": "9ace57b33e08e6f1"
+  },
+  {
+   "label": "Bft",
+   "rust": "src/sessions/store.rs::tag_session_via_store",
+   "module": "sdk.mjs",
+   "anchor": [
+    "tagSession: invalid sessionId (must be a UUID)"
+   ],
+   "ts": "Bft",
+   "fingerprint": "823c3f725932a537",
+   "deep": "dfeb752cf2d5cba3"
+  },
+  {
+   "label": "fR",
+   "rust": "src/internal/sessions_fs.rs::try_append",
+   "module": "sdk.mjs",
+   "anchor": [
+    "tryAppend: zero-progress short write"
+   ],
+   "ts": "fR",
+   "fingerprint": "d9c06b99cbbe87d2",
+   "deep": "a57d4576563903fd"
   }
  ]
 }

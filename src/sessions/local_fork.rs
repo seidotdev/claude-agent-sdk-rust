@@ -18,9 +18,10 @@ pub async fn fork_session(
     title: Option<&str>,
 ) -> Result<ForkSessionResult> {
     if !is_valid_uuid(session_id) {
-        return Err(ClaudeSDKError::Session(format!(
-            "Invalid sessionId: {session_id}"
-        )));
+        return Err(ClaudeSDKError::telemetry_safe(
+            format!("Invalid sessionId: {session_id}"),
+            "forkSession: invalid sessionId (not a UUID)",
+        ));
     }
 
     let Some((content, project_dir)) =

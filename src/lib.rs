@@ -104,8 +104,8 @@ pub type McpToolInfo = types::MCPToolInfo;
 // Re-export error types
 pub use error::ResultError;
 pub use error::{
-    CLIConnectionError, CLIJSONDecodeError, CLINotFoundError, ClaudeSDKError, MessageParseError,
-    ProcessError, Result,
+    CLIConnectionError, CLIJSONDecodeError, CLINotFoundError, ClaudeSDKError, ErrorMetadata,
+    MessageParseError, ProcessError, Result,
 };
 
 // Re-export options types

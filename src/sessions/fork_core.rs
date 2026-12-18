@@ -1555,7 +1555,10 @@ pub(crate) fn build_fork_entries(
             None => find_message(&rows.iter().map(|r| &r.e).collect::<Vec<_>>(), up_to),
         }
         .ok_or_else(|| {
-            ClaudeSDKError::Session(format!("Message {up_to} not found in session {session_id}"))
+            ClaudeSDKError::telemetry_safe(
+                format!("Message {up_to} not found in session {session_id}"),
+                "forkSession: upToMessageId not found in session",
+            )
         })?;
         let rest = rows.split_off(cut + 1);
         let anchor_uuid = rows[cut].uuid().to_string();

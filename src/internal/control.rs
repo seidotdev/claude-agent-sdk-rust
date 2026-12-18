@@ -415,7 +415,8 @@ fn matching_control_response<'a>(
 
 /// Turn a `control_response.response` object into the request's result:
 /// a `subtype` other than `"success"` fails as TS `Query.request` does
-/// (message `Error(h.error)`, `errorCode` and `refusalCause` through `cU`);
+/// (message `Error(h.error)`, `errorCode` and `refusalCause` through `cU`,
+/// and its `_n` `telemetryMessage` and `errorClass`);
 /// `"success"` succeeds with the inner `response` object (`{}` when absent
 /// or not an object).
 pub(crate) fn parse_control_response(
@@ -432,6 +433,11 @@ pub(crate) fn parse_control_response(
                 .unwrap_or_default(),
             error_code: crate::error::cli_code(response.get("error_code")),
             refusal_cause: crate::error::cli_code(response.get("refusal_cause")),
+            metadata: crate::error::ErrorMetadata::new(
+                format!("Claude Code control request failed ({subtype})"),
+                "control_request_failed",
+            )
+            .boxed(),
         });
     }
     Ok(response

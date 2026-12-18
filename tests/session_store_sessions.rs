@@ -256,6 +256,39 @@ async fn mutates_store_session_metadata_and_delete() {
         .unwrap()
         .is_none());
 
+    // An id that is not a UUID: TS `Ee`, with each function's
+    // `telemetryMessage`.
+    let bad = "not-a-uuid";
+    for (error, telemetry) in [
+        (
+            rename_session_via_store(&handle, bad, "x", dir)
+                .await
+                .unwrap_err(),
+            "renameSession: invalid sessionId (must be a UUID)",
+        ),
+        (
+            tag_session_via_store(&handle, bad, None, dir)
+                .await
+                .unwrap_err(),
+            "tagSession: invalid sessionId (must be a UUID)",
+        ),
+        (
+            delete_session_via_store(&handle, bad, dir)
+                .await
+                .unwrap_err(),
+            "deleteSession: invalid sessionId (must be a UUID)",
+        ),
+        (
+            fork_session_via_store(&handle, bad, dir, None, None)
+                .await
+                .unwrap_err(),
+            "forkSession: invalid sessionId (must be a UUID)",
+        ),
+    ] {
+        assert_eq!(error.to_string(), "Invalid sessionId: not-a-uuid");
+        assert_eq!(error.telemetry_message(), Some(telemetry));
+    }
+
     let _ = tokio::fs::remove_dir_all(cwd).await;
 }
 

@@ -446,6 +446,12 @@ async fn control_error_response_fails_the_request_with_its_text() {
     match result.unwrap_err() {
         error @ ClaudeSDKError::ControlRequest { .. } => {
             assert_eq!(error.to_string(), "no such task");
+            // TS `Query.request`'s `_n` fields, from node on the same answer.
+            assert_eq!(error.error_class(), Some("control_request_failed"));
+            assert_eq!(
+                error.telemetry_message(),
+                Some("Claude Code control request failed (stop_task)")
+            );
             let ClaudeSDKError::ControlRequest {
                 subtype,
                 error_code,
@@ -843,6 +849,12 @@ async fn process_error_after_error_result_becomes_result_error() {
     let error = items[1].as_ref().unwrap_err();
     assert!(error.is_process_error());
     assert_eq!(error.exit_code(), Some(1));
+    // TS `readMessages`' `_n` fields.
+    assert_eq!(error.error_class(), Some("error_result"));
+    assert_eq!(
+        error.telemetry_message(),
+        Some("Claude Code returned an error result")
+    );
     let result_error = error.as_result_error().expect("ResultError");
     assert_eq!(
         result_error.message,
