@@ -49,6 +49,25 @@ fn wrapper_variants_display_the_bare_message() {
         ClaudeSDKError::from(ProcessError::new("Command failed", Some(2), "")).to_string(),
         "Command failed"
     );
+    // TS throws these as plain `Error(message)`: no category prefix.
+    assert_eq!(
+        ClaudeSDKError::Session("Invalid sessionId: x".into()).to_string(),
+        "Invalid sessionId: x"
+    );
+    assert_eq!(
+        ClaudeSDKError::from(std::io::Error::other("Session x not found")).to_string(),
+        "Session x not found"
+    );
+    assert_eq!(
+        ClaudeSDKError::ControlRequest {
+            subtype: "reload_plugins".into(),
+            message: "busy".into(),
+            error_code: Some("reload_plugins_busy".into()),
+            refusal_cause: None,
+        }
+        .to_string(),
+        "busy"
+    );
 }
 
 #[test]
@@ -115,9 +134,10 @@ fn result_error_extracts_typed_attributes_from_payload() {
     assert_eq!(error.session_id.as_deref(), Some("sess-1"));
     assert_eq!(error.exit_code, Some(1));
     assert_eq!(error.data["is_error"], true);
+    // As TS: the message alone, without the exit code.
     assert_eq!(
         error.to_string(),
-        "Claude Code returned an error result: first; second (exit code: 1)"
+        "Claude Code returned an error result: first; second"
     );
 
     // ResultError is-a ProcessError upstream.

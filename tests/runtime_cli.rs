@@ -66,7 +66,7 @@ async fn error_result_then_exit_raises_result_error() {
     let (dir, script) = fake_cli(
         r#"answer_init
 read -r prompt
-printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":true,"total_cost_usd":0,"num_turns":1,"session_id":"s","errors":[],"result":"API Error: 529 overloaded","api_error_status":529,"terminal_reason":"api_error"}\n'
+printf '{"type":"result","subtype":"success","duration_ms":1,"duration_api_ms":1,"is_error":true,"total_cost_usd":0,"num_turns":1,"session_id":"s","result":"API Error: 529 overloaded","api_error_status":529,"terminal_reason":"api_error"}\n'
 exit 1
 "#,
     );

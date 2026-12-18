@@ -437,7 +437,7 @@ impl Shared {
             error
         };
         if self.reader_done.load(Ordering::SeqCst) {
-            return Err(fail(ended_before_response(&subtype)));
+            return Err(fail(query_closed_error()));
         }
         let mut data = serde_json::to_vec(&control_request_payload(&request_id, request))
             .map_err(|e| fail(e.into()))?;
@@ -478,7 +478,7 @@ impl Shared {
             }
             match response.await {
                 Ok(result) => result,
-                Err(_) => Err(ended_before_response(&subtype)),
+                Err(_) => Err(query_closed_error()),
             }
         };
         match timeout {
@@ -676,8 +676,7 @@ impl Shared {
             if let Some(error) = error {
                 let _ = request.tx.send(Err(clone_error(error)));
             }
-            // Dropping the sender fails the request with "ended before
-            // response".
+            // Dropping the sender fails the request with TS `uU`.
         }
     }
 
@@ -743,8 +742,9 @@ impl Drop for CancelOnDrop<'_> {
     }
 }
 
-fn ended_before_response(subtype: &str) -> ClaudeSDKError {
-    CLIConnectionError::new(format!("control request ended before response: {subtype}")).into()
+/// TS `uU`: a control request that the closed session never answered.
+pub(crate) fn query_closed_error() -> ClaudeSDKError {
+    CLIConnectionError::new("Query closed before response received").into()
 }
 
 /// A control request written (or queued) whose response is still owed.
@@ -1472,9 +1472,14 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
             cli_path: e.cli_path.clone(),
         }
         .into(),
-        ClaudeSDKError::Process(e) => {
-            ProcessError::new(e.message.clone(), e.exit_code, e.stderr.clone()).into()
+        ClaudeSDKError::Process(e) => ProcessError {
+            message: e.message.clone(),
+            exit_code: e.exit_code,
+            stderr: e.stderr.clone(),
+            signal: e.signal.clone(),
+            resume_failed: e.resume_failed,
         }
+        .into(),
         ClaudeSDKError::Result(e) => ClaudeSDKError::Result(e.clone()),
         ClaudeSDKError::CLIJSONDecode(e) => {
             CLIJSONDecodeError::new(e.line.clone(), e.original_error.to_string()).into()
@@ -1493,10 +1498,12 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
             subtype,
             message,
             error_code,
+            refusal_cause,
         } => ClaudeSDKError::ControlRequest {
             subtype: subtype.clone(),
             message: message.clone(),
             error_code: error_code.clone(),
+            refusal_cause: refusal_cause.clone(),
         },
         ClaudeSDKError::Other(m) => ClaudeSDKError::Other(m.clone()),
     }

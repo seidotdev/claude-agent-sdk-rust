@@ -105,8 +105,8 @@ pub(crate) fn stream_events_from_message(
             stream_events_from_api_event(&event.event, &event.session_id)
         }
         ClaudeOutput::Result(result) if result.is_error => vec![StreamEvent::Error(
-            // The same text selection as the ResultError raised after an
-            // error result (errors, then result, then subtype, then status).
+            // A text in every case (errors, then result, then subtype, then
+            // status); the ResultError uses TS's, which can be absent.
             serde_json::to_value(output)
                 .ok()
                 .and_then(|value| value.as_object().map(error_result_text))

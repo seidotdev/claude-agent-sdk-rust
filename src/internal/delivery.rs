@@ -132,7 +132,7 @@ impl Delivered {
         let applied = |key: &str| response.get(key).and_then(serde_json::Value::as_bool);
         if self.settings && applied("settings_applied") != Some(true) {
             return Err(CLIConnectionError::new(
-                "Claude Code did not confirm the settings sent in the initialize request, so the session was ended. Update Claude Code, check that no wrapper changes the launch flags or the initialize request, or use settings_delivery = Delivery::Argv.",
+                "Claude Code did not confirm the settings sent in the initialize request, so the session was ended and no further prompt was sent. For a cloud session, set settingsDelivery to 'argv', because a cloud session does not read them from that request. Otherwise update Claude Code if it is older than this Agent SDK, and check that no wrapper changes the launch flags or the initialize request.",
             )
             .into());
         }
@@ -140,13 +140,18 @@ impl Delivered {
             match applied("mcp_servers_applied") {
                 None => {
                     let (a, b, c) = MCP_SERVERS_MIN;
+                    let version = response
+                        .get("claude_code_version")
+                        .and_then(serde_json::Value::as_str)
+                        .map(|version| format!(" (version {version})"))
+                        .unwrap_or_default();
                     return Err(CLIConnectionError::new(format!(
-                        "This Claude Code is too old to read MCP servers from the initialize request, so the session was ended. Update it to {a}.{b}.{c} or newer, or use mcp_servers_delivery = Delivery::Argv."
+                        "This Claude Code{version} is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to {a}.{b}.{c} or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them."
                     ))
                     .into());
                 }
                 Some(false) if first => tracing::warn!(
-                    "Claude Code reported that it did not load the MCP servers sent in the initialize request, so this session may be running without them; check that no wrapper removes --await-initialize from the launch."
+                    "Claude Code reported that it did not load the MCP servers sent in the initialize request, so this session may be running without them. A cloud session never starts them; otherwise check that no wrapper removes --await-initialize from the launch."
                 ),
                 Some(_) => {}
             }

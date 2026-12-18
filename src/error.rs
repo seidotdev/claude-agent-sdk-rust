@@ -4,8 +4,8 @@ type JsonMap = serde_json::Map<String, serde_json::Value>;
 
 /// Base error type for SDK-specific failures.
 ///
-/// `Display` of the wrapper variants is the wrapped error's own message
-/// (the bare message, with no category prefix).
+/// `Display` of every variant is the bare message, as TS's `Error.message`,
+/// with no category prefix.
 #[derive(Debug, Error)]
 pub enum ClaudeSDKError {
     #[error(transparent)]
@@ -31,27 +31,30 @@ pub enum ClaudeSDKError {
     #[error(transparent)]
     MessageParse(#[from] MessageParseError),
 
-    #[error("IO error: {0}")]
+    #[error(transparent)]
     IO(#[from] std::io::Error),
 
-    #[error("Serialization error: {0}")]
+    #[error(transparent)]
     Serialization(#[from] serde_json::Error),
 
-    #[error("Session error: {0}")]
+    #[error("{0}")]
     Session(String),
 
-    #[error("MCP error: {0}")]
+    #[error("{0}")]
     MCP(String),
 
-    /// A control request failed: the CLI answered `subtype: "error"`, or the
-    /// SDK could not answer one the CLI sent. `error_code` is the CLI's
-    /// machine-readable `error_code` (TS `errorCode`), such as
-    /// `reload_plugins_busy`.
-    #[error("Control request error: {subtype} - {message}")]
+    /// A control request the SDK sent failed: the CLI answered with a
+    /// `subtype` other than `"success"`. `Display` is `message` alone,
+    /// the CLI's `error` text (TS `Error(h.error)`). `error_code` and
+    /// `refusal_cause` are the CLI's `error_code` and `refusal_cause` (TS
+    /// `errorCode`, `refusalCause`), such as `reload_plugins_busy`, kept only
+    /// when they match TS `cU` (`^[a-z][a-z0-9_]{0,63}$`).
+    #[error("{message}")]
     ControlRequest {
         subtype: String,
         message: String,
         error_code: Option<String>,
+        refusal_cause: Option<String>,
     },
 
     #[error("{0}")]
@@ -190,10 +193,17 @@ impl CLINotFoundError {
 #[derive(Debug)]
 pub struct ProcessError {
     pub message: String,
+    /// TS `exitCode`.
     pub exit_code: Option<i32>,
     /// The tail of the CLI's stderr the message shows (redacted, at most
-    /// 2048 UTF-16 code units), or empty.
+    /// 2048 UTF-16 code units), or empty (TS `stderrTail`).
     pub stderr: String,
+    /// The signal that ended the CLI (TS `signal`): its name when it matches
+    /// `^SIG[A-Z0-9]{1,8}$`, else `"unknown"`; `None` for an exit code.
+    pub signal: Option<String>,
+    /// TS `resumeFailed`: the last `result` before the failure carried
+    /// `resume_failed: true`.
+    pub resume_failed: bool,
 }
 
 impl std::fmt::Display for ProcessError {
@@ -214,6 +224,8 @@ impl ProcessError {
             message: message.into(),
             exit_code,
             stderr: stderr.into(),
+            signal: None,
+            resume_failed: false,
         }
     }
 }
@@ -243,10 +255,11 @@ pub(crate) fn normalize_result_errors(raw: Option<&serde_json::Value>) -> Vec<St
     }
 }
 
-/// Pick the most informative text from a `result` frame with `is_error`:
-/// normalized `errors`
-/// joined with `"; "`, then the trimmed `result`, then a non-`"success"`
-/// `subtype`, then `"API error (HTTP {status})"`, else `"unknown error"`.
+/// Pick a text for a `result` frame with `is_error` that always has one:
+/// normalized `errors` joined with `"; "`, then the trimmed `result`, then a
+/// non-`"success"` `subtype`, then `"API error (HTTP {status})"`, else
+/// `"unknown error"`. Only for the Rust-only `StreamEvent::Error` of
+/// `client_stream`; [`ResultError`] uses TS's text.
 pub(crate) fn error_result_text(data: &JsonMap) -> String {
     let errors = normalize_result_errors(data.get("errors"));
     if !errors.is_empty() {
@@ -270,18 +283,59 @@ pub(crate) fn error_result_text(data: &JsonMap) -> String {
     }
 }
 
+/// TS `ph.readMessages`' text of a `result` frame, or `None` where TS
+/// records no error result: only a truthy `is_error` has one; a `"success"`
+/// result without an `errors` key gives a truthy `result` as `String(result)`,
+/// any other the JS-trimmed, non-empty `errors` joined with `"; "` when that
+/// is not empty. TS throws a `TypeError` on an `errors` that is not an array
+/// of strings; here non-string entries are skipped and a non-array is none.
+pub(crate) fn ts_error_result_text(data: &JsonMap) -> Option<String> {
+    use crate::sessions::js::{to_string, truthy};
+    if !truthy(data.get("is_error")) {
+        return None;
+    }
+    if data.get("subtype").and_then(|v| v.as_str()) == Some("success")
+        && !data.contains_key("errors")
+    {
+        let result = data.get("result");
+        return truthy(result).then(|| to_string(result));
+    }
+    let text = match data.get("errors") {
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.as_str())
+            .map(crate::sessions::prompt::js_trim)
+            .filter(|item| !item.is_empty())
+            .collect::<Vec<_>>()
+            .join("; "),
+        _ => String::new(),
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+/// TS `cU`: a CLI code (`error_code`, `refusal_cause`) is kept only when it
+/// is a string matching `^[a-z][a-z0-9_]{0,63}$`.
+pub(crate) fn cli_code(value: Option<&serde_json::Value>) -> Option<String> {
+    let text = value?.as_str()?;
+    let mut chars = text.chars();
+    (chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && text.len() <= 64
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+    .then(|| text.to_string())
+}
+
 /// Raised when the CLI exits after reporting a terminal error result.
 ///
 /// The CLI ends a failed run by emitting a `result` message with
-/// `is_error: true` and then exiting non-zero. This replaces the bare
-/// "exit code 1" [`ProcessError`] for that case and carries the result's
+/// `is_error: true` and then exiting non-zero. As TS `ph.readMessages`, the
+/// error that ends the reader is replaced by this one, with message
+/// `"Claude Code returned an error result: {text}"` and the result's
 /// payload, so callers can branch on *why* the run failed (e.g.
 /// `terminal_reason == Some("api_error")`, `subtype == Some("error_max_turns")`).
 ///
-/// Upstream it subclasses `ProcessError`: use
-/// [`ClaudeSDKError::is_process_error`] / [`ClaudeSDKError::exit_code`] to
-/// handle both. `Display` is `"{message} (exit code: N)"`; stderr is
-/// deliberately not carried over.
+/// Use [`ClaudeSDKError::is_process_error`] / [`ClaudeSDKError::exit_code`]
+/// to handle it with [`ProcessError`]. `Display` is the message alone, as
+/// TS; stderr is not carried over.
 #[derive(Debug, Clone)]
 pub struct ResultError {
     pub message: String,
@@ -300,17 +354,26 @@ pub struct ResultError {
     pub terminal_reason: Option<String>,
     /// Session the result belongs to, if reported.
     pub session_id: Option<String>,
-    /// Exit code of the CLI process.
+    /// Exit code of the CLI process, when the replaced error had one.
     pub exit_code: Option<i32>,
+    /// TS `apiError`: the result's `api_error`, on a `"success"` result only.
+    pub api_error: Option<serde_json::Value>,
+    /// TS `apiErrorCode`: the result's `api_error_code`, on a `"success"`
+    /// result only.
+    pub api_error_code: Option<serde_json::Value>,
+    /// TS `startupFailureReason`: the last result's `startup_failure_reason`
+    /// when it is a string and the result is an error.
+    pub startup_failure_reason: Option<String>,
+    /// TS `startupFailureLabelLength`: the last result's
+    /// `startup_failure_label_length`, as sent.
+    pub startup_failure_label_length: Option<serde_json::Value>,
+    /// TS `resumeFailed`: the last result carried `resume_failed: true`.
+    pub resume_failed: bool,
 }
 
 impl std::fmt::Display for ResultError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)?;
-        if let Some(code) = self.exit_code {
-            write!(f, " (exit code: {code})")?;
-        }
-        Ok(())
+        f.write_str(&self.message)
     }
 }
 
@@ -318,13 +381,16 @@ impl std::error::Error for ResultError {}
 
 impl ResultError {
     /// Build a result error from a message and a raw `result` payload, reading
-    /// each typed attribute only when it has the expected JSON type.
+    /// each typed attribute only when it has the expected JSON type, and the
+    /// TS fields as TS reads them from that payload.
     pub fn new(message: impl Into<String>, data: JsonMap, exit_code: Option<i32>) -> Self {
         let string = |key: &str| {
             data.get(key)
                 .and_then(|value| value.as_str())
                 .map(ToString::to_string)
         };
+        let success = data.get("subtype").and_then(|v| v.as_str()) == Some("success");
+        let is_error = crate::sessions::js::truthy(data.get("is_error"));
         Self {
             message: message.into(),
             subtype: string("subtype"),
@@ -336,33 +402,38 @@ impl ResultError {
             terminal_reason: string("terminal_reason"),
             session_id: string("session_id"),
             exit_code,
+            api_error: data.get("api_error").filter(|_| success).cloned(),
+            api_error_code: data.get("api_error_code").filter(|_| success).cloned(),
+            startup_failure_reason: string("startup_failure_reason").filter(|_| is_error),
+            startup_failure_label_length: data.get("startup_failure_label_length").cloned(),
+            resume_failed: data.get("resume_failed") == Some(&serde_json::Value::Bool(true)),
             data,
         }
     }
-
-    /// Build the error raised in place of the trailing [`ProcessError`] after
-    /// an `is_error` result frame (message
-    /// `"Claude Code returned an error result: {text}"`).
-    pub(crate) fn from_error_result(data: &JsonMap, exit_code: Option<i32>) -> Self {
-        Self::new(
-            format!(
-                "Claude Code returned an error result: {}",
-                error_result_text(data)
-            ),
-            data.clone(),
-            exit_code,
-        )
-    }
 }
 
-/// Tracks the most recent `result` frame with `is_error: true` so the
-/// trailing [`ProcessError`] can be replaced by a [`ResultError`].
+/// An error result TS `ph.readMessages` recorded: its text and frame.
+#[derive(Debug, Clone)]
+struct RecordedErrorResult {
+    text: String,
+    frame: JsonMap,
+}
+
+/// TS `ph.readMessages`' error-result bookkeeping (`lastErrorResult`,
+/// `errorBeforeModelLessTurns`, `modelLessTurnEnded`, `resumeFailed`, the
+/// startup-failure fields), so the error that ends the reader can be
+/// replaced by a [`ResultError`].
 ///
-/// Feed every non-control message to [`ErrorResultTracker::observe`]; pass
-/// the transport's terminal error through [`ErrorResultTracker::replace`].
+/// Feed every stdout message to [`ErrorResultTracker::observe`]; pass the
+/// reader's terminal error through [`ErrorResultTracker::replace`].
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ErrorResultTracker {
-    last_error_result: Option<JsonMap>,
+    last_error_result: Option<RecordedErrorResult>,
+    startup_failure_reason: Option<String>,
+    startup_failure_label_length: Option<serde_json::Value>,
+    resume_failed: bool,
+    model_less_turn_ended: bool,
+    error_before_model_less_turns: Option<RecordedErrorResult>,
 }
 
 impl ErrorResultTracker {
@@ -370,50 +441,116 @@ impl ErrorResultTracker {
         Self::default()
     }
 
-    /// Record a raw stdout message. A result sets (is_error) or clears the
-    /// remembered payload; any other message except `system` /
-    /// `session_state_changed` clears it. Control frames and
-    /// `transcript_mirror` frames are ignored (they are routed before this
-    /// bookkeeping).
+    /// Record a raw stdout message as TS `ph.readMessages` does. Frames TS
+    /// consumes before its bookkeeping (control frames, `keep_alive`,
+    /// `transcript_mirror`, `post_turn_summary`/`task_summary`/
+    /// `session_metadata`, `active_goal`, `autocompact_state`) and
+    /// `session_state_changed`, `session_writes_lost`, a `ui_*` frame with
+    /// `op` and `plugin_install` keep the state; a `result` sets it; any
+    /// other message clears the last error result.
     pub(crate) fn observe(&mut self, message: &serde_json::Value) {
+        use crate::sessions::js::{to_string, truthy};
         let msg_type = message.get("type").and_then(|value| value.as_str());
-        match msg_type {
+        let subtype = message.get("subtype");
+        let subtype_is = |name: &str| subtype.and_then(|v| v.as_str()) == Some(name);
+        let system = msg_type == Some("system");
+        if matches!(
+            msg_type,
             Some(
                 "control_response"
-                | "control_request"
-                | "control_cancel_request"
-                | "transcript_mirror",
-            ) => {}
-            Some("result") => {
-                let is_error =
-                    message.get("is_error").and_then(|value| value.as_bool()) == Some(true);
-                self.last_error_result = if is_error {
-                    message.as_object().cloned()
-                } else {
-                    None
-                };
+                    | "control_request"
+                    | "control_cancel_request"
+                    | "keep_alive"
+                    | "transcript_mirror"
+                    | "active_goal"
+                    | "autocompact_state"
+            )
+        ) || (system
+            && (subtype_is("post_turn_summary")
+                || subtype_is("task_summary")
+                || subtype_is("session_metadata")))
+        {
+            return;
+        }
+        if msg_type == Some("result") {
+            let Some(frame) = message.as_object() else {
+                return;
+            };
+            let is_error = truthy(message.get("is_error"));
+            self.last_error_result = ts_error_result_text(frame).map(|text| RecordedErrorResult {
+                text,
+                frame: frame.clone(),
+            });
+            self.startup_failure_reason = message
+                .get("startup_failure_reason")
+                .and_then(|v| v.as_str())
+                .filter(|_| is_error)
+                .map(ToString::to_string);
+            self.startup_failure_label_length =
+                message.get("startup_failure_label_length").cloned();
+            self.resume_failed =
+                message.get("resume_failed") == Some(&serde_json::Value::Bool(true));
+            self.model_less_turn_ended = subtype_is("success")
+                && !is_error
+                && message.get("num_turns").and_then(|v| v.as_f64()) == Some(0.0)
+                && message.get("result").and_then(|v| v.as_str()) == Some("");
+            if !self.model_less_turn_ended {
+                self.error_before_model_less_turns = self.last_error_result.clone();
             }
-            Some("system")
-                if message.get("subtype").and_then(|value| value.as_str())
-                    == Some("session_state_changed") => {}
-            _ => self.last_error_result = None,
+            return;
+        }
+        if system
+            && (subtype_is("session_state_changed")
+                || subtype_is("session_writes_lost")
+                || (to_string(subtype).starts_with("ui_") && message.get("op").is_some())
+                || subtype_is("plugin_install"))
+        {
+            return;
+        }
+        self.last_error_result = None;
+        self.startup_failure_reason = None;
+        self.startup_failure_label_length = None;
+        if system && subtype_is("init") {
+            self.model_less_turn_ended = false;
+        } else if if system {
+            subtype_is("compact_boundary")
+        } else {
+            msg_type != Some("rate_limit_event")
+                && message
+                    .get("parent_tool_use_id")
+                    .is_none_or(serde_json::Value::is_null)
+        } {
+            self.error_before_model_less_turns = None;
+            self.model_less_turn_ended = false;
         }
     }
 
-    /// The remembered error result payload, if any.
-    #[cfg(test)]
-    pub(crate) fn last_error_result(&self) -> Option<&JsonMap> {
-        self.last_error_result.as_ref()
-    }
-
-    /// Replace a [`ClaudeSDKError::Process`] with a [`ClaudeSDKError::Result`]
-    /// when an error result is remembered; other errors pass through.
+    /// TS `ph.readMessages`' catch and `setError`: with a recorded error
+    /// result (the last one, or the one before model-less turns), any error
+    /// becomes a [`ClaudeSDKError::Result`]; otherwise a
+    /// [`ClaudeSDKError::Process`] gets `resume_failed`.
     pub(crate) fn replace(&self, error: ClaudeSDKError) -> ClaudeSDKError {
-        match (error, &self.last_error_result) {
-            (ClaudeSDKError::Process(process), Some(data)) => {
-                ClaudeSDKError::from(ResultError::from_error_result(data, process.exit_code))
+        let recorded = self.last_error_result.as_ref().or(self
+            .error_before_model_less_turns
+            .as_ref()
+            .filter(|_| self.model_less_turn_ended));
+        match (recorded, error) {
+            (Some(recorded), error) => {
+                let mut result = ResultError::new(
+                    format!("Claude Code returned an error result: {}", recorded.text),
+                    recorded.frame.clone(),
+                    error.exit_code(),
+                );
+                result.startup_failure_reason = self.startup_failure_reason.clone();
+                result.startup_failure_label_length = self.startup_failure_label_length.clone();
+                result.resume_failed = self.resume_failed;
+                result.into()
             }
-            (error, _) => error,
+            (None, ClaudeSDKError::Process(mut process)) => {
+                process.resume_failed = self.resume_failed;
+                ClaudeSDKError::Process(process)
+            }
+            (None, error) => error,
         }
     }
 }
@@ -524,54 +661,111 @@ mod tests {
         assert_eq!(error_result_text(&map(json!({"errors": "bare"}))), "bare");
     }
 
-    #[test]
-    fn tracker_replaces_trailing_process_error_after_error_result() {
+    /// Feed `frames`, then end the reader with `error`.
+    fn ended(frames: &[serde_json::Value], error: ClaudeSDKError) -> ClaudeSDKError {
         let mut tracker = ErrorResultTracker::new();
-        tracker.observe(&json!({
-            "type": "result", "subtype": "error_max_turns", "is_error": true,
-            "errors": ["Reached max turns"], "session_id": "s"
-        }));
-        // Control frames and the post-turn session state marker keep it.
-        tracker.observe(&json!({"type": "control_request", "request_id": "1"}));
-        tracker.observe(
-            &json!({"type": "system", "subtype": "session_state_changed", "state": "idle"}),
-        );
-        let replaced = tracker.replace(ClaudeSDKError::Process(ProcessError::new(
-            "Claude Code process exited with error",
-            Some(1),
-            "stderr text",
-        )));
-        match replaced {
-            ClaudeSDKError::Result(err) => {
-                assert_eq!(
-                    err.to_string(),
-                    "Claude Code returned an error result: Reached max turns (exit code: 1)"
-                );
-                assert_eq!(err.subtype.as_deref(), Some("error_max_turns"));
-                assert_eq!(err.session_id.as_deref(), Some("s"));
-            }
-            other => panic!("expected ResultError, got {other:?}"),
+        for frame in frames {
+            tracker.observe(frame);
         }
-        // Non-process errors pass through untouched.
+        tracker.replace(error)
+    }
+
+    fn exit_1() -> ClaudeSDKError {
+        ClaudeSDKError::Process(ProcessError::new("P", Some(1), "stderr text"))
+    }
+
+    // Expected values come from TS `ph.readMessages` run in node on the same
+    // frames.
+    #[test]
+    fn error_result_replaces_the_reader_error_as_ts() {
+        let error_result = json!({"type": "result", "subtype": "error_max_turns",
+            "is_error": true, "errors": [" Reached max turns ", ""], "session_id": "s"});
+        // Frames TS keeps the error result across.
+        let kept = [
+            error_result.clone(),
+            json!({"type": "control_request"}),
+            json!({"type": "system", "subtype": "session_state_changed"}),
+            json!({"type": "system", "subtype": "plugin_install"}),
+            json!({"type": "system", "subtype": "ui_copy", "op": 1}),
+            json!({"type": "active_goal"}),
+        ];
+        for error in [exit_1(), ClaudeSDKError::Other("router".into())] {
+            let exit_code = error.exit_code();
+            match ended(&kept, error) {
+                ClaudeSDKError::Result(err) => {
+                    assert_eq!(
+                        err.to_string(),
+                        "Claude Code returned an error result: Reached max turns"
+                    );
+                    assert_eq!(err.exit_code, exit_code);
+                    assert_eq!(err.subtype.as_deref(), Some("error_max_turns"));
+                    assert_eq!(err.session_id.as_deref(), Some("s"));
+                    assert!(!err.resume_failed);
+                }
+                other => panic!("expected ResultError, got {other:?}"),
+            }
+        }
+        // A sub-agent message and a `ui_*` frame without `op` clear it.
+        for clearing in [
+            json!({"type": "assistant", "parent_tool_use_id": "toolu_1"}),
+            json!({"type": "system", "subtype": "ui_copy"}),
+        ] {
+            let frames = [error_result.clone(), clearing];
+            assert!(matches!(
+                ended(&frames, exit_1()),
+                ClaudeSDKError::Process(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn model_less_turns_keep_the_error_before_them_until_a_main_message() {
+        let mut frames = vec![
+            json!({"type": "result", "subtype": "error_during_execution",
+                "is_error": true, "errors": ["first"]}),
+            json!({"type": "result", "subtype": "success", "is_error": false,
+                "num_turns": 0, "result": ""}),
+            json!({"type": "rate_limit_event"}),
+            json!({"type": "assistant", "parent_tool_use_id": "toolu_1"}),
+        ];
+        assert_eq!(
+            ended(&frames, exit_1()).to_string(),
+            "Claude Code returned an error result: first"
+        );
+        frames.push(json!({"type": "user", "parent_tool_use_id": null}));
         assert!(matches!(
-            tracker.replace(ClaudeSDKError::Other("x".into())),
-            ClaudeSDKError::Other(_)
+            ended(&frames, exit_1()),
+            ClaudeSDKError::Process(_)
         ));
     }
 
     #[test]
-    fn tracker_clears_on_success_result_and_other_messages() {
-        let mut tracker = ErrorResultTracker::new();
-        tracker.observe(&json!({"type": "result", "is_error": true}));
-        tracker.observe(&json!({"type": "result", "is_error": false}));
-        assert!(tracker.last_error_result().is_none());
+    fn success_error_result_carries_its_raw_text_and_ts_fields() {
+        let frames = [
+            json!({"type": "result", "subtype": "success", "is_error": true,
+            "result": " API Error: 529 ", "api_error": {"type": "overloaded"},
+            "api_error_code": null, "startup_failure_reason": "x",
+            "startup_failure_label_length": 3, "resume_failed": true}),
+        ];
+        let ClaudeSDKError::Result(err) = ended(&frames, exit_1()) else {
+            panic!("expected ResultError");
+        };
+        assert_eq!(
+            err.message,
+            "Claude Code returned an error result:  API Error: 529 "
+        );
+        assert_eq!(err.api_error, Some(json!({"type": "overloaded"})));
+        assert_eq!(err.api_error_code, Some(serde_json::Value::Null));
+        assert_eq!(err.startup_failure_reason.as_deref(), Some("x"));
+        assert_eq!(err.startup_failure_label_length, Some(json!(3)));
+        assert!(err.resume_failed);
 
-        tracker.observe(&json!({"type": "result", "is_error": true}));
-        tracker.observe(&json!({"type": "assistant", "message": {}}));
-        assert!(tracker.last_error_result().is_none());
-        assert!(matches!(
-            tracker.replace(ClaudeSDKError::Process(ProcessError::new("p", Some(1), ""))),
-            ClaudeSDKError::Process(_)
-        ));
+        // Blank `errors`: no error result, but the exit error is marked.
+        let frames = [json!({"type": "result", "subtype": "error_max_turns",
+            "is_error": true, "errors": ["  "], "resume_failed": true})];
+        match ended(&frames, exit_1()) {
+            ClaudeSDKError::Process(err) => assert!(err.resume_failed),
+            other => panic!("expected ProcessError, got {other:?}"),
+        }
     }
 }

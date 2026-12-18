@@ -325,7 +325,7 @@ async fn query_raises_result_error_after_an_error_result() {
         ClaudeSDKError::Result(error) => {
             assert_eq!(
                 error.to_string(),
-                "Claude Code returned an error result: Reached maximum number of turns (3) (exit code: 1)"
+                "Claude Code returned an error result: Reached maximum number of turns (3)"
             );
             assert_eq!(error.data["subtype"], "error_max_turns");
         }
@@ -354,7 +354,8 @@ async fn initialize_failure_closes_the_transport() {
     let err = query_messages_with_transport("hi", None, transport.boxed())
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("initialize"), "{err}");
+    // TS `uU`: the pending initialize is rejected when the output ends.
+    assert_eq!(err.to_string(), "Query closed before response received");
     assert!(transport.lock().closed);
 }
 

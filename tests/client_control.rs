@@ -387,20 +387,28 @@ async fn control_error_response_fails_the_request_with_its_text() {
                 "subtype": "error",
                 "request_id": id,
                 "error": "no such task",
-                "error_code": "no_task"
+                "error_code": "no_task",
+                // TS `cU` drops a code outside `^[a-z][a-z0-9_]{0,63}$`.
+                "refusal_cause": "Not-A-Code"
             }
         }));
     };
     let (result, ()) = tokio::join!(request, answer);
     match result.unwrap_err() {
-        ClaudeSDKError::ControlRequest {
-            subtype,
-            message,
-            error_code,
-        } => {
+        error @ ClaudeSDKError::ControlRequest { .. } => {
+            assert_eq!(error.to_string(), "no such task");
+            let ClaudeSDKError::ControlRequest {
+                subtype,
+                error_code,
+                refusal_cause,
+                ..
+            } = error
+            else {
+                unreachable!()
+            };
             assert_eq!(subtype, "stop_task");
-            assert_eq!(message, "no such task");
             assert_eq!(error_code.as_deref(), Some("no_task"));
+            assert_eq!(refusal_cause, None);
         }
         other => panic!("unexpected {other:?}"),
     }
