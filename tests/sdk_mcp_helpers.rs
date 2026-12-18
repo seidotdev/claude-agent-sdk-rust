@@ -3,9 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sei_claude_agent_sdk::internal::sdk_mcp::{
-    answer_mcp_control_request, answer_mcp_message, build_input_schema,
-};
+use sei_claude_agent_sdk::internal::sdk_mcp::{answer_mcp_control_request, build_input_schema};
 use sei_claude_agent_sdk::mcp::{
     async_tool, async_tool_with_annotations, SdkMcpServer, SdkMcpToolResult,
 };
@@ -25,6 +23,17 @@ fn servers(server: SimpleMCPServer) -> HashMap<String, SimpleMCPServer> {
     HashMap::from([("srv".to_string(), server)])
 }
 
+/// The `mcp_message` control answer for `message` to `server_name`.
+async fn answer_mcp_message(
+    servers: &HashMap<String, SimpleMCPServer>,
+    server_name: &str,
+    message: &Value,
+) -> Result<Option<Value>, String> {
+    let request = json!({"subtype": "mcp_message", "server_name": server_name, "message": message});
+    let answer = answer_mcp_control_request(servers, request.as_object().unwrap()).await?;
+    Ok(answer.map(|answer| answer["mcp_response"].clone()))
+}
+
 async fn request(
     servers: &HashMap<String, SimpleMCPServer>,
     id: i64,
@@ -36,7 +45,9 @@ async fn request(
         "srv",
         &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
     )
-    .await;
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(response["jsonrpc"], "2.0");
     assert_eq!(response["id"], id);
     response
@@ -172,10 +183,11 @@ async fn async_tool_err_and_panic_are_error_results() {
 
 #[tokio::test]
 async fn unknown_tool_is_an_error_result() {
-    let servers = servers(create_sdk_mcp_server("srv", Vec::new()));
+    let known = tool("known", "Known", json!({}), |_| Ok(vec![]));
+    let servers = servers(create_sdk_mcp_server("srv", vec![known]));
     let result = call(&servers, "mystery", json!({})).await;
     assert_eq!(result["isError"], true);
-    assert_eq!(texts(&result), ["Tool 'mystery' not found"]);
+    assert_eq!(texts(&result), ["MCP error -32602: Tool mystery not found"]);
 }
 
 #[tokio::test]
@@ -213,7 +225,7 @@ async fn initialize_reports_server_info_capabilities_and_negotiates_version() {
         response["result"],
         json!({
             "protocolVersion": "2025-06-18",
-            "capabilities": {"experimental": {}, "tools": {"listChanged": false}},
+            "capabilities": {"tools": {}},
             "serverInfo": {"name": "hello", "version": "3.2.1"},
         })
     );
@@ -226,6 +238,23 @@ async fn initialize_reports_server_info_capabilities_and_negotiates_version() {
     )
     .await;
     assert_eq!(response["result"]["protocolVersion"], "2025-11-25");
+    let response = request(
+        &servers,
+        2,
+        "initialize",
+        json!({"protocolVersion": "2024-10-07", "capabilities": {}}),
+    )
+    .await;
+    assert_eq!(response["result"]["protocolVersion"], "2024-10-07");
+
+    // TS `McpServer` adds `listChanged: true` when the first tool registers.
+    let noop = tool("noop", "No-op", json!({}), |_| Ok(vec![]));
+    let servers = self::servers(create_sdk_mcp_server("srv", vec![noop]));
+    let response = request(&servers, 0, "initialize", json!({"capabilities": {}})).await;
+    assert_eq!(
+        response["result"]["capabilities"],
+        json!({"tools": {"listChanged": true}})
+    );
 }
 
 #[tokio::test]
@@ -260,70 +289,87 @@ async fn every_notification_is_acknowledged_without_a_jsonrpc_reply() {
         &json!({"jsonrpc": "2.0", "method": "notifications/progress"}),
     )
     .await;
-    assert_eq!(ack, json!({"jsonrpc": "2.0", "result": {}}));
+    assert_eq!(ack, Ok(Some(ack_response())));
+}
+
+/// TS `processControlRequest`'s answer to a message that is not a request.
+fn ack_response() -> Value {
+    json!({"jsonrpc": "2.0", "result": {}, "id": 0})
 }
 
 #[tokio::test]
-async fn control_request_for_a_notification_is_acknowledged() {
+async fn control_request_for_a_non_request_is_acknowledged() {
     let servers = servers(create_sdk_mcp_server("srv", Vec::new()));
-    let request = json!({
-        "subtype": "mcp_message",
-        "server_name": "srv",
-        "message": {"jsonrpc": "2.0", "method": "notifications/initialized"},
-    });
-    let response = answer_mcp_control_request(&servers, request.as_object().unwrap())
-        .await
-        .unwrap();
-    assert_eq!(
-        response,
-        json!({"mcp_response": {"jsonrpc": "2.0", "result": {}}})
-    );
-}
-
-#[tokio::test]
-async fn control_request_without_server_name_or_message_is_a_control_error() {
-    let servers = servers(create_sdk_mcp_server("srv", Vec::new()));
-    for request in [
-        json!({"subtype": "mcp_message", "message": {"jsonrpc": "2.0", "id": 1, "method": "ping"}}),
-        json!({"subtype": "mcp_message", "server_name": "srv"}),
-        json!({"subtype": "mcp_message", "server_name": "", "message": {"id": 1}}),
-        json!({"subtype": "mcp_message", "server_name": "srv", "message": {}}),
+    // A notification, a response, an object without method or id, a request
+    // with a null id, and an array: none is a TS request (`Ose`).
+    for message in [
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 5}),
+        json!({}),
+        json!({"jsonrpc": "2.0", "id": null, "method": "ping"}),
+        json!([]),
     ] {
-        let error = answer_mcp_control_request(&servers, request.as_object().unwrap())
+        let request = json!({"subtype": "mcp_message", "server_name": "srv", "message": message});
+        let response = answer_mcp_control_request(&servers, request.as_object().unwrap())
             .await
-            .unwrap_err();
-        assert_eq!(error, "Missing server_name or message for MCP request");
+            .unwrap();
+        assert_eq!(
+            response,
+            Some(json!({"mcp_response": ack_response()})),
+            "{message}"
+        );
     }
 }
 
 #[tokio::test]
-async fn unknown_server_and_method_are_jsonrpc_errors() {
+async fn mcp_message_control_errors_use_ts_texts() {
+    // Texts from TS `processControlRequest`; the `in` ones are V8's
+    // TypeError for `"method" in <primitive>` (node 26).
     let servers = servers(create_sdk_mcp_server("srv", Vec::new()));
-    let response = answer_mcp_message(
-        &servers,
-        "missing",
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
-    )
-    .await;
-    assert_eq!(
-        response,
-        json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "Server 'missing' not found"}})
-    );
+    for (request, expected) in [
+        (
+            json!({"message": {"jsonrpc": "2.0", "id": 1, "method": "ping"}}),
+            "SDK MCP server not found: undefined",
+        ),
+        (
+            json!({"server_name": "", "message": {"id": 1}}),
+            "SDK MCP server not found: ",
+        ),
+        (
+            json!({"server_name": "missing", "message": {"id": 1, "method": "ping"}}),
+            "SDK MCP server not found: missing",
+        ),
+        (
+            json!({"server_name": "srv"}),
+            "Cannot use 'in' operator to search for 'method' in undefined",
+        ),
+        (
+            json!({"server_name": "srv", "message": 1.5}),
+            "Cannot use 'in' operator to search for 'method' in 1.5",
+        ),
+        (
+            json!({"server_name": "srv", "message": "abc"}),
+            "Cannot use 'in' operator to search for 'method' in abc",
+        ),
+    ] {
+        let error = answer_mcp_control_request(&servers, request.as_object().unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(error, expected, "{request}");
+    }
+}
 
+#[tokio::test]
+async fn unknown_method_is_a_jsonrpc_error() {
+    let servers = servers(create_sdk_mcp_server("srv", Vec::new()));
     let response = request(&servers, 2, "resources/list", json!({})).await;
     assert_eq!(
         response["error"],
         json!({"code": -32601, "message": "Method not found"})
     );
-}
-
-#[tokio::test]
-async fn malformed_message_is_an_internal_error_and_the_server_survives() {
-    let servers = servers(create_sdk_mcp_server("srv", Vec::new()));
-    let response = answer_mcp_message(&servers, "srv", &json!({"jsonrpc": "2.0", "id": 5})).await;
-    assert_eq!(response["id"], 5);
-    assert_eq!(response["error"]["code"], -32603);
-    assert!(list_tools(&servers).await.is_empty());
+    // TS registers the tools handlers with the first tool.
+    let response = request(&servers, 3, "tools/list", json!({})).await;
+    assert_eq!(response["error"]["code"], -32601);
 }
 
 // --- tools/list wire format ---------------------------------------------------
@@ -501,13 +547,16 @@ async fn invalid_arguments_are_rejected_before_the_handler_runs() {
     let fine = call(&servers, "add", json!({"a": 1, "b": 2})).await;
 
     assert_eq!(missing["isError"], true);
+    // The prefix is TS `validateToolInput`'s McpError; the detail is this
+    // crate's JSON Schema validator's (TS has zod's).
     assert_eq!(
         texts(&missing),
-        ["Input validation error: \"b\" is a required property"]
+        ["MCP error -32602: Input validation error: Invalid arguments for tool add: \"b\" is a required property"]
     );
     assert_eq!(wrong_type["isError"], true);
     let message = &texts(&wrong_type)[0];
-    assert!(message.starts_with("Input validation error: "));
+    assert!(message
+        .starts_with("MCP error -32602: Input validation error: Invalid arguments for tool add: "));
     assert!(message.contains("\"two\""));
     assert_eq!(texts(&fine), ["3"]);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -529,7 +578,7 @@ async fn json_schema_constraints_are_enforced() {
     let too_short = call(&servers, "validate", json!({"name": "x"})).await;
     let ok = call(&servers, "validate", json!({"name": "xy"})).await;
     assert_eq!(too_short["isError"], true);
-    assert!(texts(&too_short)[0].starts_with("Input validation error: "));
+    assert!(texts(&too_short)[0].starts_with("MCP error -32602: Input validation error: "));
     assert_eq!(texts(&ok), ["OK"]);
 }
 
@@ -558,10 +607,10 @@ async fn missing_arguments_default_to_an_empty_object() {
     assert_eq!(texts(&response["result"]), ["{}"]);
 }
 
-// --- Content conversion -------------------------------------------------------
+// --- Content -------------------------------------------------------
 
 #[tokio::test]
-async fn content_is_converted() {
+async fn content_keeps_its_mcp_shape() {
     let mixed = tool("mixed", "Mixed content", json!({}), |_| {
         Ok(vec![
             MCPContent::text("Here is the document:"),
@@ -589,7 +638,6 @@ async fn content_is_converted() {
                 mime_type: Some("text/plain".to_string()),
                 text: Some("File contents here".to_string()),
             },
-            // Binary resources and audio are dropped.
             MCPContent::Resource {
                 uri: "file:///image.png".to_string(),
                 mime_type: Some("image/png".to_string()),
@@ -609,10 +657,16 @@ async fn content_is_converted() {
             "content": [
                 {"type": "text", "text": "Here is the document:"},
                 {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"},
-                {"type": "text", "text": "My Document\nhttps://example.com/doc.pdf\nA test document"},
-                {"type": "text", "text": "Report\nhttps://example.com/report"},
-                {"type": "text", "text": "Resource link"},
-                {"type": "text", "text": "File contents here"},
+                {"type": "resource_link", "uri": "https://example.com/doc.pdf",
+                 "name": "My Document", "description": "A test document"},
+                {"type": "resource_link", "uri": "https://example.com/report",
+                 "name": "Report", "mimeType": "text/html"},
+                {"type": "resource_link", "uri": ""},
+                {"type": "resource", "resource": {"uri": "file:///test.txt",
+                 "mimeType": "text/plain", "text": "File contents here"}},
+                {"type": "resource", "resource": {"uri": "file:///image.png",
+                 "mimeType": "image/png"}},
+                {"type": "audio", "data": "abc123", "mimeType": "audio/wav"},
             ],
             "isError": false,
         })
@@ -637,7 +691,7 @@ fn mcp_content_serde_uses_wire_names() {
 // --- Concurrency, cancellation, in-flight ids --------------------------------
 
 #[tokio::test]
-async fn cancelled_tool_call_is_ended_with_request_cancelled() {
+async fn cancelled_tool_call_ends_without_an_answer() {
     let started = Arc::new(tokio::sync::Notify::new());
     let finished = Arc::new(AtomicUsize::new(0));
     let (started_tx, finished_tx) = (Arc::clone(&started), Arc::clone(&finished));
@@ -671,10 +725,8 @@ async fn cancelled_tool_call_is_ended_with_request_cancelled() {
     .expect("cancellation ends the call");
 
     assert_eq!(ack, None);
-    assert_eq!(
-        response.unwrap(),
-        json!({"jsonrpc": "2.0", "id": 77, "error": {"code": -32800, "message": "Request cancelled"}})
-    );
+    // TS `Protocol` drops a cancelled request's answer.
+    assert_eq!(response, None);
     assert_eq!(finished.load(Ordering::SeqCst), 0);
     // The server carries on.
     let servers = servers(server);
@@ -800,8 +852,14 @@ async fn hand_built_server_is_served_verbatim() {
         failed["error"],
         json!({"code": -32603, "message": "cannot serve today"})
     );
-    let unanswered = request(&servers, 3, "silent", json!({})).await;
-    assert_eq!(unanswered["error"]["code"], -32800);
+    // TS leaves a request the server never answers unanswered.
+    let unanswered = answer_mcp_message(
+        &servers,
+        "srv",
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "silent"}),
+    )
+    .await;
+    assert_eq!(unanswered, Ok(None));
 
     let ack = answer_mcp_message(
         &servers,
@@ -809,7 +867,7 @@ async fn hand_built_server_is_served_verbatim() {
         &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
     )
     .await;
-    assert_eq!(ack, json!({"jsonrpc": "2.0", "result": {}}));
+    assert_eq!(ack, Ok(Some(ack_response())));
 }
 
 #[tokio::test]

@@ -461,9 +461,7 @@ pub async fn control_request_response(
             .await
             .map(Some)
             .map_err(|error| control_error_text(&error)),
-        "mcp_message" => answer_mcp_control_request_in(&callbacks.sdk_mcp_servers, &request)
-            .await
-            .map(Some),
+        "mcp_message" => answer_mcp_control_request_in(&callbacks.sdk_mcp_servers, &request).await,
         "elicitation" => {
             let options = ControlRequestOptions {
                 signal,
@@ -788,7 +786,6 @@ mod tests {
             Duration::from_secs(60)
         );
     }
-
 
     #[test]
     fn control_error_text_drops_sdk_prefixes() {

@@ -7,11 +7,10 @@ use sei_claude_agent_sdk::{
     ElicitationHookSpecificOutput, HookCallback, HookDecision, HookEffort, HookEvent, HookInput,
     HookJSONOutput, HookMatcher, HookOnFailure, HookPermissionDecision, HookSpecificOutput,
     MessageDisplayHookSpecificOutput, PermissionBehavior, PermissionDeniedHookSpecificOutput,
-    PermissionMode, PermissionResult, PermissionUpdate,
-    PermissionUpdateDestination, PermissionUpdateType, PostToolUseHookSpecificOutput,
-    PreModelSwitchHookSpecificOutput, PreToolUseHookSpecificOutput, SessionCronSummary,
-    SessionStartHookSpecificOutput, SkillsConfig, SyncHookJSONOutput,
-    UserPromptSubmitHookSpecificOutput, WorktreeCreateHookSpecificOutput,
+    PermissionMode, PermissionResult, PermissionUpdate, PermissionUpdateDestination,
+    PermissionUpdateType, PostToolUseHookSpecificOutput, PreModelSwitchHookSpecificOutput,
+    PreToolUseHookSpecificOutput, SessionCronSummary, SessionStartHookSpecificOutput, SkillsConfig,
+    SyncHookJSONOutput, UserPromptSubmitHookSpecificOutput, WorktreeCreateHookSpecificOutput,
 };
 use serde_json::json;
 
@@ -492,7 +491,6 @@ fn hook_json_output_uses_cli_keys() {
 }
 
 // --- permission updates ------------------------------------------------------
-
 
 #[test]
 fn permission_enums_round_trip_with_other_fallback() {

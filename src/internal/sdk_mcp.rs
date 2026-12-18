@@ -2,10 +2,11 @@
 //! control requests.
 //!
 //! Answers the CLI's `mcp_message` requests for in-process servers (TS
-//! `createSdkMcpServer`), as an MCP server does: `initialize` (with protocol-version negotiation), `ping`,
-//! `tools/list`, `tools/call` (input-schema validation, `isError` results,
-//! content conversion), notification acks, `notifications/cancelled`, and
-//! refusing a request id that is already in flight.
+//! `processControlRequest` and `createSdkMcpServer`, whose `McpServer` this
+//! follows): `initialize` (with protocol-version negotiation), `ping`,
+//! `tools/list`, `tools/call` (input-schema validation, `isError` results),
+//! notification acks, `notifications/cancelled`, and refusing a request id
+//! that is already in flight.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -18,13 +19,17 @@ use futures::future::{AbortHandle, Abortable};
 use futures::FutureExt;
 use serde_json::{json, Map, Value};
 
-/// Protocol revisions reachable via the `initialize` handshake (mcp
-/// `HANDSHAKE_PROTOCOL_VERSIONS`).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
-    &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+/// Protocol revisions `initialize` accepts (TS `fq`).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+    "2024-10-07",
+];
 
 /// What `initialize` answers when the client asks for a revision it does not
-/// support (mcp `LATEST_HANDSHAKE_VERSION`).
+/// support (TS `yD`).
 pub const LATEST_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// JSON-RPC "method not found".
@@ -33,11 +38,10 @@ pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 /// JSON-RPC "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
-/// The error a request cancelled by the client is ended with.
-pub const REQUEST_CANCELLED: i64 = -32800;
 
-/// Error text of a control request without `server_name` or `message`.
-pub const MISSING_SERVER_OR_MESSAGE: &str = "Missing server_name or message for MCP request";
+/// Error text of an `mcp_message` for a server that is not registered (TS
+/// `Ese`), followed by `: <server_name>`.
+pub const SDK_MCP_SERVER_NOT_FOUND: &str = "SDK MCP server not found";
 
 // ---------------------------------------------------------------------------
 // In-flight requests
@@ -88,79 +92,101 @@ fn is_valid_request_id(id: &Value) -> bool {
 /// and a call already running finishes on the server it started on.
 pub type SdkMcpTable = Arc<RwLock<HashMap<String, Arc<SimpleMCPServer>>>>;
 
-/// `(server_name, message)` of an `mcp_message` request, or the control
-/// error text when either is missing.
-fn mcp_request_parts(request: &Map<String, Value>) -> Result<(&str, &Value), String> {
-    let server_name = request
-        .get("server_name")
-        .and_then(|v| v.as_str())
-        .filter(|name| !name.is_empty());
-    let message = request
-        .get("message")
-        .filter(|message| message.as_object().is_some_and(|m| !m.is_empty()));
-    match (server_name, message) {
-        (Some(server_name), Some(message)) => Ok((server_name, message)),
-        _ => Err(MISSING_SERVER_OR_MESSAGE.to_string()),
-    }
-}
-
-/// Answer the `mcp_message` control request payload (`request` is the inner
-/// `request` object of the control request).
-///
-/// Returns the control response body `{"mcp_response": ...}`, or the error
-/// text for a control error response when `server_name` or `message` is
-/// missing.
+/// Answer an `mcp_message` control request (`request` is the inner
+/// `request` object), as TS `processControlRequest` does. `Ok(None)`: TS
+/// leaves the request unanswered (a cancelled or unanswered JSON-RPC
+/// request). `Err`: the control error text.
 pub async fn answer_mcp_control_request(
     servers: &HashMap<String, SimpleMCPServer>,
     request: &Map<String, Value>,
-) -> Result<Value, String> {
-    let (server_name, message) = mcp_request_parts(request)?;
-    Ok(json!({
-        "mcp_response": answer_for(servers.get(server_name), server_name, message).await
-    }))
+) -> Result<Option<Value>, String> {
+    let server = request
+        .get("server_name")
+        .and_then(Value::as_str)
+        .and_then(|name| servers.get(name));
+    answer_control(server, request).await
 }
 
 /// [`answer_mcp_control_request`] against the live, replaceable table.
 pub(crate) async fn answer_mcp_control_request_in(
     servers: &SdkMcpTable,
     request: &Map<String, Value>,
-) -> Result<Value, String> {
-    let (server_name, message) = mcp_request_parts(request)?;
-    let server = servers
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(server_name)
-        .cloned();
-    Ok(json!({
-        "mcp_response": answer_for(server.as_deref(), server_name, message).await
-    }))
+) -> Result<Option<Value>, String> {
+    let server = request
+        .get("server_name")
+        .and_then(Value::as_str)
+        .and_then(|name| {
+            servers
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(name)
+                .cloned()
+        });
+    answer_control(server.as_deref(), request).await
 }
 
-/// Route one JSON-RPC message from the CLI to the named SDK MCP server.
-///
-/// Returns the JSON-RPC response for requests; notifications and responses,
-/// which get no JSON-RPC reply, are acknowledged with
-/// `{"jsonrpc": "2.0", "result": {}}` because the control request carrying
-/// them still expects one.
-pub async fn answer_mcp_message(
-    servers: &HashMap<String, SimpleMCPServer>,
-    server_name: &str,
-    message: &Value,
-) -> Value {
-    answer_for(servers.get(server_name), server_name, message).await
-}
-
-async fn answer_for(server: Option<&SimpleMCPServer>, server_name: &str, message: &Value) -> Value {
+async fn answer_control(
+    server: Option<&SimpleMCPServer>,
+    request: &Map<String, Value>,
+) -> Result<Option<Value>, String> {
     let Some(server) = server else {
-        return jsonrpc_error(
-            message.get("id").cloned().unwrap_or(Value::Null),
-            METHOD_NOT_FOUND,
-            &format!("Server '{server_name}' not found"),
-        );
+        return Err(format!(
+            "{SDK_MCP_SERVER_NOT_FOUND}: {}",
+            js_string(request.get("server_name"))
+        ));
     };
-    handle_message(server, message)
-        .await
-        .unwrap_or_else(|| json!({"jsonrpc": "2.0", "result": {}}))
+    let message = request.get("message");
+    // TS `Ose`: `"method" in m && "id" in m && m.id !== null`; `in` throws on
+    // a primitive.
+    let object = match message {
+        Some(Value::Object(object)) => Some(object),
+        Some(Value::Array(_)) => None,
+        other => {
+            return Err(format!(
+                "Cannot use 'in' operator to search for 'method' in {}",
+                js_string(other)
+            ))
+        }
+    };
+    let is_request = object.is_some_and(|object| {
+        object.contains_key("method") && object.get("id").is_some_and(|id| !id.is_null())
+    });
+    let message = message.expect("checked above");
+    if is_request {
+        return Ok(handle_message(server, message)
+            .await
+            .map(|response| json!({ "mcp_response": response })));
+    }
+    if let Some(object) = object {
+        if let Some(method) = object.get("method").and_then(Value::as_str) {
+            handle_notification(server, method, message).await;
+        }
+    }
+    Ok(Some(
+        json!({"mcp_response": {"jsonrpc": "2.0", "result": {}, "id": 0}}),
+    ))
+}
+
+/// JS `String(value)` for a JSON value (`undefined` when absent).
+fn js_string(value: Option<&Value>) -> String {
+    match value {
+        None => "undefined".to_string(),
+        Some(Value::Null) => "null".to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => {
+            crate::sessions::js::number_to_string(n.as_f64().unwrap_or(f64::NAN))
+        }
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Value::Null => String::new(),
+                item => js_string(Some(item)),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Some(Value::Object(_)) => "[object Object]".to_string(),
+    }
 }
 
 /// Handle one raw JSON-RPC message for `server`. `None` for notifications and
@@ -265,9 +291,8 @@ async fn handle_request(
         match &server.custom {
             Some(custom) => match custom.handle_message(message.clone()).await {
                 Ok(Some(response)) => Some(response),
-                // A request the server settles without answering is ended
-                // the way mcp 2 ends it.
-                Ok(None) => Some(cancelled_response(&id)),
+                // TS leaves a request the server never answers unanswered.
+                Ok(None) => None,
                 Err(error) => Some(jsonrpc_error(id.clone(), INTERNAL_ERROR, &error)),
             },
             None => Some(match dispatch_builtin(server, method, message).await {
@@ -283,12 +308,9 @@ async fn handle_request(
             INTERNAL_ERROR,
             &panic_message(panic.as_ref()),
         )),
-        Err(_aborted) => Some(cancelled_response(&id)),
+        // TS `Protocol` drops the answer of a cancelled request.
+        Err(_aborted) => None,
     }
-}
-
-fn cancelled_response(id: &Value) -> Value {
-    jsonrpc_error(id.clone(), REQUEST_CANCELLED, "Request cancelled")
 }
 
 async fn dispatch_builtin(
@@ -304,12 +326,16 @@ async fn dispatch_builtin(
             let protocol_version = requested
                 .filter(|version| SUPPORTED_PROTOCOL_VERSIONS.contains(version))
                 .unwrap_or(LATEST_PROTOCOL_VERSION);
+            // TS `k8e` declares `tools: {}`; registering a tool adds
+            // `listChanged: true`.
+            let tools = if server.tools.is_empty() {
+                json!({})
+            } else {
+                json!({"listChanged": true})
+            };
             let mut result = json!({
                 "protocolVersion": protocol_version,
-                "capabilities": {
-                    "experimental": {},
-                    "tools": {"listChanged": false},
-                },
+                "capabilities": {"tools": tools},
                 "serverInfo": {
                     "name": server.name(),
                     "version": server.version(),
@@ -321,6 +347,10 @@ async fn dispatch_builtin(
             Ok(result)
         }
         "ping" => Ok(json!({})),
+        // TS registers the tools handlers with the first tool.
+        "tools/list" | "tools/call" if server.tools.is_empty() => {
+            Err((METHOD_NOT_FOUND, "Method not found".to_string()))
+        }
         "tools/list" => Ok(json!({
             "tools": server
                 .tools
@@ -363,14 +393,19 @@ pub(crate) async fn run_tool(
     arguments: Value,
 ) -> SdkMcpToolResult {
     let Some(entry) = server.tools.iter().find(|entry| entry.tool.name == name) else {
-        return SdkMcpToolResult::error(format!("Tool '{name}' not found"));
+        return SdkMcpToolResult::error(format!(
+            "MCP error {INVALID_PARAMS}: Tool {name} not found"
+        ));
     };
     if entry.validate_input {
         match validate_arguments(&arguments, &entry.tool.input_schema) {
             Ok(()) => {}
             Err(ValidationFailure::Schema(message)) => return SdkMcpToolResult::error(message),
             Err(ValidationFailure::Instance(message)) => {
-                return SdkMcpToolResult::error(format!("Input validation error: {message}"));
+                return SdkMcpToolResult::error(format!(
+                    "MCP error {INVALID_PARAMS}: Input validation error: Invalid arguments for \
+                     tool {name}: {message}"
+                ));
             }
         }
     }
@@ -410,47 +445,30 @@ pub fn result_to_wire(result: SdkMcpToolResult) -> Value {
     })
 }
 
-/// Map a tool's content to the MCP content blocks the CLI renders.
+/// A tool's content as MCP content blocks. TS returns the handler's
+/// `CallToolResult` as is, so each block keeps its MCP shape; an embedded
+/// resource nests its fields under `resource`.
 pub fn convert_tool_content(content: Vec<MCPContent>) -> Vec<Value> {
-    let mut converted = Vec::with_capacity(content.len());
-    for item in content {
-        match item {
-            MCPContent::Text { text } => converted.push(json!({"type": "text", "text": text})),
-            MCPContent::Image { data, mime_type } => {
-                converted.push(json!({"type": "image", "data": data, "mimeType": mime_type}));
-            }
-            MCPContent::ResourceLink {
-                uri,
-                name,
-                description,
-                ..
-            } => {
-                let parts: Vec<String> = [name, Some(uri), description]
-                    .into_iter()
-                    .flatten()
-                    .filter(|part| !part.is_empty())
-                    .collect();
-                let text = if parts.is_empty() {
-                    "Resource link".to_string()
-                } else {
-                    parts.join("\n")
-                };
-                converted.push(json!({"type": "text", "text": text}));
-            }
+    content
+        .into_iter()
+        .map(|item| match item {
             MCPContent::Resource {
-                text: Some(text), ..
+                uri,
+                mime_type,
+                text,
             } => {
-                converted.push(json!({"type": "text", "text": text}));
+                let mut resource = json!({ "uri": uri });
+                if let Some(mime_type) = mime_type {
+                    resource["mimeType"] = json!(mime_type);
+                }
+                if let Some(text) = text {
+                    resource["text"] = json!(text);
+                }
+                json!({"type": "resource", "resource": resource})
             }
-            MCPContent::Resource { text: None, .. } => {
-                tracing::warn!("Binary embedded resource cannot be converted to text, skipping");
-            }
-            MCPContent::Audio { .. } => {
-                tracing::warn!("Unsupported content type 'audio' in tool result, skipping");
-            }
-        }
-    }
-    converted
+            item => serde_json::to_value(item).expect("JSON values always serialize"),
+        })
+        .collect()
 }
 
 /// A tool as listed in `tools/list`: only the annotation hints that were set,

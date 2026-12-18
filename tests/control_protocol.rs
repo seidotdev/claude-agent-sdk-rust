@@ -624,7 +624,7 @@ async fn mcp_message_without_server_name_is_a_control_error() {
     assert_eq!(response["response"]["subtype"], "error");
     assert_eq!(
         response["response"]["error"],
-        "Missing server_name or message for MCP request"
+        "SDK MCP server not found: undefined"
     );
 }
 
@@ -884,7 +884,10 @@ fn initialize_names_sdk_servers_and_sends_their_timeout() {
         )
         .sdk_mcp_server("fast", create_sdk_mcp_server("fast", vec![]))
         // TS `Qy` keeps only a positive timeout.
-        .sdk_mcp_server("zero", create_sdk_mcp_server("zero", vec![]).with_timeout(0))
+        .sdk_mcp_server(
+            "zero",
+            create_sdk_mcp_server("zero", vec![]).with_timeout(0),
+        )
         .build();
     let request = initialize_request(&ControlCallbacks::from_options(&options));
     assert_eq!(

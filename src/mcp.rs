@@ -136,10 +136,9 @@ impl MCPToolAnnotations {
 
 /// Content block returned by an SDK MCP tool.
 ///
-/// On the wire, text and image
-/// blocks pass through, resource links and text resources are flattened to
-/// text because that is what the CLI renders, and binary resources and audio
-/// are dropped with a warning.
+/// Sent in its MCP shape, as TS returns the handler's `CallToolResult`; a
+/// `Resource` goes out as `{"type": "resource", "resource": {uri, mimeType?,
+/// text?}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum MCPContent {
@@ -160,11 +159,16 @@ pub enum MCPContent {
     #[serde(rename = "resource_link")]
     ResourceLink {
         uri: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
-        #[serde(default, rename = "mimeType", alias = "mime_type")]
+        #[serde(
+            default,
+            rename = "mimeType",
+            alias = "mime_type",
+            skip_serializing_if = "Option::is_none"
+        )]
         mime_type: Option<String>,
     },
     #[serde(rename = "resource")]
@@ -524,8 +528,9 @@ where
 /// responses; the SDK acknowledges them to the CLI. An `Err(message)` (or a
 /// panic) answers the request with JSON-RPC error `-32603`. Duplicate
 /// in-flight request ids and `notifications/cancelled` are handled by the
-/// SDK: a cancelled request is answered with `-32800 Request cancelled`, and
-/// the notification is still forwarded to the server.
+/// SDK: a cancelled request gets no answer, as in TS, and the notification is
+/// still forwarded to the server. A request the server answers with
+/// `Ok(None)` gets no answer either.
 ///
 /// Wrap one with [`SimpleMCPServer::from_server`] to register it with
 /// `ClaudeAgentOptionsBuilder::sdk_mcp_server`.

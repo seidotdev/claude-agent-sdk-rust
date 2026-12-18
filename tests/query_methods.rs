@@ -774,15 +774,15 @@ async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
     assert_eq!(done["result"]["content"][0]["text"], "old server");
     // New requests route to the new table.
     transport.push(mcp_call("gone", "a", "tools/list", json!({})));
+    transport
+        .wait_until("gone", |state| state.response_for("gone").is_some())
+        .await;
     assert_eq!(
-        mcp_response(&transport, "gone").await["error"]["message"],
-        "Server 'a' not found"
+        transport.lock().response_for("gone").unwrap()["response"]["error"],
+        "SDK MCP server not found: a"
     );
-    transport.push(mcp_call("new", "b", "tools/list", json!({})));
-    assert_eq!(
-        mcp_response(&transport, "new").await["result"]["tools"],
-        json!([])
-    );
+    transport.push(mcp_call("new", "b", "ping", json!({})));
+    assert_eq!(mcp_response(&transport, "new").await["result"], json!({}));
 }
 
 #[tokio::test]
@@ -807,11 +807,14 @@ async fn set_mcp_servers_failure_keeps_the_table_usable() {
         .unwrap_err();
     assert!(error.to_string().contains("bad config"), "{error}");
     // As TS, the table already changed and keeps serving.
-    transport.push(mcp_call("b", "b", "tools/list", json!({})));
-    assert_eq!(
-        mcp_response(&transport, "b").await["result"]["tools"],
-        json!([])
-    );
+    transport.push(mcp_call("b", "b", "ping", json!({})));
+    assert_eq!(mcp_response(&transport, "b").await["result"], json!({}));
     transport.push(mcp_call("a", "a", "ping", json!({})));
-    assert!(mcp_response(&transport, "a").await["error"].is_object());
+    transport
+        .wait_until("a", |state| state.response_for("a").is_some())
+        .await;
+    assert_eq!(
+        transport.lock().response_for("a").unwrap()["response"]["error"],
+        "SDK MCP server not found: a"
+    );
 }
