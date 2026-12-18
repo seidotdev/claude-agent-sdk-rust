@@ -445,7 +445,12 @@ impl ClaudeAgentClient {
                     .entry("session_id")
                     .or_insert_with(|| serde_json::Value::String(session_id.clone()));
             }
-            shared.write_json(&shared.stamp(message)).await?;
+            let message = shared.stamp(message);
+            // TS `streamInput`: a refused item fails this call, the session
+            // goes on.
+            if shared.check_prompt_item(&message)? {
+                shared.write_json(&message).await?;
+            }
         }
         Ok(())
     }
@@ -719,6 +724,7 @@ impl ClaudeAgentClient {
     /// configuration or the delivered fields ends the session, as in TS.
     pub async fn reinitialize(&mut self) -> Result<InitializationResult> {
         let shared = Arc::clone(self.runtime()?.shared());
+        shared.check_open_for_initialize()?;
         let response = shared
             .send_control_request(shared.initialize_request(), None)
             .await?;

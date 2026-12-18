@@ -557,3 +557,49 @@ fn streaming_query_and_transport_types_are_exported_at_the_root() {
     assert_eq!(warning.to_string(), "m");
     assert!(MockTransport::new().is_ready());
 }
+
+#[tokio::test]
+async fn a_control_item_in_a_prompt_stream_ends_the_query_with_the_ts_type_error() {
+    // TS `streamPrompt` -> `gse` -> `endForRefusal`.
+    let transport = MockTransport::new();
+    let prompt = QueryPrompt::messages(futures::stream::iter([
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "first"}}),
+        serde_json::json!({"type": "update_environment_variables", "variables": {"A": "1"}}),
+        serde_json::json!({"type": "control_request", "request_id": "item",
+            "request": {"subtype": "interrupt"}}),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "never"}}),
+    ]));
+    let items: Vec<_> = stream_query_with_transport(prompt, None, transport.boxed())
+        .collect()
+        .await;
+    let error = items.last().unwrap().as_ref().unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "A prompt stream may not carry control messages. Send SDKUserMessage items."
+    );
+    let state = transport.lock();
+    assert_eq!(state.writes_of("user").len(), 1);
+    // Skipped without a Claude Desktop entrypoint in options.env.
+    assert!(state.writes_of("update_environment_variables").is_empty());
+    assert!(state.writes.iter().all(|w| w["request_id"] != "item"));
+    assert!(state.closed);
+}
+
+#[tokio::test]
+async fn a_result_with_malformed_errors_ends_the_query_with_the_ts_type_error() {
+    let transport = MockTransport::new();
+    transport.push(
+        serde_json::json!({"type": "result", "subtype": "error_max_turns",
+        "is_error": true, "errors": "boom", "session_id": "s"}),
+    );
+    transport.push(assistant("never read"));
+    let items: Vec<_> = stream_query_with_transport("hi", None, transport.boxed())
+        .collect()
+        .await;
+    // The result frame is not delivered; the reader stops at it.
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(
+        items[0].as_ref().unwrap_err().to_string(),
+        "(e.errors ?? []).map is not a function"
+    );
+}

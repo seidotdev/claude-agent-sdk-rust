@@ -103,6 +103,9 @@ pub(crate) struct RuntimeConfig {
     /// Fed the SessionStart/Setup hooks the CLI reports while it has a
     /// receiver (`startup`'s timeout accounting).
     pub startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
+    /// TS `allowsCredentialFrames`: `options.env` names a Claude Desktop
+    /// entrypoint, so `update_environment_variables` prompt items are sent.
+    pub allows_credential_frames: bool,
 }
 
 impl RuntimeConfig {
@@ -135,6 +138,12 @@ impl RuntimeConfig {
                 || !options.hooks.is_empty()
                 || options.can_use_tool.is_some(),
             startup_hooks: None,
+            allows_credential_frames: options.env.as_ref().is_some_and(|env| {
+                matches!(
+                    env.get("CLAUDE_CODE_ENTRYPOINT").map(String::as_str),
+                    Some("claude-desktop" | "claude-desktop-3p")
+                )
+            }),
         }
     }
 }
@@ -364,7 +373,27 @@ pub(crate) struct Shared {
     ceiling_ms: u64,
     verbatim_prompts: bool,
     startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
+    allows_credential_frames: bool,
+    /// TS `warnedOfHistoryItem` and `hasWarnedOfSkippedUpdate`.
+    warned_of_history_item: AtomicBool,
+    warned_of_skipped_update: AtomicBool,
+    /// TS `refusal`: the error the SDK ended the session with; it wins over
+    /// the reader's own ending.
+    refusal: Mutex<Option<ClaudeSDKError>>,
+    /// TS `cleanupCause`: the error the session ended with, if any.
+    cleanup_cause: Mutex<Option<ClaudeSDKError>>,
 }
+
+/// TS `xdt`: item types a prompt stream may not carry.
+const CONTROL_ITEM_TYPES: [&str; 7] = [
+    "bash_command",
+    "control_request",
+    "control_response",
+    "control_cancel_request",
+    "queued_notification",
+    "session_notice",
+    "workflow_launch",
+];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -620,8 +649,76 @@ impl Shared {
         background.push(task.abort_handle());
     }
 
+    /// TS `gse` for one prompt-stream item, after `sendStream`'s one-time
+    /// `Sse` history warning: `Ok(false)` skips an `update_environment_variables`
+    /// item (warning once) unless credential frames are allowed; a control
+    /// item is TS's `TypeError`.
+    pub(crate) fn check_prompt_item(&self, message: &Value) -> Result<bool> {
+        let kind = message.get("type").and_then(Value::as_str);
+        let history = match kind {
+            Some("assistant") => Some("an assistant message"),
+            Some("system")
+                if message.get("subtype").and_then(Value::as_str) == Some("compact_boundary") =>
+            {
+                Some("a compact_boundary system message")
+            }
+            _ => None,
+        };
+        if let Some(what) = history {
+            if !self.warned_of_history_item.swap(true, Ordering::SeqCst) {
+                tracing::warn!(
+                    "The messages given to query() or streamInput() included {what}. Sending conversation history this way is deprecated, and a later release will refuse it with a TypeError. To continue an earlier conversation, pass its session ID in the resume option, and pass only user messages."
+                );
+            }
+        }
+        if kind == Some("update_environment_variables") {
+            if self.allows_credential_frames {
+                return Ok(true);
+            }
+            if !self.warned_of_skipped_update.swap(true, Ordering::SeqCst) {
+                tracing::warn!(
+                    "An update_environment_variables item in a prompt stream was skipped, so no variable changed in Claude Code. Later ones in this query are skipped too. To change a variable, start a new query with it in options.env, along with the rest of the environment, because options.env replaces it. Set options.resume to continue the same session."
+                );
+            }
+            return Ok(false);
+        }
+        if kind.is_some_and(|kind| CONTROL_ITEM_TYPES.contains(&kind)) {
+            return Err(ClaudeSDKError::Other(
+                "A prompt stream may not carry control messages. Send SDKUserMessage items."
+                    .to_string(),
+            ));
+        }
+        Ok(true)
+    }
+
+    /// TS `endForRefusal`: end the session with `error`, which the message
+    /// stream and pending requests get, and end the CLI at once.
+    fn refuse(&self, error: ClaudeSDKError) {
+        *lock(&self.refusal) = Some(error);
+        let (reply, _) = oneshot::channel();
+        let _ = self.cmd_tx.send(IoCommand::Close {
+            graceful: false,
+            reply,
+        });
+    }
+
+    /// TS `initialize`'s check before it writes: a closed session fails with
+    /// the error it ended with, else `Query closed before initialize was sent`.
+    pub(crate) fn check_open_for_initialize(&self) -> Result<()> {
+        if !self.reader_done.load(Ordering::SeqCst) && !self.is_closed() {
+            return Ok(());
+        }
+        Err(lock(&self.cleanup_cause)
+            .as_ref()
+            .map(clone_error)
+            .unwrap_or_else(|| {
+                ClaudeSDKError::Other("Query closed before initialize was sent".to_string())
+            }))
+    }
+
     /// Write every prompt from `stream`, then close stdin once the run ends,
-    /// or at once if nothing was written.
+    /// or at once if nothing was written. As TS `streamPrompt`, an item
+    /// [`Self::check_prompt_item`] refuses ends the session with its error.
     pub(crate) async fn stream_input<S>(&self, stream: S)
     where
         S: Stream<Item = Value>,
@@ -646,17 +743,29 @@ impl Shared {
             if self.is_closed() {
                 break;
             }
+            let message = self.stamp(message);
+            let write = match self.check_prompt_item(&message) {
+                Ok(write) => write,
+                Err(error) => {
+                    self.refuse(error);
+                    return;
+                }
+            };
             {
                 let mut run = lock(&self.run);
                 run.reopen_run();
                 run.result_received = false;
                 run.clear_ceiling();
             }
-            if let Err(error) = self.write_json(&self.stamp(message)).await {
+            // TS counts a skipped item too.
+            written += 1;
+            if !write {
+                continue;
+            }
+            if let Err(error) = self.write_json(&message).await {
                 tracing::error!("Prompt stream failed; closing stdin: {error}");
                 break;
             }
-            written += 1;
         }
         let result = if written > 0 {
             self.wait_for_result_and_end_input().await
@@ -670,6 +779,9 @@ impl Shared {
     }
 
     fn fail_pending(&self, error: Option<&ClaudeSDKError>) {
+        if let Some(error) = error {
+            *lock(&self.cleanup_cause) = Some(clone_error(error));
+        }
         self.reader_done.store(true, Ordering::SeqCst);
         let pending: Vec<_> = lock(&self.pending).drain().collect();
         for (_, request) in pending {
@@ -783,6 +895,7 @@ impl Runtime {
             verbatim_prompts,
             bidirectional,
             startup_hooks,
+            allows_credential_frames,
         } = config;
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (frame_tx, frame_rx) = mpsc::unbounded_channel();
@@ -815,6 +928,11 @@ impl Runtime {
             ceiling_ms: run_end_ceiling_ms,
             verbatim_prompts,
             startup_hooks,
+            allows_credential_frames,
+            warned_of_history_item: AtomicBool::new(false),
+            warned_of_skipped_update: AtomicBool::new(false),
+            refusal: Mutex::new(None),
+            cleanup_cause: Mutex::new(None),
         });
         let init = InitCall {
             call: shared.begin_control_request(init_request),
@@ -1164,11 +1282,15 @@ async fn router_loop(
                 let routed = AssertUnwindSafe(route_frame(&shared, &mut state, &messages, value))
                     .catch_unwind()
                     .await;
-                if let Err(panic) = routed {
-                    break Err(ClaudeSDKError::Other(format!(
-                        "message router panicked: {}",
-                        panic_text(&panic).unwrap_or_default()
-                    )));
+                match routed {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => break Err(error),
+                    Err(panic) => {
+                        break Err(ClaudeSDKError::Other(format!(
+                            "message router panicked: {}",
+                            panic_text(&panic).unwrap_or_default()
+                        )))
+                    }
                 }
             }
         }
@@ -1190,9 +1312,15 @@ async fn router_loop(
         run.run_final = true;
         run.end_run();
     }
-    match outcome {
-        Ok(()) => shared.fail_pending(None),
-        Err(error) => {
+    // TS `setError`: a refusal wins over how the reader ended.
+    let refusal = lock(&shared.refusal).take();
+    match (refusal, outcome) {
+        (Some(refusal), _) => {
+            shared.fail_pending(Some(&refusal));
+            let _ = messages.send(StreamItem::Fatal(refusal));
+        }
+        (None, Ok(())) => shared.fail_pending(None),
+        (None, Err(error)) => {
             // A non-zero exit after an `is_error` result is that result's
             // failure, not a crash.
             let error = state.tracker.replace(error);
@@ -1244,7 +1372,7 @@ async fn route_frame(
     state: &mut RouterState,
     messages: &mpsc::UnboundedSender<StreamItem>,
     value: Value,
-) {
+) -> Result<()> {
     if let Some(check) = &mut state.version_check {
         check.observe(&value);
     }
@@ -1252,23 +1380,23 @@ async fn route_frame(
     match msg_type.as_deref() {
         Some("control_response") => {
             route_control_response(shared, &value);
-            return;
+            return Ok(());
         }
         Some("control_request") => {
             if !shared.is_closed() {
                 spawn_control_handler(shared, value);
             }
-            return;
+            return Ok(());
         }
         // TS consumes keep-alives; they never reach the caller.
-        Some("keep_alive") => return,
+        Some("keep_alive") => return Ok(()),
         Some("control_cancel_request") => {
             if let Some(id) = value.get("request_id").and_then(Value::as_str) {
                 if let Some(request) = lock(&shared.inflight_requests).remove(id) {
                     request.abort();
                 }
             }
-            return;
+            return Ok(());
         }
         Some("transcript_mirror") => {
             // Never waits on the store: a flush it triggers runs in the
@@ -1278,7 +1406,7 @@ async fn route_frame(
                     tracing::warn!("transcript mirror enqueue failed: {error}");
                 }
             }
-            return;
+            return Ok(());
         }
         _ => {}
     }
@@ -1308,11 +1436,14 @@ async fn route_frame(
             // Frames sent only because the SDK asked for them
             // (CLAUDE_CODE_SDK_READS_SESSION_STATE); the caller did not opt in.
             if value.get("sdk_host_only") == Some(&Value::Bool(true)) {
-                return;
+                return Ok(());
             }
         }
     }
 
+    // TS throws here, before its result bookkeeping, on a malformed
+    // `errors`; the frame is not delivered.
+    state.tracker.observe(&value)?;
     if msg_type.as_deref() == Some("result") {
         // Consumers observing the result can rely on the store being up to
         // date for this turn.
@@ -1334,14 +1465,13 @@ async fn route_frame(
         run.reopen_run();
         run.clear_ceiling();
     }
-    state.tracker.observe(&value);
-
     let is_result = msg_type.as_deref() == Some("result");
     let item = match parse_message_value(value) {
         Ok(message) => StreamItem::Message(message),
         Err(error) => StreamItem::ParseError { error, is_result },
     };
     let _ = messages.send(item);
+    Ok(())
 }
 
 fn route_control_response(shared: &Arc<Shared>, value: &Value) {

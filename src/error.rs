@@ -287,30 +287,41 @@ pub(crate) fn error_result_text(data: &JsonMap) -> String {
 /// records no error result: only a truthy `is_error` has one; a `"success"`
 /// result without an `errors` key gives a truthy `result` as `String(result)`,
 /// any other the JS-trimmed, non-empty `errors` joined with `"; "` when that
-/// is not empty. TS throws a `TypeError` on an `errors` that is not an array
-/// of strings; here non-string entries are skipped and a non-array is none.
-pub(crate) fn ts_error_result_text(data: &JsonMap) -> Option<String> {
+/// is not empty. `Err` is the `TypeError` message V8 gives TS's
+/// `(e.errors ?? []).map((n) => n.trim())` for an `errors` that is not an
+/// array of strings (`null` counts as `[]`).
+pub(crate) fn ts_error_result_text(data: &JsonMap) -> std::result::Result<Option<String>, String> {
     use crate::sessions::js::{to_string, truthy};
     if !truthy(data.get("is_error")) {
-        return None;
+        return Ok(None);
     }
     if data.get("subtype").and_then(|v| v.as_str()) == Some("success")
         && !data.contains_key("errors")
     {
         let result = data.get("result");
-        return truthy(result).then(|| to_string(result));
+        return Ok(truthy(result).then(|| to_string(result)));
     }
-    let text = match data.get("errors") {
-        Some(serde_json::Value::Array(items)) => items
-            .iter()
-            .filter_map(|item| item.as_str())
-            .map(crate::sessions::prompt::js_trim)
-            .filter(|item| !item.is_empty())
-            .collect::<Vec<_>>()
-            .join("; "),
-        _ => String::new(),
+    let items = match data.get("errors") {
+        None | Some(serde_json::Value::Null) => &Vec::new(),
+        Some(serde_json::Value::Array(items)) => items,
+        Some(_) => return Err("(e.errors ?? []).map is not a function".to_string()),
     };
-    (!text.is_empty()).then_some(text)
+    let mut trimmed = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            serde_json::Value::String(text) => trimmed.push(crate::sessions::prompt::js_trim(text)),
+            serde_json::Value::Null => {
+                return Err("Cannot read properties of null (reading 'trim')".to_string())
+            }
+            _ => return Err("n.trim is not a function".to_string()),
+        }
+    }
+    let text = trimmed
+        .into_iter()
+        .filter(|item| !item.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    Ok((!text.is_empty()).then_some(text))
 }
 
 /// TS `cU`: a CLI code (`error_code`, `refusal_cause`) is kept only when it
@@ -448,7 +459,11 @@ impl ErrorResultTracker {
     /// `session_state_changed`, `session_writes_lost`, a `ui_*` frame with
     /// `op` and `plugin_install` keep the state; a `result` sets it; any
     /// other message clears the last error result.
-    pub(crate) fn observe(&mut self, message: &serde_json::Value) {
+    ///
+    /// `Err` is the `TypeError` TS throws on a result whose `errors` is not
+    /// an array of strings: the state is left as it was, and TS ends the
+    /// reader with that error (see [`Self::replace`]).
+    pub(crate) fn observe(&mut self, message: &serde_json::Value) -> Result<()> {
         use crate::sessions::js::{to_string, truthy};
         let msg_type = message.get("type").and_then(|value| value.as_str());
         let subtype = message.get("subtype");
@@ -470,14 +485,15 @@ impl ErrorResultTracker {
                 || subtype_is("task_summary")
                 || subtype_is("session_metadata")))
         {
-            return;
+            return Ok(());
         }
         if msg_type == Some("result") {
             let Some(frame) = message.as_object() else {
-                return;
+                return Ok(());
             };
             let is_error = truthy(message.get("is_error"));
-            self.last_error_result = ts_error_result_text(frame).map(|text| RecordedErrorResult {
+            let text = ts_error_result_text(frame).map_err(ClaudeSDKError::Other)?;
+            self.last_error_result = text.map(|text| RecordedErrorResult {
                 text,
                 frame: frame.clone(),
             });
@@ -497,7 +513,7 @@ impl ErrorResultTracker {
             if !self.model_less_turn_ended {
                 self.error_before_model_less_turns = self.last_error_result.clone();
             }
-            return;
+            return Ok(());
         }
         if system
             && (subtype_is("session_state_changed")
@@ -505,7 +521,7 @@ impl ErrorResultTracker {
                 || (to_string(subtype).starts_with("ui_") && message.get("op").is_some())
                 || subtype_is("plugin_install"))
         {
-            return;
+            return Ok(());
         }
         self.last_error_result = None;
         self.startup_failure_reason = None;
@@ -523,6 +539,7 @@ impl ErrorResultTracker {
             self.error_before_model_less_turns = None;
             self.model_less_turn_ended = false;
         }
+        Ok(())
     }
 
     /// TS `ph.readMessages`' catch and `setError`: with a recorded error
@@ -665,7 +682,9 @@ mod tests {
     fn ended(frames: &[serde_json::Value], error: ClaudeSDKError) -> ClaudeSDKError {
         let mut tracker = ErrorResultTracker::new();
         for frame in frames {
-            tracker.observe(frame);
+            if let Err(thrown) = tracker.observe(frame) {
+                return tracker.replace(thrown);
+            }
         }
         tracker.replace(error)
     }
@@ -766,6 +785,35 @@ mod tests {
         match ended(&frames, exit_1()) {
             ClaudeSDKError::Process(err) => assert!(err.resume_failed),
             other => panic!("expected ProcessError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn malformed_errors_end_the_reader_with_the_ts_type_error() {
+        // V8's messages for TS's `(e.errors ?? []).map((n) => n.trim())`,
+        // from node v26.15.0 on the pinned sdk.mjs code.
+        for (errors, thrown) in [
+            (json!("abc"), "(e.errors ?? []).map is not a function"),
+            (json!({"map": 1}), "(e.errors ?? []).map is not a function"),
+            (json!(["a", 2]), "n.trim is not a function"),
+            (
+                json!(["a", null]),
+                "Cannot read properties of null (reading 'trim')",
+            ),
+        ] {
+            let malformed = json!({"type": "result", "subtype": "error_max_turns",
+                "is_error": true, "errors": errors});
+            match ended(std::slice::from_ref(&malformed), exit_1()) {
+                ClaudeSDKError::Other(message) => assert_eq!(message, thrown),
+                other => panic!("expected the TypeError, got {other:?}"),
+            }
+            // An error result recorded before it still replaces the error.
+            let earlier = json!({"type": "result", "subtype": "error_max_turns",
+                "is_error": true, "errors": ["first"]});
+            assert_eq!(
+                ended(&[earlier, malformed], exit_1()).to_string(),
+                "Claude Code returned an error result: first"
+            );
         }
     }
 }
