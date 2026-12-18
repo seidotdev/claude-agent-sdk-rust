@@ -335,20 +335,24 @@ pub(crate) fn control_timeout_error(subtype: &str) -> ClaudeSDKError {
     ClaudeSDKError::Other(format!("Control request timeout: {subtype}"))
 }
 
-pub(crate) fn initialize_timeout_duration() -> Duration {
-    initialize_timeout_from_millis_env_value(
-        std::env::var("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT")
-            .ok()
-            .as_deref(),
-    )
-}
-
-fn initialize_timeout_from_millis_env_value(value: Option<&str>) -> Duration {
-    let millis = value
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(60_000)
-        .max(60_000);
-    Duration::from_millis(millis)
+/// How long `query` waits for the initialize answer, and the error it ends
+/// with, as the TS `Query` constructor: `dh + _se` (660 s) when a hook is set
+/// to block on failure or launch fields go in initialize, which hold the
+/// prompt; otherwise no limit.
+pub(crate) fn initialize_deadline(
+    options: &ClaudeAgentOptions,
+) -> Option<(Duration, &'static str)> {
+    let message = if hooks_block_on_failure(&options.hooks) {
+        "Claude Code did not answer initialize, so a hook set to onFailure: \"block\" could \
+         not be confirmed and the prompt was not sent. Check the connection and start a new \
+         session."
+    } else if initialize_fields(options).contains_key("settings") {
+        "Claude Code did not answer initialize, so the values sent in it could not be confirmed \
+         and the prompt was not sent. Start a new session."
+    } else {
+        return None;
+    };
+    Some((Duration::from_millis(660_000), message))
 }
 
 async fn send_control_request_with_id(
@@ -762,30 +766,6 @@ fn permission_result_response(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn initialize_timeout_defaults_to_sixty_seconds() {
-        assert_eq!(
-            initialize_timeout_from_millis_env_value(None),
-            Duration::from_secs(60)
-        );
-    }
-
-    #[test]
-    fn initialize_timeout_uses_env_millis_when_above_minimum() {
-        assert_eq!(
-            initialize_timeout_from_millis_env_value(Some("120000")),
-            Duration::from_secs(120)
-        );
-    }
-
-    #[test]
-    fn initialize_timeout_keeps_sixty_second_minimum() {
-        assert_eq!(
-            initialize_timeout_from_millis_env_value(Some("1000")),
-            Duration::from_secs(60)
-        );
-    }
 
     #[test]
     fn control_error_text_drops_sdk_prefixes() {

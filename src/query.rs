@@ -11,7 +11,7 @@
 
 use crate::client::user_message;
 use crate::error::Result;
-use crate::internal::control::initialize_timeout_duration;
+use crate::internal::control::initialize_deadline;
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
@@ -306,10 +306,17 @@ impl QuerySession {
             RuntimeConfig::from_options(&options, !custom_transport, cli_version),
         );
         let runtime = session.runtime.insert(runtime);
-        if let Err(error) = runtime
-            .finish_initialize(init, Some(initialize_timeout_duration()))
-            .await
-        {
+        let initialized = match initialize_deadline(&options) {
+            Some((limit, message)) => {
+                tokio::time::timeout(limit, runtime.finish_initialize(init, None))
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(crate::error::ClaudeSDKError::Other(message.to_string()))
+                    })
+            }
+            None => runtime.finish_initialize(init, None).await,
+        };
+        if let Err(error) = initialized {
             session.close().await;
             return Err(error);
         }

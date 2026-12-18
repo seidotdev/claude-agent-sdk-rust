@@ -358,6 +358,33 @@ async fn initialize_failure_closes_the_transport() {
     assert!(transport.lock().closed);
 }
 
+#[tokio::test(start_paused = true)]
+async fn unanswered_initialize_ends_a_blocking_hook_query_after_the_ts_limit() {
+    // TS `Query` constructor: `dh + _se` = 660 s, then this error.
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    let options = ClaudeAgentOptions::builder()
+        .hook(
+            "PreToolUse",
+            HookMatcher::new(HookCallback::new(|_, _, _| async {
+                Ok(serde_json::json!({}))
+            }))
+            .on_failure("block"),
+        )
+        .build();
+    let started = tokio::time::Instant::now();
+    let err = query_messages_with_transport("hi", Some(options), transport.boxed())
+        .await
+        .unwrap_err();
+    assert_eq!(started.elapsed(), Duration::from_secs(660));
+    assert_eq!(
+        err.to_string(),
+        "Claude Code did not answer initialize, so a hook set to onFailure: \"block\" could \
+         not be confirmed and the prompt was not sent. Check the connection and start a new \
+         session."
+    );
+}
+
 /// A live transport whose prompt writes fail (control frames still work).
 struct FailingPromptWrites(MockTransport);
 

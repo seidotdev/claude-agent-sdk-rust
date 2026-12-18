@@ -18,7 +18,6 @@ use crate::client_stream::json_map;
 use crate::client_stream::stream_events_from_message;
 use crate::client_types::{MessageResponse, StreamEvent};
 use crate::error::{CLIConnectionError, Result};
-use crate::internal::control::initialize_timeout_duration;
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
@@ -280,10 +279,11 @@ impl ClaudeAgentClient {
         let mut config = RuntimeConfig::from_options(&options, !self.custom_transport, cli_version);
         // Only this connect: a later reconnect has the usual timeout.
         config.startup_hooks = self.startup_hooks.take();
+        // TS `startup()`'s default initialize timeout (`dh`).
         let timeout = config
             .startup_hooks
             .is_none()
-            .then(initialize_timeout_duration);
+            .then_some(std::time::Duration::from_secs(60));
         // The runtime is kept local until initialize succeeds: if this future
         // is dropped while waiting, dropping the runtime closes the session,
         // instead of leaving a half-initialized runtime that makes the next
