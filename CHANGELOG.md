@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Forked to `seidotdev/claude-agent-sdk-rust`. The crate is now `sei-claude-agent-sdk` (import `sei_claude_agent_sdk`), version 0.6.0, `publish = false`.
 - Parity target moves from the Python SDK to the TypeScript `@anthropic-ai/claude-agent-sdk`.
 - MSRV is 1.89. Removed the unused `tokio-util` dependency.
+- Test: `tests/version_probe.rs` checks that `claude --version` runs only when a gated choice needs it, never with `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` set (an empty value does not skip) or a custom transport, and that a skipped or unknown version falls back as an old CLI.
 - The CLI is spawned with `CLAUDE_CODE_ENTRYPOINT=sdk-ts` and `CLAUDE_AGENT_SDK_VERSION` set to `TS_SDK_PARITY_VERSION`, as TS sends them (it was `sdk-rust` and the crate version, which the CLI does not recognize as an SDK entrypoint). Explicit values in the environment still win.
 - A string prompt to `query`, `stream_query`, `SpareProcess::claim` and `WarmQuery::query` is now sent as one text block (`content: [{type: "text", text}]`), as TS 0.3.352 writes it. `ClaudeAgentClient::query` (Rust-only) still sends a plain string.
 - **Breaking:** output messages now use the `claude-codes` crate's wire types
