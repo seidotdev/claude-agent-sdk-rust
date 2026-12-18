@@ -5,38 +5,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-
-/// Configuration for an MCP server.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type")]
-pub enum MCPServerConfig {
-    /// Stdio-based MCP server.
-    #[serde(rename = "stdio")]
-    Stdio {
-        command: String,
-        #[serde(default)]
-        args: Vec<String>,
-        #[serde(default)]
-        env: HashMap<String, String>,
-    },
-    /// SSE-based MCP server.
-    #[serde(rename = "sse")]
-    Sse {
-        url: String,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-    },
-    /// HTTP-based MCP server.
-    #[serde(rename = "http")]
-    Http {
-        url: String,
-        #[serde(default)]
-        headers: HashMap<String, String>,
-    },
-}
 
 /// Information about an MCP tool.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,25 +231,6 @@ where
             Err(error) => Self::error(error.to_string()),
         }
     }
-}
-
-/// Status of an MCP server.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MCPServerStatus {
-    pub name: String,
-    pub status: MCPConnectionStatus,
-    #[serde(default)]
-    pub tools: Vec<MCPTool>,
-    #[serde(default)]
-    pub error: Option<String>,
-}
-
-/// Connection status of an MCP server.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum MCPConnectionStatus {
-    Connected,
-    Disconnected,
-    Error,
 }
 
 /// The async handler behind an SDK MCP tool.

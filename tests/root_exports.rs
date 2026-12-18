@@ -42,11 +42,6 @@ fn session_helpers_are_exported_at_crate_root() {
     let _sdk_server = create_sdk_mcp_server("sdk-server", Vec::new());
     let _versioned_sdk_server =
         create_sdk_mcp_server_with_version("sdk-server", "2.0.0", Vec::new());
-    let http_config = sei_claude_agent_sdk::mcp::MCPServerConfig::Http {
-        url: "https://example.com/mcp".to_string(),
-        headers: std::collections::HashMap::new(),
-    };
-    assert_eq!(serde_json::to_value(&http_config).unwrap()["type"], "http");
     let _ = list_sessions_from_store;
     let _ = get_session_info_from_store;
     let _ = get_session_messages_from_store;
