@@ -302,6 +302,14 @@ async fn read_file_decodes_the_answer_and_maps_errors_to_none() {
     assert_eq!(file.abs_path, "/w/a.png");
     assert_eq!(file.encoding.as_deref(), Some("base64"));
 
+    // TS returns the answer unchecked; one that does not decode is kept.
+    transport.lock().canned.insert(
+        "read_file".into(),
+        json!({"subtype": "success", "response": {"contents": 7, "absPath": "/w/b"}}),
+    );
+    let odd = client.read_file("b", None, None).await.unwrap();
+    assert_eq!(odd.extra["contents"], 7);
+
     transport.lock().canned.insert(
         "read_file".into(),
         json!({"subtype": "error", "error": "permission denied"}),
@@ -405,7 +413,7 @@ async fn rewind_files_sends_dry_run_and_returns_the_result() {
         json!({"canRewind": true, "filesChanged": ["a.rs"], "insertions": 3, "deletions": 1}),
     )
     .await;
-    let result = client.rewind_files("msg-1", true).await.unwrap();
+    let result = client.rewind_files("msg-1", Some(true)).await.unwrap();
     assert_eq!(
         last_request(&transport),
         json!({"subtype": "rewind_files", "user_message_id": "msg-1", "dry_run": true})
@@ -414,7 +422,10 @@ async fn rewind_files_sends_dry_run_and_returns_the_result() {
     assert_eq!(result.files_changed, Some(vec!["a.rs".to_string()]));
     assert_eq!(result.insertions, Some(3));
 
-    client.rewind_files("msg-1", false).await.unwrap();
+    // TS sends `dryRun` as given and leaves it out when unset.
+    client.rewind_files("msg-1", Some(false)).await.unwrap();
+    assert_eq!(last_request(&transport)["dry_run"], false);
+    client.rewind_files("msg-1", None).await.unwrap();
     assert!(last_request(&transport).get("dry_run").is_none());
 }
 
@@ -810,6 +821,9 @@ async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
     let external = ExternalConfig::Http {
         url: "https://example.test/mcp".into(),
         headers: None,
+        tools: None,
+        timeout: None,
+        always_load: None,
     };
     let result = client
         .set_mcp_servers(
@@ -844,6 +858,45 @@ async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
     );
     transport.push(mcp_call("new", "b", "ping", json!({})));
     assert_eq!(mcp_response(&transport, "new").await["result"], json!({}));
+}
+
+#[tokio::test]
+async fn set_mcp_servers_replaces_a_registered_servers_tool_policy_but_not_its_timeout() {
+    use sei_claude_agent_sdk::mcp::create_sdk_mcp_server;
+    let policy = |value: Value| serde_json::from_value(value).unwrap();
+    let options = ClaudeAgentOptions::builder()
+        .sdk_mcp_server(
+            "a",
+            create_sdk_mcp_server("a", vec![])
+                .with_timeout(5000)
+                .with_tool_policies(policy(
+                    json!([{"name": "x", "permission_policy": "always_deny"}]),
+                )),
+        )
+        .build();
+    let transport = MockTransport::new();
+    answer(
+        &transport,
+        "mcp_set_servers",
+        json!({"added": [], "removed": [], "errors": {}}),
+    );
+    transport.lock().auto_control_responses = true;
+    let mut client = ClaudeAgentClient::with_transport(options, transport.boxed()).unwrap();
+    client.connect().await.unwrap();
+
+    let again = create_sdk_mcp_server("a", vec![])
+        .with_timeout(9000)
+        .with_tool_policies(Vec::new());
+    client
+        .set_mcp_servers(Default::default(), [("a".to_string(), again)].into())
+        .await
+        .unwrap();
+    assert_eq!(
+        last_request(&transport),
+        json!({"subtype": "mcp_set_servers", "servers": {
+            "a": {"type": "sdk", "name": "a", "timeout": 5000, "tools": []}
+        }})
+    );
 }
 
 #[tokio::test]

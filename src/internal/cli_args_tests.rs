@@ -626,6 +626,7 @@ fn external_mcp_server_with_same_name_replaces_sdk_server() {
             "local".to_string(),
             docs,
         )]))
+        .mcp_servers_delivery(crate::types::Delivery::Argv)
         .build();
     assert!(options.sdk_mcp_servers.is_empty());
     let configs = mcp_config_values(&args_for(options));

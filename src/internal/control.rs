@@ -48,10 +48,6 @@ pub struct ControlCallbacks {
     /// Some hook matcher fails closed (`on_failure` other than `"continue"`),
     /// so the initialize response must confirm the CLI honors it.
     pub hooks_block_on_failure: bool,
-    /// The CLI accepts an allow without `updatedInput` (2.1.207 or newer), so
-    /// an allow with no `updated_input` leaves the key out, as TS does. Off:
-    /// the original input is sent, which older or unknown CLIs need.
-    pub allow_without_updated_input: bool,
     /// The other initialize keys, as sent: `title`, `planModeInstructions`,
     /// `toolAliases`, `promptSuggestions`, `agentProgressSummaries`,
     /// `perTaskStopAffordance`, `askWhenAutoModeCannotCheck`, `jsonSchema`,
@@ -88,7 +84,6 @@ impl ControlCallbacks {
             forward_subagent_text: options.forward_subagent_text,
             hooks_block_on_failure: hooks_block_on_failure(&options.hooks),
             // Set from the probed CLI version by the runtime config.
-            allow_without_updated_input: false,
             initialize_fields: initialize_fields(options),
         }
     }
@@ -214,9 +209,9 @@ pub fn initialize_request(callbacks: &ControlCallbacks) -> serde_json::Value {
     let configs: serde_json::Map<_, _> = names
         .iter()
         .filter_map(|name| {
-            // TS `aU`/`Qy`: only a positive integer timeout is sent.
-            let timeout = servers[*name].timeout.filter(|timeout| *timeout > 0)?;
-            Some((name.to_string(), serde_json::json!({"timeout": timeout})))
+            // TS `aU`: a server's non-empty settings (`timeout`, `tools`).
+            let settings = servers[*name].wire_settings();
+            (!settings.is_empty()).then(|| (name.to_string(), serde_json::Value::Object(settings)))
         })
         .collect();
     if !configs.is_empty() {
@@ -347,6 +342,16 @@ pub(crate) fn request_subtype(request: &serde_json::Value) -> String {
 
 pub(crate) fn control_timeout_error(subtype: &str) -> ClaudeSDKError {
     ClaudeSDKError::Other(format!("Control request timeout: {subtype}"))
+}
+
+/// Whether the prompt waits for the initialize answer (TS `promptHold`:
+/// `hasHookSetToBlock() || sendsLaunchFields()`). Otherwise it follows the
+/// initialize request at once.
+pub(crate) fn initialize_holds_prompt(options: &ClaudeAgentOptions) -> bool {
+    let fields = initialize_fields(options);
+    hooks_block_on_failure(&options.hooks)
+        || fields.contains_key("settings")
+        || fields.contains_key("mcpServers")
 }
 
 /// How long `query` waits for the initialize answer, and the error it ends
@@ -680,11 +685,10 @@ async fn answer_can_use_tool(
         request_id: request_id.to_string(),
         matched_ask_rule: typed_field(request, "matched_ask_rule"),
     };
-    let result = callback.call(tool_name, input.clone(), context).await?;
-    let Some(mut response) = permission_result_response(
-        result,
-        (!callbacks.allow_without_updated_input).then_some(input),
-    ) else {
+    let result = callback.call(tool_name, input, context).await?;
+    // TS sends the callback's result as is: an allow without `updatedInput`
+    // leaves the key out.
+    let Some(mut response) = permission_result_response(result) else {
         return Ok(None);
     };
     // TS answers `{...result, toolUseID: request.tool_use_id}`.
@@ -708,7 +712,6 @@ fn string_field(request: &serde_json::Map<String, serde_json::Value>, key: &str)
 
 fn permission_result_response(
     result: PermissionResult,
-    original_input: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
     let (mut response, classification) = match result {
         PermissionResult::NoResponse => return None,
@@ -722,7 +725,7 @@ fn permission_result_response(
                 "behavior".to_string(),
                 serde_json::Value::String("allow".to_string()),
             );
-            if let Some(input) = updated_input.or(original_input) {
+            if let Some(input) = updated_input {
                 response.insert("updatedInput".to_string(), serde_json::Value::Object(input));
             }
             // Sent as given, as TS spreads the callback's result.

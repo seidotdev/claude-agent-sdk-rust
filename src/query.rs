@@ -11,7 +11,7 @@
 
 use crate::client::user_message;
 use crate::error::Result;
-use crate::internal::control::initialize_deadline;
+use crate::internal::control::{initialize_deadline, initialize_holds_prompt};
 use crate::internal::runtime::{MessageStream, Runtime, RuntimeConfig, Shared};
 use crate::internal::session_resume::{
     apply_materialized_options, materialize_resume_session, MaterializedResume,
@@ -55,7 +55,9 @@ pub enum QueryPrompt {
     /// A single user prompt.
     Text(String),
     /// Raw stream-json messages, each written as one line, as given (apart
-    /// from the `verbatim_prompts` stamp).
+    /// from the `verbatim_prompts` stamp). As TS `streamPrompt`, an
+    /// `update_environment_variables` item is skipped with a warning, and a
+    /// control message ends the query with an error instead of being sent.
     Messages(BoxStream<'static, serde_json::Value>),
 }
 
@@ -217,7 +219,8 @@ pub async fn query_messages_with_transport(
 /// Perform a one-shot query from a stream of raw prompt messages.
 ///
 /// Each streamed value is written to the CLI as one JSON line, as given
-/// (apart from the `verbatim_prompts` stamp); unlike
+/// (apart from the `verbatim_prompts` stamp, and checked as
+/// [`QueryPrompt::Messages`] says); unlike
 /// [`crate::ClaudeAgentClient::query_stream`] no `session_id` is filled in.
 pub async fn query_stream_messages<S>(
     stream: S,
@@ -230,7 +233,7 @@ where
         options.unwrap_or_default(),
         None,
         move |shared| async move {
-            shared.stream_input(stream).await;
+            shared.stream_prompt(stream).await;
             Ok(())
         },
     )
@@ -250,7 +253,7 @@ where
         options.unwrap_or_default(),
         Some(transport),
         move |shared| async move {
-            shared.stream_input(stream).await;
+            shared.stream_prompt(stream).await;
             Ok(())
         },
     )
@@ -263,12 +266,17 @@ where
 struct QuerySession {
     runtime: Option<Runtime>,
     materialized: Option<MaterializedResume>,
+    cli_exit: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl QuerySession {
-    /// Everything up to the prompt: validate,
-    /// materialize a store-backed resume (default transport only), connect,
-    /// start the reader and initialize. Tears everything down on failure.
+    /// Everything up to the prompt: validate, materialize a store-backed
+    /// resume (default transport only), connect, start the reader and send
+    /// initialize. As TS, the prompt waits for the initialize answer only
+    /// when a hook blocks on failure or settings or MCP servers go in
+    /// initialize; otherwise the answer is checked in the background and an
+    /// error answer does not stop the query. Tears everything down on
+    /// failure.
     async fn open(
         options: ClaudeAgentOptions,
         transport: Option<Box<dyn Transport>>,
@@ -276,25 +284,24 @@ impl QuerySession {
         validate_session_store_options(&options)?;
         warn_if_can_use_tool_shadowed(&options);
         let custom_transport = transport.is_some();
-        let mut options = options;
-        let (cli_version, materialized) = if custom_transport {
-            (None, None)
+        let materialized = if custom_transport {
+            None
         } else {
-            let cli_version = crate::internal::delivery::resolve_deliveries(&mut options).await?;
-            (cli_version, materialize_resume_session(&options).await?)
+            materialize_resume_session(&options).await?
         };
         let mut session = QuerySession {
             runtime: None,
             materialized,
+            cli_exit: None,
         };
         let options = match &session.materialized {
             Some(materialized) => apply_materialized_options(&options, materialized),
             None => options,
         };
         let mut transport = transport.unwrap_or_else(|| {
-            Box::new(SubprocessCLITransport::new(TransportOptions::from(
-                &options,
-            )))
+            let transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+            session.cli_exit = Some(transport.exit_watch());
+            Box::new(transport)
         });
         if let Err(error) = transport.connect().await {
             let _ = transport.close().await;
@@ -303,19 +310,17 @@ impl QuerySession {
         }
         let (runtime, init) = Runtime::start(
             transport,
-            RuntimeConfig::from_options(&options, !custom_transport, cli_version),
+            RuntimeConfig::from_options(&options, !custom_transport),
         );
         let runtime = session.runtime.insert(runtime);
-        let initialized = match initialize_deadline(&options) {
-            Some((limit, message)) => {
-                tokio::time::timeout(limit, runtime.finish_initialize(init, None))
-                    .await
-                    .unwrap_or_else(|_| {
-                        Err(crate::error::ClaudeSDKError::Other(message.to_string()))
-                    })
-            }
-            None => runtime.finish_initialize(init, None).await,
-        };
+        // TS `promptHold`: only then does the prompt wait for the answer.
+        if !initialize_holds_prompt(&options) {
+            runtime.spawn_initialize(init);
+            return Ok(session);
+        }
+        let initialized = runtime
+            .finish_initialize(init, initialize_deadline(&options))
+            .await;
         if let Err(error) = initialized {
             session.close().await;
             return Err(error);
@@ -343,8 +348,8 @@ impl QuerySession {
         Ok(())
     }
 
-    /// Close the runtime (and transport) before removing the materialized
-    /// resume directory the CLI was reading.
+    /// Close the runtime (and transport); the materialized resume directory
+    /// the CLI was reading goes once it has exited (TS `ift`).
     async fn close(&mut self) {
         if let Some(runtime) = self.runtime.take() {
             let (result, _) = runtime.close().await;
@@ -353,7 +358,7 @@ impl QuerySession {
             }
         }
         if let Some(materialized) = self.materialized.take() {
-            materialized.cleanup().await;
+            materialized.spawn_cleanup_after_exit(self.cli_exit.take());
         }
     }
 }
@@ -362,6 +367,7 @@ impl Drop for QuerySession {
     fn drop(&mut self) {
         let runtime = self.runtime.take();
         let materialized = self.materialized.take();
+        let cli_exit = self.cli_exit.take();
         if runtime.is_none() && materialized.is_none() {
             return;
         }
@@ -371,6 +377,7 @@ impl Drop for QuerySession {
                     let mut session = QuerySession {
                         runtime,
                         materialized,
+                        cli_exit,
                     };
                     session.close().await;
                 });
@@ -382,12 +389,7 @@ impl Drop for QuerySession {
 
 /// The user message a string prompt is sent as: one text block, as TS writes it.
 fn text_prompt(prompt: String) -> serde_json::Value {
-    serde_json::json!({
-        "type": "user",
-        "session_id": "",
-        "message": {"role": "user", "content": [{"type": "text", "text": prompt}]},
-        "parent_tool_use_id": null,
-    })
+    user_message(&UserMessageInput::Text(prompt), "")
 }
 
 /// Write the string prompt, then close stdin once the run ends. A failed

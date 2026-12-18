@@ -94,10 +94,10 @@ async fn client_connects_initializes_sends_query_and_receives_response() {
     assert_eq!(state.connected, 1);
     assert_eq!(state.writes[0]["type"], "control_request");
     assert_eq!(state.writes[0]["request"]["subtype"], "initialize");
-    // query(str): exact frame and key order; TS writes session_id "".
+    // query(str): exact frame and key order of TS `DU` for a string prompt.
     assert_eq!(
         serde_json::to_string(&state.writes[1]).unwrap(),
-        r#"{"type":"user","message":{"role":"user","content":"hi"},"parent_tool_use_id":null,"session_id":""}"#
+        r#"{"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"hi"}]},"parent_tool_use_id":null}"#
     );
 }
 
@@ -118,7 +118,7 @@ async fn client_prompts_use_default_session_not_options_session() {
 
     let users = transport.lock().writes_of("user");
     assert_eq!(users[0]["session_id"], "");
-    assert_eq!(users[0]["message"]["content"], "first");
+    assert_eq!(users[0]["message"]["content"][0]["text"], "first");
     assert!(users[0]["parent_tool_use_id"].is_null());
     assert_eq!(users[1]["session_id"], "");
     assert_eq!(users[2]["session_id"], "custom-session");
@@ -322,7 +322,7 @@ async fn client_connect_with_prompt_sends_initial_user_message() {
     assert_eq!(state.writes[0]["type"], "control_request");
     assert_eq!(state.writes[0]["request"]["subtype"], "initialize");
     assert_eq!(state.writes[1]["type"], "user");
-    assert_eq!(state.writes[1]["message"]["content"], "hello");
+    assert_eq!(state.writes[1]["message"]["content"][0]["text"], "hello");
     assert_eq!(state.writes[1]["session_id"], "");
 }
 
@@ -367,7 +367,8 @@ async fn dynamic_control_methods_send_requests() {
     assert_eq!(writes[2]["request"]["subtype"], "set_model");
     assert_eq!(writes[2]["request"]["model"], "claude-haiku-4-5-20251001");
     assert_eq!(writes[3]["request"]["subtype"], "set_model");
-    assert!(writes[3]["request"]["model"].is_null());
+    // TS `setModel()` leaves the key out.
+    assert!(writes[3]["request"].get("model").is_none());
     assert_eq!(writes[4]["request"]["subtype"], "interrupt");
 }
 
@@ -505,7 +506,7 @@ async fn control_requests_are_answered_while_the_caller_is_not_reading() {
             "response": {
                 "subtype": "success",
                 "request_id": "permission_1",
-                "response": {"behavior": "allow", "updatedInput": {"command": "pwd"}, "toolUseID": "toolu_1"}
+                "response": {"behavior": "allow", "toolUseID": "toolu_1"}
             }
         })
     );
@@ -1004,4 +1005,19 @@ async fn receive_response_stream_does_not_borrow_the_client() {
     transport.push(result_frame());
     let messages: Vec<_> = stream.try_collect().await.unwrap();
     assert_eq!(messages.len(), 1);
+}
+
+/// TS `query()` puts no limit on initialize unless it holds the prompt for
+/// it (then `dh + _se`, 660 s, as `query` does).
+#[tokio::test(start_paused = true)]
+async fn connect_waits_for_initialize_without_a_limit() {
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    let mut client = make_client(ClaudeAgentOptions::default(), &transport);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(3600), client.connect())
+            .await
+            .is_err(),
+        "connect gave up on initialize"
+    );
 }

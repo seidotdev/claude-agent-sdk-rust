@@ -4740,7 +4740,7 @@
   },
   {
    "label": "ph (Query)",
-   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::Shared::{refuse, check_open_for_initialize, stream_input}, src/client.rs::ClaudeAgentClient::{query_stream_with_session_id, reinitialize}",
+   "rust": "src/internal/control.rs::{control_request_response, initialize_request, new_request_id, initialize_deadline}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure}, src/types/config.rs::permission_suggestions_from_values, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::{Shared::refuse, Shared::check_open_for_initialize, Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/client.rs::ClaudeAgentClient, src/internal/transport.rs::CLEANUP_EXIT_WAIT",
    "module": "sdk.mjs",
    "ts": "ph",
    "anchor": [
@@ -4751,7 +4751,7 @@
   },
   {
    "label": "aU",
-   "rust": "src/internal/control.rs::initialize_request",
+   "rust": "src/internal/control.rs::initialize_request, src/mcp.rs::SimpleMCPServer::wire_settings",
    "module": "sdk.mjs",
    "ts": "aU",
    "anchor": [
@@ -4759,6 +4759,43 @@
    ],
    "fingerprint": "7b62186315f1f716",
    "deep": "e968ec9e7d8a91ab"
+  },
+  {
+   "label": "Dse",
+   "rust": "src/mcp.rs::normalize_tool_policies",
+   "module": "sdk.mjs",
+   "ts": "Dse",
+   "anchor": [
+    "always_ask",
+    "{policy:"
+   ],
+   "fingerprint": "44a101e7729f4995",
+   "deep": "8e31598092a8b682"
+  },
+  {
+   "label": "Kdt",
+   "rust": "src/mcp.rs::normalize_tool_policies",
+   "module": "sdk.mjs",
+   "ts": "Kdt",
+   "anchor": [
+    {
+     "ref": "Dse"
+    },
+    ".policy)"
+   ],
+   "fingerprint": "30f59718c8040869",
+   "deep": "f11f0bd9704f281c"
+  },
+  {
+   "label": "Pse",
+   "rust": "src/mcp.rs::SimpleMCPServer::with_tool_policies",
+   "module": "sdk.mjs",
+   "ts": "Pse",
+   "anchor": [
+    "tools[] is not a list; no per-tool policy taken"
+   ],
+   "fingerprint": "6384366b820c771c",
+   "deep": "26536c3545d38081"
   },
   {
    "label": "k8e (createSdkMcpServer)",
@@ -4817,7 +4854,7 @@
   },
   {
    "label": "nU",
-   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args",
+   "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}",
    "module": "sdk.mjs",
    "ts": "nU",
    "anchor": [
@@ -4828,7 +4865,7 @@
   },
   {
    "label": "vU",
-   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options",
+   "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options",
    "module": "sdk.mjs",
    "ts": "vU",
    "anchor": [
@@ -6442,7 +6479,7 @@
   },
   {
    "label": "gse",
-   "rust": "src/internal/runtime.rs::Shared::check_prompt_item",
+   "rust": "src/internal/runtime.rs::{prompt_item_check, Shared::check_prompt_item}",
    "module": "sdk.mjs",
    "ts": "gse",
    "anchor": [
@@ -6453,7 +6490,7 @@
   },
   {
    "label": "Sse",
-   "rust": "src/internal/runtime.rs::Shared::check_prompt_item",
+   "rust": "src/internal/runtime.rs::{Shared::warn_of_history_item, history_item_kind}",
    "module": "sdk.mjs",
    "ts": "Sse",
    "anchor": [
@@ -6461,6 +6498,32 @@
    ],
    "fingerprint": "5125e071862b54ca",
    "deep": "9ce87c270254618c"
+  },
+  {
+   "label": "DU",
+   "rust": "src/client.rs::user_message",
+   "module": "sdk.mjs",
+   "ts": "DU",
+   "anchor": [
+    "session_id:\"\",message:{role:\"user\",content:[{type:\"text\",text:",
+    "client_composed:!0"
+   ],
+   "fingerprint": "d019417945fef973",
+   "deep": "58244fa5159b63e0"
+  },
+  {
+   "label": "ift",
+   "rust": "src/internal/session_resume.rs::MaterializedResume::spawn_cleanup_after_exit",
+   "module": "sdk.mjs",
+   "ts": "ift",
+   "anchor": [
+    {
+     "ref": "cR"
+    },
+    ".waitForExit().catch(()=>{}).finally("
+   ],
+   "fingerprint": "0f3d524c5ec9e9b1",
+   "deep": "0b379ac816d0ba6c"
   }
  ]
 }

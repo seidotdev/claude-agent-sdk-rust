@@ -793,7 +793,7 @@ async fn send_prompt(shared: &Arc<Shared>, prompt: QueryPrompt) -> Result<()> {
     let task = Arc::clone(shared);
     shared.spawn_background(async move {
         match messages {
-            Some(messages) => task.stream_input(messages).await,
+            Some(messages) => task.stream_prompt(messages).await,
             None => {
                 if let Err(error) = task.wait_for_result_and_end_input().await {
                     tracing::debug!("Error closing input stream: {error}");

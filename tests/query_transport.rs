@@ -295,6 +295,36 @@ async fn query_stream_messages_writes_frames_as_given_and_waits_for_the_run() {
     assert!(state.closed);
 }
 
+/// TS `gse`: a prompt stream's `update_environment_variables` item is
+/// skipped, and a control message ends the query with this error, unsent.
+#[tokio::test]
+async fn prompt_stream_skips_env_updates_and_refuses_control_messages() {
+    let transport = MockTransport::new();
+    let stream = futures::stream::iter([
+        serde_json::json!({"type": "update_environment_variables", "variables": {"A": "1"}}),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "a"}}),
+        serde_json::json!({"type": "control_request", "request_id": "x",
+            "request": {"subtype": "interrupt"}}),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "b"}}),
+    ]);
+    let err = tokio::time::timeout(
+        Duration::from_secs(5),
+        query_stream_messages_with_transport(stream, None, transport.boxed()),
+    )
+    .await
+    .expect("the refusal ends the query")
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "A prompt stream may not carry control messages. Send SDKUserMessage items."
+    );
+    let state = transport.lock();
+    let types: Vec<_> = state.writes.iter().map(|w| w["type"].clone()).collect();
+    assert_eq!(types, ["control_request", "user"], "{:?}", state.writes);
+    assert_eq!(state.writes[0]["request"]["subtype"], "initialize");
+    assert!(state.closed);
+}
+
 #[tokio::test]
 async fn empty_prompt_stream_closes_stdin_at_once() {
     let transport = MockTransport::new();
@@ -346,17 +376,70 @@ async fn plain_process_error_is_not_replaced() {
     assert!(matches!(err, ClaudeSDKError::Process(_)), "{err:?}");
 }
 
+fn blocking_hook_options() -> ClaudeAgentOptions {
+    ClaudeAgentOptions::builder()
+        .hook(
+            "PreToolUse",
+            HookMatcher::new(HookCallback::new(|_, _, _| async {
+                Ok(serde_json::json!({}))
+            }))
+            .on_failure("block"),
+        )
+        .build()
+}
+
+/// TS `promptHold`: a held prompt is never sent when initialize fails.
 #[tokio::test]
 async fn initialize_failure_closes_the_transport() {
     let transport = MockTransport::new();
     transport.lock().init_response = None;
     transport.push_item(ReadItem::Eof);
-    let err = query_messages_with_transport("hi", None, transport.boxed())
+    let err = query_messages_with_transport("hi", Some(blocking_hook_options()), transport.boxed())
         .await
         .unwrap_err();
     // TS `uU`: the pending initialize is rejected when the output ends.
     assert_eq!(err.to_string(), "Query closed before response received");
-    assert!(transport.lock().closed);
+    let state = transport.lock();
+    assert!(state.closed);
+    assert!(state.writes_of("user").is_empty());
+}
+
+/// TS `initialize` throws and `cleanup(error, {refused: true})` closes the
+/// transport at once (`closeNow`) when the answer does not confirm a hook
+/// set to block.
+#[tokio::test]
+async fn refused_initialize_closes_the_transport_at_once() {
+    let transport = MockTransport::new();
+    transport.lock().init_response = Some(serde_json::json!({}));
+    let err = query_messages_with_transport("hi", Some(blocking_hook_options()), transport.boxed())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("onFailure"), "{err}");
+    let state = transport.lock();
+    assert!(state.log.contains(&"abort".to_string()), "{:?}", state.log);
+    assert!(state.writes_of("user").is_empty());
+}
+
+/// Without a prompt hold TS writes the prompt right after initialize, and
+/// an unanswered or failed initialize does not stop the query.
+#[tokio::test]
+async fn prompt_follows_initialize_without_waiting_for_its_answer() {
+    let transport = MockTransport::new();
+    transport.lock().init_response = None;
+    let query = query_messages_with_transport("hi", None, transport.boxed());
+    let script = async {
+        transport
+            .wait_until("prompt written", |s| !s.writes_of("user").is_empty())
+            .await;
+        transport.push(result_frame());
+        transport.push_item(ReadItem::Eof);
+    };
+    let (messages, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(query, script)
+    })
+    .await
+    .expect("the prompt does not wait for the initialize answer");
+    assert_eq!(messages.unwrap().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]

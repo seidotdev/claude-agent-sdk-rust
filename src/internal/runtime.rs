@@ -96,6 +96,9 @@ pub(crate) struct RuntimeConfig {
     pub version_check: Option<ClaudeVersionCheck>,
     pub run_end_ceiling_ms: u64,
     pub verbatim_prompts: bool,
+    /// TS `allowsCredentialFrames`: `update_environment_variables` items of
+    /// a prompt stream are written, not skipped.
+    pub allows_credential_frames: bool,
     /// SDK MCP servers, hooks or `can_use_tool` are configured: the CLI may
     /// send control requests that need a reply, so stdin stays open until
     /// the run ends.
@@ -103,20 +106,12 @@ pub(crate) struct RuntimeConfig {
     /// Fed the SessionStart/Setup hooks the CLI reports while it has a
     /// receiver (`startup`'s timeout accounting).
     pub startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
-    /// TS `allowsCredentialFrames`: `options.env` names a Claude Desktop
-    /// entrypoint, so `update_environment_variables` prompt items are sent.
-    pub allows_credential_frames: bool,
 }
 
 impl RuntimeConfig {
     /// `default_transport` enables the version check the subprocess
     /// transport performs (it does not apply to custom transports).
-    /// `cli_version`: from [`resolve_deliveries`](crate::internal::delivery::resolve_deliveries).
-    pub(crate) fn from_options(
-        options: &ClaudeAgentOptions,
-        default_transport: bool,
-        cli_version: Option<crate::internal::delivery::Version>,
-    ) -> Self {
+    pub(crate) fn from_options(options: &ClaudeAgentOptions, default_transport: bool) -> Self {
         // TS `vU` warns for `sessionStore` with `spawnClaudeCodeProcess`.
         if !default_transport && options.session_store.is_some() {
             tracing::warn!(
@@ -125,25 +120,23 @@ impl RuntimeConfig {
                  transcript_mirror frames will be dropped."
             );
         }
-        let mut callbacks = ControlCallbacks::from_options(options);
-        callbacks.allow_without_updated_input = cli_version
-            .is_some_and(|v| v >= crate::internal::delivery::ALLOW_WITHOUT_UPDATED_INPUT_MIN);
+        let callbacks = ControlCallbacks::from_options(options);
         Self {
             callbacks,
             transcript_mirror: TranscriptMirrorBatcher::from_options(options),
             version_check: default_transport.then(|| ClaudeVersionCheck::from_options(options)),
             run_end_ceiling_ms: run_end_ceiling_ms(options.env.as_ref()),
             verbatim_prompts: options.verbatim_prompts,
+            // TS `vU`: only an explicit `env` naming Claude Desktop.
+            allows_credential_frames: options
+                .env
+                .as_ref()
+                .and_then(|env| env.get("CLAUDE_CODE_ENTRYPOINT"))
+                .is_some_and(|entry| entry == "claude-desktop" || entry == "claude-desktop-3p"),
             bidirectional: !options.sdk_mcp_servers.is_empty()
                 || !options.hooks.is_empty()
                 || options.can_use_tool.is_some(),
             startup_hooks: None,
-            allows_credential_frames: options.env.as_ref().is_some_and(|env| {
-                matches!(
-                    env.get("CLAUDE_CODE_ENTRYPOINT").map(String::as_str),
-                    Some("claude-desktop" | "claude-desktop-3p")
-                )
-            }),
         }
     }
 }
@@ -372,28 +365,16 @@ pub(crate) struct Shared {
     bidirectional: bool,
     ceiling_ms: u64,
     verbatim_prompts: bool,
-    startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
     allows_credential_frames: bool,
-    /// TS `warnedOfHistoryItem` and `hasWarnedOfSkippedUpdate`.
-    warned_of_history_item: AtomicBool,
+    /// TS `hasWarnedOfSkippedUpdate`, `warnedOfHistoryItem`.
     warned_of_skipped_update: AtomicBool,
-    /// TS `refusal`: the error the SDK ended the session with; it wins over
-    /// the reader's own ending.
+    warned_of_history_item: AtomicBool,
+    /// TS `refusal`: ends the message stream in place of its own end.
     refusal: Mutex<Option<ClaudeSDKError>>,
+    startup_hooks: Option<Arc<watch::Sender<StartupHooks>>>,
     /// TS `cleanupCause`: the error the session ended with, if any.
     cleanup_cause: Mutex<Option<ClaudeSDKError>>,
 }
-
-/// TS `xdt`: item types a prompt stream may not carry.
-const CONTROL_ITEM_TYPES: [&str; 7] = [
-    "bash_command",
-    "control_request",
-    "control_response",
-    "control_cancel_request",
-    "queued_notification",
-    "session_notice",
-    "workflow_launch",
-];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -649,56 +630,16 @@ impl Shared {
         background.push(task.abort_handle());
     }
 
-    /// TS `gse` for one prompt-stream item, after `sendStream`'s one-time
-    /// `Sse` history warning: `Ok(false)` skips an `update_environment_variables`
-    /// item (warning once) unless credential frames are allowed; a control
-    /// item is TS's `TypeError`.
+    /// TS `sendStream`'s checks of one item: the one-time `Sse` history
+    /// warning, then `gse`. `Ok(false)` skips an `update_environment_variables`
+    /// item (TS `warnOfSkippedUpdate`); a control item is TS's `TypeError`.
     pub(crate) fn check_prompt_item(&self, message: &Value) -> Result<bool> {
-        let kind = message.get("type").and_then(Value::as_str);
-        let history = match kind {
-            Some("assistant") => Some("an assistant message"),
-            Some("system")
-                if message.get("subtype").and_then(Value::as_str) == Some("compact_boundary") =>
-            {
-                Some("a compact_boundary system message")
-            }
-            _ => None,
-        };
-        if let Some(what) = history {
-            if !self.warned_of_history_item.swap(true, Ordering::SeqCst) {
-                tracing::warn!(
-                    "The messages given to query() or streamInput() included {what}. Sending conversation history this way is deprecated, and a later release will refuse it with a TypeError. To continue an earlier conversation, pass its session ID in the resume option, and pass only user messages."
-                );
-            }
+        self.warn_of_history_item(message);
+        let skip = prompt_item_check(message, self.allows_credential_frames)?;
+        if skip {
+            self.warn_of_skipped_update();
         }
-        if kind == Some("update_environment_variables") {
-            if self.allows_credential_frames {
-                return Ok(true);
-            }
-            if !self.warned_of_skipped_update.swap(true, Ordering::SeqCst) {
-                tracing::warn!(
-                    "An update_environment_variables item in a prompt stream was skipped, so no variable changed in Claude Code. Later ones in this query are skipped too. To change a variable, start a new query with it in options.env, along with the rest of the environment, because options.env replaces it. Set options.resume to continue the same session."
-                );
-            }
-            return Ok(false);
-        }
-        if kind.is_some_and(|kind| CONTROL_ITEM_TYPES.contains(&kind)) {
-            return Err(ClaudeSDKError::type_error(
-                "A prompt stream may not carry control messages. Send SDKUserMessage items.",
-            ));
-        }
-        Ok(true)
-    }
-
-    /// TS `endForRefusal`: end the session with `error`, which the message
-    /// stream and pending requests get, and end the CLI at once.
-    fn refuse(&self, error: ClaudeSDKError) {
-        *lock(&self.refusal) = Some(error);
-        let (reply, _) = oneshot::channel();
-        let _ = self.cmd_tx.send(IoCommand::Close {
-            graceful: false,
-            reply,
-        });
+        Ok(!skip)
     }
 
     /// TS `initialize`'s check before it writes: a closed session fails with
@@ -716,9 +657,9 @@ impl Shared {
     }
 
     /// Write every prompt from `stream`, then close stdin once the run ends,
-    /// or at once if nothing was written. As TS `streamPrompt`, an item
-    /// [`Self::check_prompt_item`] refuses ends the session with its error.
-    pub(crate) async fn stream_input<S>(&self, stream: S)
+    /// or at once if the stream was empty (TS `sendStream`). An item TS
+    /// refuses (`gse`) fails it before stdin is closed.
+    pub(crate) async fn stream_input<S>(&self, stream: S) -> Result<()>
     where
         S: Stream<Item = Value>,
     {
@@ -742,26 +683,18 @@ impl Shared {
             if self.is_closed() {
                 break;
             }
-            let message = self.stamp(message);
-            let write = match self.check_prompt_item(&message) {
-                Ok(write) => write,
-                Err(error) => {
-                    self.refuse(error);
-                    return;
-                }
-            };
+            written += 1;
+            let write = self.check_prompt_item(&message)?;
             {
                 let mut run = lock(&self.run);
                 run.reopen_run();
                 run.result_received = false;
                 run.clear_ceiling();
             }
-            // TS counts a skipped item too.
-            written += 1;
             if !write {
                 continue;
             }
-            if let Err(error) = self.write_json(&message).await {
+            if let Err(error) = self.write_json(&self.stamp(message)).await {
                 tracing::error!("Prompt stream failed; closing stdin: {error}");
                 break;
             }
@@ -774,6 +707,63 @@ impl Shared {
         };
         if let Err(error) = result {
             tracing::debug!("Error closing input stream: {error}");
+        }
+        Ok(())
+    }
+
+    /// [`Self::stream_input`] for a prompt (TS `streamPrompt`): a refused
+    /// item ends the session with that error (TS `endForRefusal`).
+    pub(crate) async fn stream_prompt<S>(&self, stream: S)
+    where
+        S: Stream<Item = Value>,
+    {
+        if let Err(error) = self.stream_input(stream).await {
+            self.refuse(error).await;
+        }
+    }
+
+    /// TS `cleanup(error, {refused: true})`: `error` ends the message stream
+    /// and the transport is closed at once (TS `closeNow`).
+    async fn refuse(&self, error: ClaudeSDKError) {
+        *lock(&self.refusal) = Some(error);
+        let (reply, rx) = oneshot::channel();
+        if self
+            .cmd_tx
+            .send(IoCommand::Close {
+                graceful: false,
+                reply,
+            })
+            .is_ok()
+        {
+            let _ = rx.await;
+        }
+    }
+
+    /// TS `warnOfSkippedUpdate`.
+    fn warn_of_skipped_update(&self) {
+        if !self.warned_of_skipped_update.swap(true, Ordering::SeqCst) {
+            tracing::warn!(
+                "An update_environment_variables item in a prompt stream was skipped, so no \
+                 variable changed in Claude Code. Later ones in this query are skipped too. To \
+                 change a variable, start a new query with it in options.env, along with the \
+                 rest of the environment, because options.env replaces it. Set options.resume \
+                 to continue the same session."
+            );
+        }
+    }
+
+    /// TS `Sse`, once per session.
+    fn warn_of_history_item(&self, message: &Value) {
+        let Some(kind) = history_item_kind(message) else {
+            return;
+        };
+        if !self.warned_of_history_item.swap(true, Ordering::SeqCst) {
+            tracing::warn!(
+                "The messages given to query() or streamInput() included {kind}. Sending \
+                 conversation history this way is deprecated, and a later release will refuse \
+                 it with a TypeError. To continue an earlier conversation, pass its session ID \
+                 in the resume option, and pass only user messages."
+            );
         }
     }
 
@@ -893,9 +883,9 @@ impl Runtime {
             version_check,
             run_end_ceiling_ms,
             verbatim_prompts,
+            allows_credential_frames,
             bidirectional,
             startup_hooks,
-            allows_credential_frames,
         } = config;
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (frame_tx, frame_rx) = mpsc::unbounded_channel();
@@ -934,11 +924,11 @@ impl Runtime {
             bidirectional,
             ceiling_ms: run_end_ceiling_ms,
             verbatim_prompts,
-            startup_hooks,
             allows_credential_frames,
-            warned_of_history_item: AtomicBool::new(false),
             warned_of_skipped_update: AtomicBool::new(false),
+            warned_of_history_item: AtomicBool::new(false),
             refusal: Mutex::new(None),
+            startup_hooks,
             cleanup_cause: Mutex::new(None),
         });
         let init = InitCall {
@@ -982,18 +972,55 @@ impl Runtime {
     }
 
     /// Wait for the initialize response and check that a fail-closed hook
-    /// configuration is honored.
+    /// configuration and the delivered fields are honored (TS
+    /// `initialize({first: true})`). A `deadline` (see
+    /// `initialize_deadline`) ends the wait with its error. A failed check or
+    /// the deadline closes the transport at once, as TS
+    /// `cleanup(error, {refused: true})`; other failures leave the close to
+    /// the caller.
     pub(crate) async fn finish_initialize(
         &self,
         init: InitCall,
-        timeout: Option<Duration>,
+        deadline: Option<(Duration, &'static str)>,
     ) -> Result<JsonMap> {
-        let response = self
-            .shared()
-            .finish_control_request(init.call?, timeout)
-            .await?;
-        self.shared().check_initialize(&response, true)?;
+        let shared = self.shared();
+        let answer = shared.finish_control_request(init.call?, None);
+        let response = match deadline {
+            Some((limit, message)) => match tokio::time::timeout(limit, answer).await {
+                Ok(answer) => answer?,
+                Err(_) => {
+                    let error = ClaudeSDKError::Other(message.to_string());
+                    shared.refuse(clone_error(&error)).await;
+                    return Err(error);
+                }
+            },
+            None => answer.await?,
+        };
+        if let Err(error) = shared.check_initialize(&response, true) {
+            shared.refuse(clone_error(&error)).await;
+            return Err(error);
+        }
         Ok(response)
+    }
+
+    /// TS `initialize` when no prompt waits for it: the answer is checked in
+    /// the background, a failed check ends the session (TS `cleanup(error,
+    /// {refused: true})`), and an error answer changes nothing.
+    pub(crate) fn spawn_initialize(&self, init: InitCall) {
+        let shared = Arc::clone(self.shared());
+        self.spawn_background(async move {
+            let Ok(call) = init.call else {
+                return;
+            };
+            match shared.finish_control_request(call, None).await {
+                Ok(response) => {
+                    if let Err(error) = shared.check_initialize(&response, true) {
+                        shared.refuse(error).await;
+                    }
+                }
+                Err(error) => tracing::debug!("initialize failed: {error}"),
+            }
+        });
     }
 
     /// Stream the parsed messages as they arrive. With `stop_at_result` the
@@ -1017,7 +1044,7 @@ impl Runtime {
         S: Stream<Item = Value> + Send + 'static,
     {
         let shared = Arc::clone(self.shared());
-        self.spawn_background(async move { shared.stream_input(stream).await });
+        self.spawn_background(async move { shared.stream_prompt(stream).await });
     }
 
     /// Run `wait_for_result_and_end_input` as a background task.
@@ -1349,6 +1376,41 @@ async fn router_loop(
 async fn flush_mirror(state: &mut RouterState) {
     if let Some(mirror) = &mut state.mirror {
         mirror.flush().await;
+    }
+}
+
+/// TS `gse`: whether a prompt-stream item is skipped
+/// (`update_environment_variables`, unless `allows_credential_frames`), or
+/// the error for a control message, which a prompt stream may not carry.
+fn prompt_item_check(message: &Value, allows_credential_frames: bool) -> Result<bool> {
+    // TS `xdt`.
+    const REFUSED: [&str; 7] = [
+        "bash_command",
+        "control_request",
+        "control_response",
+        "control_cancel_request",
+        "queued_notification",
+        "session_notice",
+        "workflow_launch",
+    ];
+    match message.get("type").and_then(Value::as_str) {
+        Some("update_environment_variables") => Ok(!allows_credential_frames),
+        Some(kind) if REFUSED.contains(&kind) => Err(ClaudeSDKError::type_error(
+            "A prompt stream may not carry control messages. Send SDKUserMessage items.",
+        )),
+        _ => Ok(false),
+    }
+}
+
+/// TS `Sse`: the conversation-history item a prompt stream carries, if any.
+fn history_item_kind(message: &Value) -> Option<&'static str> {
+    match (
+        message.get("type").and_then(Value::as_str),
+        message.get("subtype").and_then(Value::as_str),
+    ) {
+        (Some("assistant"), _) => Some("an assistant message"),
+        (Some("system"), Some("compact_boundary")) => Some("a compact_boundary system message"),
+        _ => None,
     }
 }
 

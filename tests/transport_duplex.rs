@@ -116,7 +116,9 @@ drain_stdin
     let prompt = read_lines(&dir.join("prompt.json"));
     assert_eq!(prompt.len(), 1);
     assert_eq!(
-        prompt[0]["message"]["content"].as_str().map(str::len),
+        prompt[0]["message"]["content"][0]["text"]
+            .as_str()
+            .map(str::len),
         Some(PROMPT_BYTES)
     );
     let _ = std::fs::remove_dir_all(&dir);
