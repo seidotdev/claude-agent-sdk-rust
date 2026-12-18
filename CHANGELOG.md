@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `CLIConnectionError`, `CLINotFoundError`, `ProcessError`, `ResultError`,
+  `alpha::ClaimError` and `ClaudeSDKError::ControlRequest` have a new
+  `metadata: Option<Box<ErrorMetadata>>`. Errors TS throws as `TelemetrySafeError` are now
+  `ClaudeSDKError::TelemetrySafe` (with TS's `telemetry_message`), no longer `Session` or `Other`:
+  invalid session ids in fork, import, delete, archive and the store rename/tag, a missing
+  `up_to_message_id`, skill-name rejections and claim-time hook settings.
+  `ClaudeSDKError::error_code()` also returns TS `code` (Node's errno name for a failed CLI spawn,
+  `ENOTEMPTY` for a session folder delete could not empty).
 - **Breaking:** `PermissionUpdate` and `PermissionRuleValue` have a flattened `extra` that keeps
   unknown keys, `null`s and values of another shape, so `can_use_tool` suggestions returned as
   `updated_permissions` reach the CLI as they came, as TS sends them.
@@ -199,6 +207,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ErrorMetadata` and `ClaudeSDKError::telemetry_message()`, `error_class()`, `startup_mark()`,
+  `startup_mark_age_ms()`, `startup_hooks_open()`: the runtime fields TS 0.3.352 sets on its
+  errors (spawn failures, CLI exit, error result, failed control request, initialize timeout,
+  claim errors).
+- `alpha::startup` and `alpha::prewarm` ask the CLI for start-up marks
+  (`CLAUDE_CODE_SDK_READS_STARTUP_MARKS=1`) and report the last `keep_alive` `startup_mark` and
+  its age on an `initialize_timeout`, as TS.
 - `ClaudeAgentOptions::allowed_control_requests` (TS `allowedControlRequests`): any other control
   request subtype gets "Control request not allowed by this host".
 - `ClaudeAgentClient::set_mcp_servers_with_options` with

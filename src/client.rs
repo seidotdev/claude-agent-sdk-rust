@@ -280,7 +280,10 @@ impl ClaudeAgentClient {
             if let Some(materialized) = &self.materialized_resume {
                 options = apply_materialized_options(&options, materialized);
             }
-            let transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+            let mut transport_options = TransportOptions::from(&options);
+            // TS `vie`'s `readsStartupMarks`: only `startup` and `prewarm`.
+            transport_options.reads_startup_marks = self.startup_hooks.is_some();
+            let transport = SubprocessCLITransport::new(transport_options);
             self.cli_exit = Some(transport.exit_watch());
             self.transport = Some(Box::new(transport));
         }

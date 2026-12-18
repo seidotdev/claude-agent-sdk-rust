@@ -9,7 +9,9 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 
-use crate::error::{CLIConnectionError, CLINotFoundError, ClaudeSDKError, ProcessError, Result};
+use crate::error::{
+    CLIConnectionError, CLINotFoundError, ClaudeSDKError, ErrorMetadata, ProcessError, Result,
+};
 use crate::internal::client_app::EXPLICIT_CLIENT_APP_ENV;
 use crate::internal::redact::redact_secrets;
 use crate::internal::stdout_decoder::{StdoutDecoder, MAX_LINE_BYTES};
@@ -23,6 +25,7 @@ const DEFAULT_ENTRY_POINT: &str = "sdk-ts";
 /// which the read loop uses to tell when the run is over and keeps out of the
 /// caller's stream.
 pub(crate) const SDK_READS_SESSION_STATE_ENV: &str = "CLAUDE_CODE_SDK_READS_SESSION_STATE";
+const SDK_READS_STARTUP_MARKS_ENV: &str = "CLAUDE_CODE_SDK_READS_STARTUP_MARKS";
 /// TS `_dt`: how long `close` lets a CLI that was sent input exit on stdin
 /// EOF before it sends SIGTERM.
 const CLOSE_GRACE: Duration = Duration::from_millis(2000);
@@ -184,6 +187,10 @@ pub struct TransportOptions {
     pub mcp_servers_delivery: crate::types::Delivery,
     pub settings_delivery: crate::types::Delivery,
     pub plugin_delivery: crate::types::Delivery,
+    /// TS `readsStartupMarks`, set by `alpha::startup` and `alpha::prewarm`:
+    /// ask the CLI for the `startup_mark` of its `keep_alive` frames, which
+    /// an `initialize_timeout` reports.
+    pub reads_startup_marks: bool,
 }
 
 impl From<&ClaudeAgentOptions> for TransportOptions {
@@ -253,6 +260,7 @@ impl From<&ClaudeAgentOptions> for TransportOptions {
             mcp_servers_delivery: opts.mcp_servers_delivery,
             settings_delivery: opts.settings_delivery,
             plugin_delivery: opts.plugin_delivery,
+            reads_startup_marks: false,
         }
     }
 }
@@ -338,7 +346,8 @@ impl SubprocessCLITransport {
         }
     }
 
-    /// TS `getProcessExitError`, its message built as TS `sse` builds it.
+    /// TS `getProcessExitError`, its message built as TS `sse` builds it,
+    /// with its `_n` `telemetryMessage` and `errorClass`.
     async fn process_exit_error(
         &self,
         code: Option<i32>,
@@ -361,17 +370,29 @@ impl SubprocessCLITransport {
             } else {
                 ""
             };
-            return Some(ProcessError::new(
-                format!("Claude Code process exited with code {code}{hint}{stderr_part}"),
-                Some(code),
-                shown,
-            ));
+            return Some(ProcessError {
+                metadata: ErrorMetadata::new(
+                    format!("Claude Code process exited with code {code}"),
+                    "process_exited_nonzero",
+                )
+                .boxed(),
+                ..ProcessError::new(
+                    format!("Claude Code process exited with code {code}{hint}{stderr_part}"),
+                    Some(code),
+                    shown,
+                )
+            });
         }
         let signal = signal?;
         Some(ProcessError {
             // Every `signal_name` matches TS's `^SIG[A-Z0-9]{1,8}$`, so TS's
             // `"unknown"` cannot occur.
             signal: Some(signal.to_string()),
+            metadata: ErrorMetadata::new(
+                format!("Claude Code process terminated by signal {signal}"),
+                "process_killed_by_signal",
+            )
+            .boxed(),
             ..ProcessError::new(
                 format!("Claude Code process terminated by signal {signal}{stderr_part}"),
                 None,
@@ -529,6 +550,11 @@ fn terminate(child: &mut Child) {
 
 /// Node's `code` for an I/O error (`ENOENT`, ...), else its text.
 fn io_error_code(error: &std::io::Error) -> String {
+    errno_name(error).map_or_else(|| error.to_string(), str::to_string)
+}
+
+/// Node's `code` for an I/O error, for the errors a spawn can give.
+fn errno_name(error: &std::io::Error) -> Option<&'static str> {
     #[cfg(unix)]
     {
         const CODES: &[(i32, &str)] = &[
@@ -549,30 +575,52 @@ fn io_error_code(error: &std::io::Error) -> String {
             (libc::ENFILE, "ENFILE"),
             (libc::EINVAL, "EINVAL"),
             (libc::EISDIR, "EISDIR"),
+            (libc::EFAULT, "EFAULT"),
+            (libc::EIO, "EIO"),
         ];
         if let Some(code) = error
             .raw_os_error()
             .and_then(|raw| CODES.iter().find(|(number, _)| *number == raw))
         {
-            return code.1.to_string();
+            return Some(code.1);
         }
     }
-    error.to_string()
+    #[cfg(not(unix))]
+    let _ = error;
+    None
 }
 
 /// TS `Cdt` and the spawn branch of `nU.initialize`'s `error` handler: the
-/// error for a CLI that could not be started.
+/// error for a CLI that could not be started, with its `_n` fields.
 fn spawn_error(cli_path: &str, cwd: Option<&str>, error: &std::io::Error) -> ClaudeSDKError {
     let code = io_error_code(error);
+    // TS `Ii`, and `tU` after the telemetry text.
+    let ts_code = errno_name(error).map(str::to_string);
+    let suffix = ts_code
+        .as_ref()
+        .map_or_else(String::new, |code| format!(" ({code})"));
+    let metadata = |telemetry: String, class: &str| {
+        ErrorMetadata {
+            error_code: ts_code.clone(),
+            ..ErrorMetadata::new(format!("{telemetry}{suffix}"), class)
+        }
+        .boxed()
+    };
     // TS `rle`: codes that mean the path or the directory is the problem.
     if !matches!(
         code.as_str(),
         "ENOENT" | "EACCES" | "EPERM" | "ENOTDIR" | "ELOOP" | "ENAMETOOLONG" | "EROFS"
     ) {
-        return CLIConnectionError::new(format!(
-            "Failed to spawn Claude Code process: {}",
-            redact_secrets(&format!("spawn {cli_path} {code}"))
-        ))
+        return CLIConnectionError {
+            message: format!(
+                "Failed to spawn Claude Code process: {}",
+                redact_secrets(&format!("spawn {cli_path} {code}"))
+            ),
+            metadata: metadata(
+                "Failed to spawn Claude Code process".to_string(),
+                "spawn_failed",
+            ),
+        }
         .into();
     }
     // TS `bdt`: anything but a JS file is a native binary.
@@ -587,6 +635,14 @@ fn spawn_error(cli_path: &str, cwd: Option<&str>, error: &std::io::Error) -> Cla
     let shown = redact_secrets(cli_path);
     if std::path::Path::new(cli_path).exists() {
         let missing_cwd = cwd.filter(|cwd| code == "ENOENT" && !std::path::Path::new(cwd).exists());
+        let telemetry = match missing_cwd {
+            Some(_) => {
+                format!("Claude Code {kind} could not be started in a missing working directory")
+            }
+            None => {
+                format!("Claude Code {kind} exists at the configured path but failed to launch")
+            }
+        };
         let message = match missing_cwd {
             Some(cwd) => format!(
                 "Claude Code {kind} at {shown} exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: {}. Check options.cwd.",
@@ -597,7 +653,11 @@ fn spawn_error(cli_path: &str, cwd: Option<&str>, error: &std::io::Error) -> Cla
             ),
             None => format!("Claude Code executable at {shown} exists but failed to launch."),
         };
-        return CLIConnectionError::new(message).into();
+        return CLIConnectionError {
+            message,
+            metadata: metadata(telemetry, "executable_launch_failed"),
+        }
+        .into();
     }
     let message = if native {
         format!("Claude Code native binary not found at {shown}. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable.")
@@ -605,7 +665,15 @@ fn spawn_error(cli_path: &str, cwd: Option<&str>, error: &std::io::Error) -> Cla
         format!("Claude Code executable not found at {shown}. Is options.pathToClaudeCodeExecutable set?")
     };
     // The message names the path already.
-    CLINotFoundError::without_path(message).into()
+    CLINotFoundError {
+        message,
+        cli_path: None,
+        metadata: metadata(
+            format!("Claude Code {kind} not found at the configured path"),
+            "executable_not_found",
+        ),
+    }
+    .into()
 }
 
 /// TS `Ce`: whether an environment value turns a flag on.
@@ -765,6 +833,13 @@ where
         .any(|key| names(key, SDK_READS_SESSION_STATE_ENV))
     {
         env.insert(SDK_READS_SESSION_STATE_ENV.into(), "1".into());
+    }
+    if options.reads_startup_marks
+        && !env
+            .keys()
+            .any(|key| names(key, SDK_READS_STARTUP_MARKS_ENV))
+    {
+        env.insert(SDK_READS_STARTUP_MARKS_ENV.into(), "1".into());
     }
     if let Some(format) = options
         .tool_config
@@ -1292,7 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn process_env_requests_session_state_frames_unless_caller_set_it() {
+    fn process_env_requests_sdk_frames_unless_caller_set_it() {
         let options = crate::types::ClaudeAgentOptions::builder().build();
         let env = build_process_env(Vec::new(), &TransportOptions::from(&options));
         assert_eq!(
@@ -1310,6 +1385,19 @@ mod tests {
                 .map(String::as_str),
             Some("0")
         );
+
+        // Start-up marks only for `startup`/`prewarm`, unless the caller chose.
+        let marks = "CLAUDE_CODE_SDK_READS_STARTUP_MARKS";
+        let mut options = TransportOptions::from(&crate::types::ClaudeAgentOptions::default());
+        assert_eq!(build_process_env(Vec::new(), &options).get(marks), None);
+        options.reads_startup_marks = true;
+        let env = build_process_env(Vec::new(), &options);
+        assert_eq!(env.get(marks).map(String::as_str), Some("1"));
+        let env = build_process_env(
+            [("Claude_Code_SDK_Reads_Startup_Marks".into(), "0".into())],
+            &options,
+        );
+        assert_eq!(env.get(marks), None);
     }
 
     /// TS `i_` and `shownStderrTail`.
@@ -1553,6 +1641,14 @@ mod tests {
                 assert_eq!(process.message, "Claude Code process exited with code 3");
                 assert_eq!(process.exit_code, Some(3));
                 assert_eq!(process.stderr, "");
+                assert_eq!(
+                    process.metadata,
+                    ErrorMetadata::new(
+                        "Claude Code process exited with code 3",
+                        "process_exited_nonzero"
+                    )
+                    .boxed()
+                );
             }
             other => panic!("unexpected error: {other:?}"),
         }
@@ -1590,6 +1686,14 @@ mod tests {
                 assert_eq!(
                     process.message,
                     "Claude Code process terminated by signal SIGKILL"
+                );
+                assert_eq!(
+                    process.metadata,
+                    ErrorMetadata::new(
+                        "Claude Code process terminated by signal SIGKILL",
+                        "process_killed_by_signal"
+                    )
+                    .boxed()
                 );
             }
             other => panic!("unexpected error: {other:?}"),
@@ -1732,7 +1836,22 @@ mod tests {
             .cli_path("/definitely/not/a/claude")
             .build();
         let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
-        match transport.connect().await.unwrap_err() {
+        // Expected `_n` fields: TS `Cdt` and `tU` run in node on the same
+        // spawn failures.
+        let error = transport.connect().await.unwrap_err();
+        assert_eq!(
+            (
+                error.error_class(),
+                error.telemetry_message(),
+                error.error_code()
+            ),
+            (
+                Some("executable_not_found"),
+                Some("Claude Code native binary not found at the configured path (ENOENT)"),
+                Some("ENOENT")
+            )
+        );
+        match error {
             ClaudeSDKError::CLINotFound(err) => assert_eq!(
                 err.to_string(),
                 "Claude Code native binary not found at /definitely/not/a/claude. Please ensure Claude Code is installed via native installer or specify a valid path with options.pathToClaudeCodeExecutable."
@@ -1747,10 +1866,40 @@ mod tests {
             .cwd("/definitely/not/a/dir")
             .build();
         let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+        let error = transport.connect().await.unwrap_err();
         assert_eq!(
-            transport.connect().await.unwrap_err().to_string(),
+            error.to_string(),
             format!("Claude Code native binary at {cli} exists but failed to launch. The spawn failed (ENOENT) because its working directory does not exist: /definitely/not/a/dir. Check options.cwd.")
         );
+        assert!(error.is_connection_error());
+        assert_eq!(
+            (error.error_class(), error.telemetry_message(), error.error_code()),
+            (
+                Some("executable_launch_failed"),
+                Some("Claude Code native binary could not be started in a missing working directory (ENOENT)"),
+                Some("ENOENT")
+            )
+        );
+
+        // A file without the execute bit: EACCES.
+        #[cfg(unix)]
+        {
+            let plain = dir.join("not-executable");
+            std::fs::write(&plain, "").unwrap();
+            let options = crate::types::ClaudeAgentOptions::builder()
+                .cli_path(plain.to_string_lossy().to_string())
+                .build();
+            let mut transport = SubprocessCLITransport::new(TransportOptions::from(&options));
+            let error = transport.connect().await.unwrap_err();
+            assert_eq!(
+                (error.error_class(), error.telemetry_message(), error.error_code()),
+                (
+                    Some("executable_launch_failed"),
+                    Some("Claude Code native binary exists at the configured path but failed to launch (EACCES)"),
+                    Some("EACCES")
+                )
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

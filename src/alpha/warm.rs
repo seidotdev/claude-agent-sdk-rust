@@ -1,7 +1,7 @@
 //! `startup` (a warm query) and `prewarm` (a parked spare process).
 
 use crate::client::{user_message, ClaudeAgentClient};
-use crate::error::{CLIConnectionError, ClaudeSDKError, Result};
+use crate::error::{CLIConnectionError, ClaudeSDKError, ErrorMetadata, Result};
 use crate::internal::runtime::Shared;
 use crate::internal::transport::Transport;
 use crate::query::QueryPrompt;
@@ -137,6 +137,9 @@ pub(crate) struct StartupHooks {
     unfollowed_open: usize,
     reported: usize,
     events: Vec<String>,
+    /// TS `ph.startupMark`: the last `keep_alive` `startup_mark` and when it
+    /// came; the router sets it.
+    pub(crate) mark: Option<(String, Instant)>,
 }
 
 impl StartupHooks {
@@ -224,7 +227,23 @@ async fn startup_clock(
         counting = hooks.borrow().open() == 0 || uncounted_left.is_zero();
     }
     let hooks = hooks.borrow();
-    CLIConnectionError::new(startup_timeout_message(limit_ms, uncounted, &hooks)).into()
+    // TS `oU.expire`'s `_n` fields, then the `startupMark` and
+    // `startupMarkAgeMs` TS `vie` puts on an `initialize_timeout`.
+    let mark = hooks.mark.as_ref();
+    let metadata = ErrorMetadata {
+        startup_mark: Some(mark.map_or("none", |(mark, _)| mark).to_string()),
+        startup_mark_age_ms: mark.map(|(_, at)| at.elapsed().as_millis() as u64),
+        startup_hooks_open: Some(hooks.open()),
+        ..ErrorMetadata::new(
+            format!("Subprocess initialization did not complete within {limit_ms}ms"),
+            "initialize_timeout",
+        )
+    };
+    CLIConnectionError {
+        message: startup_timeout_message(limit_ms, uncounted, &hooks),
+        metadata: metadata.boxed(),
+    }
+    .into()
 }
 
 /// TS `oU.expire`'s message.
@@ -319,6 +338,12 @@ pub struct ClaimInfo {
 pub struct ClaimError {
     pub message: String,
     pub claim: Option<ClaimInfo>,
+    /// TS's runtime fields: `telemetry_message` `settings_not_applied` or
+    /// `option_not_applied`, or those of the error that refused the claim
+    /// (for the CLI's refusal, `error_class` `control_request_failed`,
+    /// `telemetry_message` `"Claude Code control request failed
+    /// (claim_session)"` and its `error_code`).
+    pub metadata: Option<Box<ErrorMetadata>>,
 }
 
 impl ClaimError {
@@ -326,6 +351,34 @@ impl ClaimError {
         Self {
             message: message.into(),
             claim,
+            metadata: None,
+        }
+    }
+
+    /// TS `Ee(message, telemetryMessage)` with `{claim}`.
+    fn telemetry_safe(message: String, telemetry_message: &str, claim: ClaimInfo) -> Self {
+        let metadata = ErrorMetadata {
+            telemetry_message: Some(telemetry_message.to_string()),
+            ..ErrorMetadata::default()
+        };
+        Self {
+            metadata: metadata.boxed(),
+            ..Self::new(message, Some(claim))
+        }
+    }
+
+    /// TS rejects `claimed` with the error the claim request failed with.
+    fn refused(error: &ClaudeSDKError) -> Self {
+        let owned = |text: Option<&str>| text.map(str::to_string);
+        let metadata = ErrorMetadata {
+            telemetry_message: owned(error.telemetry_message()),
+            error_class: owned(error.error_class()),
+            error_code: owned(error.error_code()),
+            ..ErrorMetadata::default()
+        };
+        Self {
+            metadata: metadata.boxed(),
+            ..Self::new(reason(error), None)
         }
     }
 }
@@ -576,10 +629,13 @@ impl SpareProcess {
                 })
                 .collect();
             if !hook_keys.is_empty() {
-                return Err(ClaudeSDKError::Other(format!(
-                    "SpareProcess.claim(): hook settings ({}) cannot be applied at claim; pass them to prewarm() in Options.settings, where they are in force before any hook, as on a cold start. Nothing was sent: this spare can still be claimed without them.",
-                    hook_keys.join(", ")
-                )));
+                return Err(ClaudeSDKError::telemetry_safe(
+                    format!(
+                        "SpareProcess.claim(): hook settings ({}) cannot be applied at claim; pass them to prewarm() in Options.settings, where they are in force before any hook, as on a cold start. Nothing was sent: this spare can still be claimed without them.",
+                        hook_keys.join(", ")
+                    ),
+                    "SpareProcess.claim(): hook settings cannot be applied at claim",
+                ));
             }
             flags.claim_started = true;
         }
@@ -664,7 +720,7 @@ impl SpareProcess {
                     shared.replace_initialization(parked);
                     // TS `zn()`: the CLI answers the prompt and exits.
                     let _ = shared.end_input().await;
-                    state.settle(Err(ClaimError::new(reason(&error), None)));
+                    state.settle(Err(ClaimError::refused(&error)));
                     return;
                 }
             };
@@ -710,9 +766,10 @@ impl SpareProcess {
             if let Some(Err(error)) = &settings {
                 state.flags().closed = true;
                 let _ = shared.close_transport().await;
-                state.settle(Err(ClaimError::new(
+                state.settle(Err(ClaimError::telemetry_safe(
                     format!("settings_not_applied: {} — the prompt was not sent and the process was closed; start the session with query()", reason(error)),
-                    Some(info),
+                    "settings_not_applied",
+                    info,
                 )));
                 return;
             }
@@ -731,9 +788,10 @@ impl SpareProcess {
             state.settle(if not_applied.is_empty() {
                 Ok(info)
             } else {
-                Err(ClaimError::new(
+                Err(ClaimError::telemetry_safe(
                     format!("option_not_applied: {} — the prompt was sent and the session runs without these options", not_applied.join("; ")),
-                    Some(info),
+                    "option_not_applied",
+                    info,
                 ))
             });
         });

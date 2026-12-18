@@ -245,6 +245,10 @@ async fn validates_uuid_and_reports_missing_session() {
         .await
         .unwrap_err();
     assert!(invalid.to_string().contains("Invalid sessionId"));
+    assert_eq!(
+        invalid.telemetry_message(),
+        Some("importSessionToStore: invalid sessionId (must be a UUID)")
+    );
 
     let missing = import_session_to_store(
         SESSION_ID,

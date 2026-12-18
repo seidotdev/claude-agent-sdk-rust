@@ -655,18 +655,28 @@ pub async fn get_subagent_messages(
 // Mutations
 // ---------------------------------------------------------------------------
 
-fn not_found(message: String) -> ClaudeSDKError {
-    ClaudeSDKError::IO(std::io::Error::new(
+/// TS `Ru`: a missing session, `code` `SESSION_NOT_FOUND`; `telemetry` is
+/// the `telemetryMessage` of the TS `Ee` it wraps, if any.
+fn not_found(message: String, telemetry: Option<&'static str>) -> ClaudeSDKError {
+    ClaudeSDKError::ts_io(
         std::io::ErrorKind::NotFound,
-        crate::error::SessionNotFound(message),
-    ))
+        message,
+        Some("SESSION_NOT_FOUND"),
+        telemetry,
+    )
 }
 
-fn invalid_session_id(session_id: &str) -> ClaudeSDKError {
-    ClaudeSDKError::Session(format!("Invalid sessionId: {session_id}"))
+/// `Invalid sessionId: <id>`: TS `Ee` with `telemetry`, or a plain
+/// `Error` without.
+fn invalid_session_id(session_id: &str, telemetry: Option<&str>) -> ClaudeSDKError {
+    let message = format!("Invalid sessionId: {session_id}");
+    match telemetry {
+        Some(telemetry) => ClaudeSDKError::telemetry_safe(message, telemetry),
+        None => ClaudeSDKError::Session(message),
+    }
 }
 
-/// `Ok(false)` when the file is missing (ENOENT/ENOTDIR) or
+/// TS `fR`: `Ok(false)` when the file is missing (ENOENT/ENOTDIR) or
 /// empty, so the search continues; other errors propagate.
 fn try_append(path: &Path, data: &[u8]) -> Result<bool> {
     use std::io::Write;
@@ -679,7 +689,26 @@ fn try_append(path: &Path, data: &[u8]) -> Result<bool> {
     if file.metadata()?.len() == 0 {
         return Ok(false);
     }
-    file.write_all(data)?;
+    let mut written = 0;
+    while written < data.len() {
+        match file.write(&data[written..]) {
+            Ok(0) => {
+                return Err(ClaudeSDKError::ts_io(
+                    std::io::ErrorKind::WriteZero,
+                    format!(
+                        "tryAppend: short write to {} stalled with {} bytes remaining",
+                        path.display(),
+                        data.len() - written
+                    ),
+                    None,
+                    Some("tryAppend: zero-progress short write"),
+                ))
+            }
+            Ok(n) => written += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
     Ok(true)
 }
 
@@ -688,11 +717,16 @@ fn is_missing(error: &std::io::Error) -> bool {
         || error.kind() == std::io::ErrorKind::NotADirectory
 }
 
-fn not_found_for(session_id: &str, directory: Option<&str>) -> ClaudeSDKError {
-    not_found(match non_empty(directory) {
+fn not_found_for(
+    session_id: &str,
+    directory: Option<&str>,
+    telemetry: Option<&'static str>,
+) -> ClaudeSDKError {
+    let message = match non_empty(directory) {
         Some(dir) => format!("Session {session_id} not found in project directory for {dir}"),
         None => format!("Session {session_id} not found in any project directory"),
-    })
+    };
+    not_found(message, telemetry)
 }
 
 /// TS `nae`: append `data` to the first non-empty transcript in the
@@ -704,16 +738,17 @@ async fn append_to_session(
     directory: Option<&str>,
 ) -> Result<()> {
     if non_empty(directory).is_none() && std::fs::read_dir(&projects.dir).is_err() {
-        return Err(not_found(format!(
-            "Session {session_id} not found (no projects directory)"
-        )));
+        return Err(not_found(
+            format!("Session {session_id} not found (no projects directory)"),
+            None,
+        ));
     }
     let file_name = format!("{session_id}.jsonl");
     first_in_dirs(projects, directory, |dir| {
         Ok(try_append(&dir.join(&file_name), data.as_bytes())?.then_some(()))
     })
     .await?
-    .ok_or_else(|| not_found_for(session_id, directory))
+    .ok_or_else(|| not_found_for(session_id, directory, None))
 }
 
 /// `rename_session`: appends `{"type":"custom-title","customTitle":...,"sessionId":...}`.
@@ -728,7 +763,7 @@ pub(crate) async fn rename_session_in(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(session_id, None));
     }
     let title = title.trim();
     if title.is_empty() {
@@ -748,7 +783,7 @@ pub async fn tag_session(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(session_id, None));
     }
     let tag = tag.map(sanitize::sanitize_tag).transpose()?;
     let line = tag_line(session_id, tag.as_deref().unwrap_or_default());
@@ -818,7 +853,10 @@ pub(crate) async fn set_session_archived_in(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(
+            session_id,
+            Some("setSessionArchived: invalid sessionId (must be a UUID)"),
+        ));
     }
     let mut transcripts: Vec<PathBuf> = Vec::new();
     for found in session_files(projects, session_id, directory, false).await {
@@ -827,7 +865,11 @@ pub(crate) async fn set_session_archived_in(
         }
     }
     if transcripts.is_empty() {
-        return Err(not_found_for(session_id, directory));
+        return Err(not_found_for(
+            session_id,
+            directory,
+            Some("setSessionArchived: session not found"),
+        ));
     }
     // As TS: try every copy, then report the first failure.
     let results: Vec<_> = transcripts
@@ -934,13 +976,15 @@ async fn remove_tree(path: &Path) -> Result<()> {
             Ok(_) => {}
         }
         if attempt == 3 {
-            return Err(ClaudeSDKError::IO(std::io::Error::new(
+            return Err(ClaudeSDKError::ts_io(
                 std::io::ErrorKind::DirectoryNotEmpty,
                 format!(
                     "'{}' is still on disk after three tries to delete it. A program may be writing to it, such as a running Claude Code session, or you may not have permission to change it. Stop that program or fix the permissions, then delete it yourself.",
                     path.display()
                 ),
-            )));
+                Some("ENOTEMPTY"),
+                Some("removeTree: still on disk after three tries"),
+            ));
         }
         tokio::time::sleep(std::time::Duration::from_millis(attempt * 50)).await;
     }
@@ -1093,7 +1137,10 @@ pub(crate) async fn delete_session_in(
     directory: Option<&str>,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(invalid_session_id(session_id));
+        return Err(invalid_session_id(
+            session_id,
+            Some("deleteSession: invalid sessionId (must be a UUID)"),
+        ));
     }
     let dirs = delete_dirs(projects, directory).await;
     let file_name = format!("{session_id}.jsonl");
@@ -1215,6 +1262,6 @@ pub(crate) async fn delete_session_in(
     if deleted {
         Ok(())
     } else {
-        Err(not_found_for(session_id, directory))
+        Err(not_found_for(session_id, directory, None))
     }
 }

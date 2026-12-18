@@ -36,9 +36,10 @@ pub async fn import_session_to_store(
     options: ImportSessionOptions,
 ) -> Result<()> {
     if !is_valid_uuid(session_id) {
-        return Err(ClaudeSDKError::Session(format!(
-            "Invalid sessionId: {session_id}"
-        )));
+        return Err(ClaudeSDKError::telemetry_safe(
+            format!("Invalid sessionId: {session_id}"),
+            "importSessionToStore: invalid sessionId (must be a UUID)",
+        ));
     }
     let resolved = find_session_file(session_id, options.directory.as_deref())
         .await
