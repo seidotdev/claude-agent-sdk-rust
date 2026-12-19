@@ -1,29 +1,65 @@
 #!/usr/bin/env bash
 # Prints the semver bump the working tree needs over the latest crates.io release of this crate:
-#   NONE-PUBLISHED   nothing is on crates.io yet (exit 0)
-#   PATCH | MINOR    a release may go out (exit 0); MINOR also when `src/` gained a `pub` line
-#                    since the baseline, as cargo-semver-checks does not report additions
-#   MAJOR            only a person cuts it (exit 0), followed by the failing lints
-#   ERROR            cargo-semver-checks did not run (exit 2), followed by its output tail
-# Checks the stable API: default features plus `otel`, not `unstable-alpha` (outside semver).
-# Extra arguments replace the crates.io baseline, e.g. `--baseline-rev <commit>` for a dry run.
+#   NONE-PUBLISHED   crates.io confirms nothing is published (exit 0)
+#   PATCH            src/ is byte-identical and Cargo.toml equal apart from package.version
+#   MINOR            anything else that is not breaking: conservative, since cargo-semver-checks
+#                    does not report additions (a variant, a field in a variant, a macro-made item)
+#                    and a rust-version raise is minor by policy (DECISIONS Q43)
+#   MAJOR            cargo-semver-checks finds a break, or the claude-codes pin moved to a version
+#                    whose public types break (they are part of our API); lint lines follow
+#   ERROR            any step could not run (exit 2); nothing is assumed
+# The stable API is checked: default features plus `otel`, not `unstable-alpha`.
+# `--baseline-rev <rev>` compares with a git revision instead of crates.io, for dry runs and tests.
 set -uo pipefail
-crate=sei-claude-agent-sdk
-base=("$@")
-rev=""
-[ "${1:-}" = "--baseline-rev" ] && rev=${2:-}
-if [ ${#base[@]} -eq 0 ]; then
-  published=$(cargo search "$crate" --limit 1 2>/dev/null | sed -nE "s/^$crate = \"([^\"]+)\".*/\1/p")
-  if [ -z "$published" ]; then echo NONE-PUBLISHED; exit 0; fi
+here=$(cd "$(dirname "$0")" && pwd)
+fail() { echo ERROR; echo "$1"; exit 2; }
+b=$(mktemp -d)
+trap 'rm -rf "$b"' EXIT
+
+# The baseline tree: src/ plus the manifest as written (Cargo.toml.orig in a published crate).
+if [ "${1:-}" = "--baseline-rev" ]; then
+  rev=${2:?--baseline-rev needs a revision}
+  base=(--baseline-rev "$rev")
+  git archive "$rev" src Cargo.toml | tar x -C "$b" || fail "cannot read src/ and Cargo.toml at $rev"
+else
+  published=$("$here/published_version.sh") || fail "$published"
+  if [ "$published" = NONE ]; then echo NONE-PUBLISHED; exit 0; fi
   base=(--baseline-version "$published")
-  rev="v$published"
+  curl -sfL -A "sei-claude-agent-sdk release check" \
+    "https://crates.io/api/v1/crates/sei-claude-agent-sdk/$published/download" |
+    tar xz -C "$b" --strip-components=1 || fail "cannot download the published $published"
+  mv "$b/Cargo.toml.orig" "$b/Cargo.toml" || fail "the published $published has no Cargo.toml.orig"
 fi
+
 out=$(cargo semver-checks --only-explicit-features --features otel "${base[@]}" --release-type patch 2>&1)
 case "$out" in
-  *"requires new major version"*) echo MAJOR; grep -E '^--- failure ' <<<"$out" ;;
-  *"requires new minor version"*) echo MINOR ;;
-  *"no semver update required"*)
-    d=$(git diff "$rev" -- src 2>&1) || { echo ERROR; echo "git diff against '$rev' failed: $d"; exit 2; }
-    if grep -qE '^\+[[:space:]]*pub[[:space:]]' <<<"$d"; then echo MINOR; else echo PATCH; fi ;;
-  *) echo ERROR; tail -20 <<<"$out"; exit 2 ;;
+  *"requires new major version"*) level=MAJOR; lints=$(grep -E '^--- failure ' <<<"$out") ;;
+  *"requires new minor version"*) level=MINOR lints="" ;;
+  *"no semver update required"*) level=PATCH lints="" ;;
+  *) fail "$(tail -20 <<<"$out")" ;;
 esac
+
+# claude-codes pin, and whether anything else in the manifest moved.
+manifests=$(python3 - "$b/Cargo.toml" Cargo.toml <<'EOF'
+import sys, tomllib
+a, b = (tomllib.load(open(p, "rb")) for p in sys.argv[1:])
+pin = lambda m: m["dependencies"]["claude-codes"]["version"].lstrip("=")
+pins = [pin(a), pin(b)]
+for m in (a, b): m["package"].pop("version")
+print(*pins, "same" if a == b else "changed")
+EOF
+) || fail "cannot read the claude-codes pin from both manifests"
+read -r old new same <<<"$manifests"
+if [ "$old" != "$new" ]; then
+  cc=$("$here/claude_codes_breaks.sh" "$old" "$new") || fail "$cc"
+  if [ "$(head -1 <<<"$cc")" = BREAKING ]; then
+    level=MAJOR
+    lints=$(printf '%s\n--- failure claude-codes %s -> %s breaks its public types:\n%s' "$lints" "$old" "$new" "$(tail -n +2 <<<"$cc")")
+  fi
+fi
+if [ "$level" = PATCH ] && { [ "$same" != same ] || ! diff -rq "$b/src" src >/dev/null; }; then
+  level=MINOR
+fi
+echo "$level"
+if [ -n "$lints" ]; then grep -v '^$' <<<"$lints"; fi
+exit 0

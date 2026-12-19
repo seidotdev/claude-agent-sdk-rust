@@ -36,8 +36,15 @@ gh pr list --state open --search "head:sync/"
   line; the report is `NEEDS-REVIEW` (section 6) whatever else happens. Keep going: a sync is still
   useful, and its own PR CI shows whether it is affected.
 - `semver_bump.sh` printed `MAJOR`: a change on main needs a major release, which only a person
-  cuts (section 7). The report is `NEEDS-REVIEW — major pending` with the lint lines, every day
-  until the major is out, whatever else happens. `ERROR` is `NEEDS-REVIEW` too.
+  cuts (section 7). Find the commit where it started, so the report names the same SHA every day
+  until the major is out, whatever else happens, upstream changes or not:
+
+  ```bash
+  .agents/skills/sync-ts-sdk/scripts/major_since.sh   # first commit after the release that needs a major
+  ```
+
+  The report is `NEEDS-REVIEW — major pending since <that sha>` with the lint lines. `ERROR` from
+  either script is `NEEDS-REVIEW` too: a lookup that fails never counts as "nothing published".
 - `UP-TO-DATE`: stop. The run is done, with no branch, commit or PR.
 - An open PR whose head branch starts with `sync/`: comment on it with the new versions and stop,
   so syncs never stack.
@@ -123,7 +130,11 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
   .agents/skills/sync-ts-sdk/scripts/semver_bump.sh   # over the last crates.io release
   ```
 
-  `PATCH` or `MINOR`: bump `version` in `Cargo.toml` by that much from the last release (not from
+  `PATCH` means `src/` is byte-identical to the published crate and `Cargo.toml` differs only in
+  `version`; any other change is at least `MINOR`, because cargo-semver-checks does not report
+  additions (a variant, a field in a variant, a macro-made item) and a `rust-version` raise is minor.
+  A `claude-codes` pin moved to a breaking version is `MAJOR` here too. `PATCH` or `MINOR`: bump
+  `version` in `Cargo.toml` by that much from the last release (not from
   the current number: a release in this PR replaces any unreleased bump), run `cargo check` to
   update `Cargo.lock`, and rename the CHANGELOG `[Unreleased]` heading to `[<version>] - <date>`
   under a new empty `[Unreleased]`. `MAJOR`: leave the version alone; the PR still merges, and the
@@ -163,6 +174,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 cargo +1.89 check --all-features
 ACORN="$a/node_modules/acorn/dist/acorn.mjs" node parity/check_ported_sources.mjs "$d/package"
+.agents/skills/sync-ts-sdk/scripts/semver_selftest.sh   # the bump rules still hold
 ```
 
 Live tests run against the CLI the new SDK release pairs with (`claudeCodeVersion` in the unpacked
@@ -248,7 +260,7 @@ finishes, so the outcome lives in the report's first line, exactly one of:
 - `RESULT: NEEDS-REVIEW — <reason>`: a `[needs-review]` PR is open (give its URL), any step stopped
   the run early (a dirty tree, a failed check), or main was not green at the start
   (`main CI <RED …|MISSING|TIMEOUT> on <sha> before this run: <run url>`), or a major release is
-  pending (`major pending on <main sha>: <lints>`), even when nothing else changed. List every
+  pending (`major pending since <first sha from major_since.sh>: <lints>`), even when nothing else changed. List every
   reason that applies.
 - `RESULT: SUCCESS — <PR url> merged as <sha>, main CI green: <run url>`, then `, released
   v<version>: <release url>` when this run released.

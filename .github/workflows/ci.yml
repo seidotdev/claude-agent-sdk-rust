@@ -32,8 +32,9 @@ jobs:
       - run: cargo check --all-features
 
   # Enforced on a release commit (a version not yet on crates.io): its version bump must cover
-  # what cargo-semver-checks finds since the last release. Other commits only print the bump a
-  # release would need, so a change that waits for a major keeps main green (DECISIONS Q43).
+  # what semver_bump.sh finds against the published crate, a breaking claude-codes pin move
+  # included. Other commits only print the bump a release would need, so a change that waits for
+  # a major keeps main green (DECISIONS Q43, Q45). A failed lookup fails the job.
   semver:
     runs-on: ubuntu-latest
     steps:
@@ -45,13 +46,16 @@ jobs:
         with:
           tool: cargo-semver-checks
       - uses: Swatinem/rust-cache@v2
-      - run: |
+      - run: .agents/skills/sync-ts-sdk/scripts/semver_selftest.sh
+      - shell: bash   # -eo pipefail: a failed lookup or parse stops the gate
+        run: |
           out=$(.agents/skills/sync-ts-sdk/scripts/semver_bump.sh) || { echo "$out"; exit 1; }
           echo "$out"
           need=$(head -1 <<<"$out")
           [ "$need" = NONE-PUBLISHED ] && exit 0
-          published=$(cargo search sei-claude-agent-sdk --limit 1 | sed -nE 's/^sei-claude-agent-sdk = "([^"]+)".*/\1/p')
+          published=$(.agents/skills/sync-ts-sdk/scripts/published_version.sh) || { echo "$published"; exit 1; }
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $published =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unreadable versions: '$version' over '$published'"; exit 1; }
           if [ "$version" = "$published" ]; then echo "not a release commit; a release would need $need"; exit 0; fi
           IFS=. read -r pM pm _ <<<"$published"; IFS=. read -r vM vm _ <<<"$version"
           if [ "$vM" != "$pM" ]; then got=MAJOR; elif [ "$vm" != "$pm" ]; then got=MINOR; else got=PATCH; fi
