@@ -54,9 +54,9 @@ async fn query_messages_with_transport_answers_post_prompt_sdk_mcp_control_reque
                     .get("name")
                     .and_then(|value| value.as_str())
                     .unwrap_or("there");
-                Ok(vec![sei_claude_agent_sdk::MCPContent::Text {
-                    text: format!("Hello, {name}!"),
-                }])
+                Ok(vec![sei_claude_agent_sdk::MCPContent::text(format!(
+                    "Hello, {name}!"
+                ))])
             },
         )],
     );
@@ -664,9 +664,7 @@ fn streaming_query_and_transport_types_are_exported_at_the_root() {
     is_transport::<SubprocessCLITransport>();
     let _ = TransportOptions::from(&ClaudeAgentOptions::default());
     let _: fn(&str, Option<ClaudeAgentOptions>) -> MessageStream = |p, o| stream_query(p, o);
-    let warning = CanUseToolShadowedWarning {
-        message: "m".to_string(),
-    };
+    let warning = CanUseToolShadowedWarning::new("m");
     assert_eq!(warning.to_string(), "m");
     assert!(MockTransport::new().is_ready());
 }

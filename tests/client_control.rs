@@ -55,11 +55,7 @@ async fn client_consumes_transcript_mirror_frames_without_yielding_them() {
 
     assert_eq!(messages.len(), 2);
     let entries = store
-        .load(SessionKey {
-            project_key: "proj".to_string(),
-            session_id: "session-1".to_string(),
-            subpath: None,
-        })
+        .load(SessionKey::new("proj", "session-1"))
         .await
         .unwrap()
         .unwrap();

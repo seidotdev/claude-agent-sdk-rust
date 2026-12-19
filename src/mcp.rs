@@ -10,11 +10,27 @@ use std::sync::Arc;
 
 /// Information about an MCP tool.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MCPTool {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
     pub annotations: Option<MCPToolAnnotations>,
+}
+
+impl MCPTool {
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: serde_json::Value,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            input_schema,
+            annotations: None,
+        }
+    }
 }
 
 /// Hints about a tool's behavior, plus `maxResultSizeChars`.
@@ -32,6 +48,7 @@ pub struct MCPTool {
 /// left out of the listed `annotations`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MCPToolAnnotations {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -111,22 +128,27 @@ impl MCPToolAnnotations {
 /// text?}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
+#[non_exhaustive]
 pub enum MCPContent {
     #[serde(rename = "text")]
+    #[non_exhaustive]
     Text { text: String },
     #[serde(rename = "image")]
+    #[non_exhaustive]
     Image {
         data: String,
         #[serde(rename = "mimeType", alias = "mime_type")]
         mime_type: String,
     },
     #[serde(rename = "audio")]
+    #[non_exhaustive]
     Audio {
         data: String,
         #[serde(rename = "mimeType", alias = "mime_type")]
         mime_type: String,
     },
     #[serde(rename = "resource_link")]
+    #[non_exhaustive]
     ResourceLink {
         uri: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,6 +164,7 @@ pub enum MCPContent {
         mime_type: Option<String>,
     },
     #[serde(rename = "resource")]
+    #[non_exhaustive]
     Resource {
         uri: String,
         #[serde(default, rename = "mimeType", alias = "mime_type")]
@@ -149,6 +172,32 @@ pub enum MCPContent {
         #[serde(default)]
         text: Option<String>,
     },
+}
+
+impl MCPContent {
+    pub fn audio(data: impl Into<String>, mime_type: impl Into<String>) -> Self {
+        Self::Audio {
+            data: data.into(),
+            mime_type: mime_type.into(),
+        }
+    }
+
+    pub fn resource_link(uri: impl Into<String>) -> Self {
+        Self::ResourceLink {
+            uri: uri.into(),
+            name: None,
+            description: None,
+            mime_type: None,
+        }
+    }
+
+    pub fn resource(uri: impl Into<String>) -> Self {
+        Self::Resource {
+            uri: uri.into(),
+            mime_type: None,
+            text: None,
+        }
+    }
 }
 
 impl MCPContent {
@@ -170,6 +219,7 @@ impl MCPContent {
 ///
 /// A tool handler's return value. It is sent to the CLI as `{"content": [...], "isError": bool}`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SdkMcpToolResult {
     #[serde(default)]
     pub content: Vec<MCPContent>,
@@ -262,6 +312,7 @@ where
 
 /// Definition for an SDK MCP tool.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct SdkMcpTool {
     pub name: String,
     pub description: String,
@@ -524,6 +575,7 @@ impl Clone for RegisteredTool {
 ///
 /// Tools are listed in registration order. Cloning a server shares its tools
 /// but not its table of in-flight requests.
+#[non_exhaustive]
 pub struct SimpleMCPServer {
     pub(crate) name: String,
     pub(crate) version: String,

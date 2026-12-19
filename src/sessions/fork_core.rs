@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Result of a fork operation (shared by the local and store paths).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct ForkSessionResult {
     /// UUID of the new forked session.
     pub session_id: String,

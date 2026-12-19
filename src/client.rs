@@ -43,6 +43,7 @@ type JsonMap = serde_json::Map<String, serde_json::Value>;
 /// writes `""` for a string prompt.
 const DEFAULT_SESSION_ID: &str = "";
 
+#[non_exhaustive]
 pub struct ClaudeAgentClient {
     options: ClaudeAgentOptions,
     /// A caller-supplied transport: CLI-flag options and store-backed resume
@@ -78,6 +79,7 @@ impl std::fmt::Debug for ClaudeAgentClient {
 /// A spawned single-prompt stream: the event receiver plus a handle for
 /// awaiting the SDK-owned task's cleanup (see
 /// [`ClaudeAgentClient::spawn_stream_message_supervised`]).
+#[non_exhaustive]
 pub struct SpawnedStream {
     pub events: mpsc::UnboundedReceiver<StreamEvent>,
     pub cleanup: SpawnedStreamCleanup,
@@ -86,6 +88,7 @@ pub struct SpawnedStream {
 /// Awaits the cleanup of a [`SpawnedStream`]'s background task. Cloneable;
 /// the first waiter joins the task and later waits return `Ok(())`.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct SpawnedStreamCleanup {
     task: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<Result<()>>>>>,
 }

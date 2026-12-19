@@ -46,9 +46,7 @@ fn base_hook_input_carries_prompt_id_and_effort() {
     assert_eq!(input.base.prompt_id.as_deref(), Some("p-1"));
     assert_eq!(
         input.base.effort,
-        Some(HookEffort {
-            level: "high".into()
-        })
+        Some(serde_json::from_value::<HookEffort>(json!({"level": "high"})).unwrap())
     );
     assert_eq!(input.duration_ms, Some(42));
     assert_eq!(
@@ -104,12 +102,13 @@ fn stop_inputs_carry_background_tasks_and_session_crons() {
     assert_eq!(tasks[3].name.as_deref(), Some("wf"));
     assert_eq!(
         stop.session_crons.as_ref().unwrap()[0],
-        SessionCronSummary {
-            id: "c1".into(),
-            schedule: "0 9 * * 1-5".into(),
-            recurring: true,
-            prompt: "standup".into(),
-        }
+        serde_json::from_value::<SessionCronSummary>(json!({
+            "id": "c1",
+            "schedule": "0 9 * * 1-5",
+            "recurring": true,
+            "prompt": "standup",
+        }))
+        .unwrap()
     );
     assert_eq!(serde_json::to_value(HookInput::Stop(stop)).unwrap(), raw);
 
@@ -130,17 +129,13 @@ fn stop_inputs_carry_background_tasks_and_session_crons() {
     assert_eq!(sub.background_tasks, Some(vec![]));
     assert_eq!(sub.session_crons, Some(vec![]));
 
-    let minimal = BackgroundTaskSummary {
-        id: "b".into(),
-        r#type: "shell".into(),
-        status: "running".into(),
-        description: "d".into(),
-        command: None,
-        agent_type: None,
-        server: None,
-        tool: None,
-        name: None,
-    };
+    let minimal: BackgroundTaskSummary = serde_json::from_value(json!({
+        "id": "b",
+        "type": "shell",
+        "status": "running",
+        "description": "d",
+    }))
+    .unwrap();
     assert_eq!(
         serde_json::to_value(&minimal).unwrap(),
         json!({"id": "b", "type": "shell", "status": "running", "description": "d"})
@@ -304,13 +299,12 @@ fn hook_input_unknown_event_falls_back_to_raw_json() {
 
 #[test]
 fn hook_specific_output_serializes_hook_event_name() {
-    let pre: HookSpecificOutput = PreToolUseHookSpecificOutput {
-        permission_decision: Some(HookPermissionDecision::Defer),
-        permission_decision_reason: Some("why".into()),
-        updated_input: Some(serde_json::Map::from_iter([("a".to_string(), json!(1))])),
-        additional_context: Some("ctx".into()),
-    }
-    .into();
+    let mut pre_output = PreToolUseHookSpecificOutput::default();
+    pre_output.permission_decision = Some(HookPermissionDecision::Defer);
+    pre_output.permission_decision_reason = Some("why".into());
+    pre_output.updated_input = Some(serde_json::Map::from_iter([("a".to_string(), json!(1))]));
+    pre_output.additional_context = Some("ctx".into());
+    let pre: HookSpecificOutput = pre_output.into();
     assert_eq!(pre.hook_event_name(), "PreToolUse");
     assert_eq!(
         serde_json::to_value(&pre).unwrap(),
@@ -323,12 +317,11 @@ fn hook_specific_output_serializes_hook_event_name() {
         })
     );
 
-    let post = HookSpecificOutput::from(PostToolUseHookSpecificOutput {
-        additional_context: None,
-        classifier_context: Some("cc".into()),
-        updated_tool_output: Some(json!({"stdout": "x"})),
-        updated_mcp_tool_output: Some(json!([1])),
-    });
+    let mut post_output = PostToolUseHookSpecificOutput::default();
+    post_output.classifier_context = Some("cc".into());
+    post_output.updated_tool_output = Some(json!({"stdout": "x"}));
+    post_output.updated_mcp_tool_output = Some(json!([1]));
+    let post = HookSpecificOutput::from(post_output);
     assert_eq!(
         serde_json::to_value(&post).unwrap(),
         json!({
@@ -339,65 +332,64 @@ fn hook_specific_output_serializes_hook_event_name() {
         })
     );
 
-    let prompt = HookSpecificOutput::from(UserPromptSubmitHookSpecificOutput {
-        additional_context: None,
-        session_title: Some("t".into()),
-        suppress_original_prompt: Some(true),
-    });
+    let mut prompt_output = UserPromptSubmitHookSpecificOutput::default();
+    prompt_output.session_title = Some("t".into());
+    prompt_output.suppress_original_prompt = Some(true);
+    let prompt = HookSpecificOutput::from(prompt_output);
     assert_eq!(
         serde_json::to_value(&prompt).unwrap(),
         json!({"hookEventName": "UserPromptSubmit", "sessionTitle": "t",
                "suppressOriginalPrompt": true})
     );
 
-    let start = HookSpecificOutput::from(SessionStartHookSpecificOutput {
-        additional_context: Some("c".into()),
-        initial_user_message: Some("hi".into()),
-        session_title: None,
-        watch_paths: Some(vec!["/x".into()]),
-        reload_skills: Some(true),
-    });
+    let mut start_output = SessionStartHookSpecificOutput::default();
+    start_output.additional_context = Some("c".into());
+    start_output.initial_user_message = Some("hi".into());
+    start_output.watch_paths = Some(vec!["/x".into()]);
+    start_output.reload_skills = Some(true);
+    let start = HookSpecificOutput::from(start_output);
     assert_eq!(
         serde_json::to_value(&start).unwrap(),
         json!({"hookEventName": "SessionStart", "additionalContext": "c",
                "initialUserMessage": "hi", "watchPaths": ["/x"], "reloadSkills": true})
     );
 
-    let denied = HookSpecificOutput::from(PermissionDeniedHookSpecificOutput { retry: Some(true) });
+    let mut denied_output = PermissionDeniedHookSpecificOutput::default();
+    denied_output.retry = Some(true);
+    let denied = HookSpecificOutput::from(denied_output);
     assert_eq!(
         serde_json::to_value(&denied).unwrap(),
         json!({"hookEventName": "PermissionDenied", "retry": true})
     );
 
-    let switch = HookSpecificOutput::from(PreModelSwitchHookSpecificOutput {
-        permission_decision: Some(PermissionBehavior::Deny),
-        permission_decision_reason: None,
-    });
+    let mut switch_output = PreModelSwitchHookSpecificOutput::default();
+    switch_output.permission_decision = Some(PermissionBehavior::Deny);
+    let switch = HookSpecificOutput::from(switch_output);
     assert_eq!(
         serde_json::to_value(&switch).unwrap(),
         json!({"hookEventName": "PreModelSwitch", "permissionDecision": "deny"})
     );
 
-    let elicit = HookSpecificOutput::from(ElicitationHookSpecificOutput {
-        action: Some(ElicitationAction::Accept),
-        content: Some(serde_json::Map::from_iter([("k".to_string(), json!("v"))])),
-    });
+    let mut elicit_output = ElicitationHookSpecificOutput::default();
+    elicit_output.action = Some(ElicitationAction::Accept);
+    elicit_output.content = Some(serde_json::Map::from_iter([("k".to_string(), json!("v"))]));
+    let elicit = HookSpecificOutput::from(elicit_output);
     assert_eq!(
         serde_json::to_value(&elicit).unwrap(),
         json!({"hookEventName": "Elicitation", "action": "accept", "content": {"k": "v"}})
     );
 
-    let worktree = HookSpecificOutput::from(WorktreeCreateHookSpecificOutput {
-        worktree_path: "/wt".into(),
-    });
+    let mut worktree_output = WorktreeCreateHookSpecificOutput::default();
+    worktree_output.worktree_path = "/wt".into();
+    let worktree = HookSpecificOutput::from(worktree_output);
     assert_eq!(
         serde_json::to_value(&worktree).unwrap(),
         json!({"hookEventName": "WorktreeCreate", "worktreePath": "/wt"})
     );
 
-    let display = HookSpecificOutput::from(MessageDisplayHookSpecificOutput {
-        display_content: Some("shown".into()),
-    });
+    let mut display_output = MessageDisplayHookSpecificOutput::default();
+    display_output.display_content = Some("shown".into());
+    let display = HookSpecificOutput::from(display_output);
     assert_eq!(
         serde_json::to_value(&display).unwrap(),
         json!({"hookEventName": "MessageDisplay", "displayContent": "shown"})
@@ -432,22 +424,17 @@ fn hook_specific_output_serializes_hook_event_name() {
 
 #[test]
 fn hook_json_output_uses_cli_keys() {
-    let sync = SyncHookJSONOutput {
-        continue_: Some(false),
-        suppress_output: Some(true),
-        stop_reason: Some("stop".into()),
-        decision: Some(HookDecision::Block),
-        system_message: Some("warn".into()),
-        terminal_sequence: Some("\u{7}".into()),
-        reason: Some("because".into()),
-        hook_specific_output: Some(
-            PreToolUseHookSpecificOutput {
-                permission_decision: Some(HookPermissionDecision::Deny),
-                ..Default::default()
-            }
-            .into(),
-        ),
-    };
+    let mut pre_deny = PreToolUseHookSpecificOutput::default();
+    pre_deny.permission_decision = Some(HookPermissionDecision::Deny);
+    let mut sync = SyncHookJSONOutput::default();
+    sync.continue_ = Some(false);
+    sync.suppress_output = Some(true);
+    sync.stop_reason = Some("stop".into());
+    sync.decision = Some(HookDecision::Block);
+    sync.system_message = Some("warn".into());
+    sync.terminal_sequence = Some("\u{7}".into());
+    sync.reason = Some("because".into());
+    sync.hook_specific_output = Some(pre_deny.into());
     let value: serde_json::Value = HookJSONOutput::from(sync).into();
     assert_eq!(
         value,
@@ -467,10 +454,9 @@ fn hook_json_output_uses_cli_keys() {
         json!({})
     );
 
-    let async_out = AsyncHookJSONOutput {
-        async_: true,
-        async_timeout: Some(5000),
-    };
+    let mut async_out = AsyncHookJSONOutput::default();
+    async_out.async_ = true;
+    async_out.async_timeout = Some(5000);
     assert_eq!(
         serde_json::Value::from(async_out),
         json!({"async": true, "asyncTimeout": 5000})
@@ -528,12 +514,10 @@ fn permission_enums_round_trip_with_other_fallback() {
     }
 
     // The enums are the PermissionUpdate field types.
-    let typed = PermissionUpdate {
-        behavior: Some(PermissionBehavior::Deny),
-        rules: Some(vec![]),
-        destination: Some(PermissionUpdateDestination::ProjectSettings),
-        ..PermissionUpdate::new(PermissionUpdateType::AddRules)
-    };
+    let mut typed = PermissionUpdate::new(PermissionUpdateType::AddRules);
+    typed.behavior = Some(PermissionBehavior::Deny);
+    typed.rules = Some(vec![]);
+    typed.destination = Some(PermissionUpdateDestination::ProjectSettings);
     assert_eq!(
         serde_json::to_value(&typed).unwrap(),
         json!({"type": "addRules", "rules": [], "behavior": "deny",
@@ -544,37 +528,33 @@ fn permission_enums_round_trip_with_other_fallback() {
 // --- can_use_tool shadowing ----------------------------------------------------
 
 fn with_callback(allowed: &[&str]) -> ClaudeAgentOptions {
-    ClaudeAgentOptions {
-        can_use_tool: Some(allow_all()),
-        allowed_tools: allowed.iter().map(|s| s.to_string()).collect(),
-        ..Default::default()
-    }
+    let mut options = ClaudeAgentOptions::builder()
+        .allowed_tools(allowed.iter().map(|s| s.to_string()).collect())
+        .build();
+    options.can_use_tool = Some(allow_all());
+    options
 }
 
 #[test]
 fn can_use_tool_shadowed_warning_cases() {
     // Expected texts from TS `kpt` (sdk.mjs 0.3.352) run under node.
     // No callback: never warns.
-    let options = ClaudeAgentOptions {
-        allowed_tools: vec!["Read".into()],
-        permission_mode: Some(PermissionMode::BypassPermissions),
-        ..Default::default()
-    };
+    let options = ClaudeAgentOptions::builder()
+        .allowed_tools(vec!["Read".into()])
+        .permission_mode(PermissionMode::BypassPermissions)
+        .build();
     assert_eq!(can_use_tool_shadowed_warning(&options), None);
 
-    let bypass = ClaudeAgentOptions {
-        permission_mode: Some(PermissionMode::BypassPermissions),
-        ..with_callback(&[])
-    };
+    let mut bypass = with_callback(&[]);
+    bypass.permission_mode = Some(PermissionMode::BypassPermissions);
     assert_eq!(
         can_use_tool_shadowed_warning(&bypass),
-        Some(CanUseToolShadowedWarning {
-            message: "canUseTool will not be invoked: permissionMode 'bypassPermissions' \
-                      auto-approves every tool call (except explicit deny rules) before the \
-                      callback is consulted. To gate every tool call, use a PreToolUse hook \
-                      instead."
-                .into()
-        })
+        Some(CanUseToolShadowedWarning::new(
+            "canUseTool will not be invoked: permissionMode 'bypassPermissions' \
+             auto-approves every tool call (except explicit deny rules) before the \
+             callback is consulted. To gate every tool call, use a PreToolUse hook \
+             instead."
+        ))
     );
 
     // Only non-empty entries without `(` count, kept in order with repeats.
@@ -603,9 +583,7 @@ fn can_use_tool_shadowed_warning_cases() {
         None
     );
     // `skills` does not add an implicit entry.
-    let skills = ClaudeAgentOptions {
-        skills: Some(SkillsConfig::All),
-        ..with_callback(&["Bash(ls)"])
-    };
+    let mut skills = with_callback(&["Bash(ls)"]);
+    skills.skills = Some(SkillsConfig::All);
     assert_eq!(can_use_tool_shadowed_warning(&skills), None);
 }

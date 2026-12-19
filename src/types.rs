@@ -89,6 +89,7 @@ pub use constants::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum PermissionMode {
     Default,
     AcceptEdits,
@@ -126,6 +127,7 @@ impl PermissionMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum SdkBeta {
     #[serde(rename = "context-1m-2025-08-07")]
     Context1M20250807,
@@ -133,6 +135,7 @@ pub enum SdkBeta {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum SettingSource {
     User,
     Project,
@@ -141,6 +144,7 @@ pub enum SettingSource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum ThinkingConfigType {
     Adaptive,
     Enabled,
@@ -151,6 +155,7 @@ pub enum ThinkingConfigType {
 /// `'summarized' | 'omitted'`). Sent as `--thinking-display`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ThinkingDisplay {
     Summarized,
     Omitted,
@@ -172,6 +177,7 @@ impl ThinkingDisplay {
 /// lowercase string the CLI expects for `--effort`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum EffortLevel {
     Low,
     Medium,
@@ -197,6 +203,7 @@ impl EffortLevel {
 /// level or an explicit token count. Serializes to the bare string or number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum AgentEffort {
     Level(EffortLevel),
     Tokens(i64),
@@ -237,6 +244,7 @@ open_string_enum! {
     /// Connection status of an MCP server in a `get_mcp_status` response.
     /// Unknown values are preserved in [`MCPServerConnectionStatus::Other`]
     /// (so a new CLI status never fails the whole call).
+    #[non_exhaustive]
     pub enum MCPServerConnectionStatus {
         Connected => "connected",
         Failed => "failed",
@@ -260,9 +268,11 @@ open_string_enum! {
 /// given, as TS passes the config through.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", tag = "type", rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum MCPServerConfig {
     /// TS `McpStdioServerConfig`.
     #[serde(rename = "stdio", rename_all = "camelCase")]
+    #[non_exhaustive]
     Stdio {
         command: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,6 +286,7 @@ pub enum MCPServerConfig {
     },
     /// TS `McpSSEServerConfig`.
     #[serde(rename_all = "camelCase")]
+    #[non_exhaustive]
     Sse {
         url: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -289,6 +300,7 @@ pub enum MCPServerConfig {
     },
     /// TS `McpHttpServerConfig`.
     #[serde(rename_all = "camelCase")]
+    #[non_exhaustive]
     Http {
         url: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -301,11 +313,49 @@ pub enum MCPServerConfig {
         always_load: Option<bool>,
     },
     #[serde(rename = "sdk")]
+    #[non_exhaustive]
     Sdk { name: String },
+}
+
+impl MCPServerConfig {
+    pub fn stdio(command: impl Into<String>) -> Self {
+        Self::Stdio {
+            command: command.into(),
+            args: None,
+            env: None,
+            timeout: None,
+            always_load: None,
+        }
+    }
+
+    pub fn sse(url: impl Into<String>) -> Self {
+        Self::Sse {
+            url: url.into(),
+            headers: None,
+            tools: None,
+            timeout: None,
+            always_load: None,
+        }
+    }
+
+    pub fn http(url: impl Into<String>) -> Self {
+        Self::Http {
+            url: url.into(),
+            headers: None,
+            tools: None,
+            timeout: None,
+            always_load: None,
+        }
+    }
+
+    pub fn sdk(name: impl Into<String>) -> Self {
+        Self::Sdk { name: name.into() }
+    }
 }
 
 open_string_enum! {
     /// TS `McpServerToolPolicy.permission_policy`.
+    #[non_exhaustive]
     pub enum McpToolPermissionPolicy {
         AlwaysAllow => "always_allow",
         AlwaysAsk => "always_ask",
@@ -315,6 +365,7 @@ open_string_enum! {
 
 open_string_enum! {
     /// TS `McpServerToolPolicy.org_max_permission`.
+    #[non_exhaustive]
     pub enum McpToolOrgMaxPermission {
         Allow => "allow",
         Ask => "ask",
@@ -324,12 +375,23 @@ open_string_enum! {
 
 /// Per-tool permission policy for an MCP server (TS `McpServerToolPolicy`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct McpServerToolPolicy {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_policy: Option<McpToolPermissionPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_max_permission: Option<McpToolOrgMaxPermission>,
+}
+
+impl McpServerToolPolicy {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            permission_policy: None,
+            org_max_permission: None,
+        }
+    }
 }
 
 impl Serialize for MCPServerConfig {
@@ -359,9 +421,19 @@ impl<'de> Deserialize<'de> for MCPServerConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ToolsPreset {
     pub r#type: String,
     pub preset: String,
+}
+
+impl ToolsPreset {
+    pub fn new(preset: impl Into<String>) -> Self {
+        Self {
+            r#type: "preset".to_string(),
+            preset: preset.into(),
+        }
+    }
 }
 
 /// System prompt preset configuration (TS `systemPrompt: {type: 'preset'}`).
@@ -369,6 +441,7 @@ pub struct ToolsPreset {
 /// Serde keys are camelCase as in TS (`excludeDynamicSections`); the snake
 /// case `exclude_dynamic_sections` is also accepted on input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SystemPromptPreset {
     /// Always `"preset"`.
     pub r#type: String,
@@ -430,9 +503,19 @@ impl Default for SystemPromptPreset {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SystemPromptFile {
     pub r#type: String,
     pub path: String,
+}
+
+impl SystemPromptFile {
+    pub fn new(path: impl Into<String>) -> Self {
+        Self {
+            r#type: "file".to_string(),
+            path: path.into(),
+        }
+    }
 }
 
 /// Extended thinking configuration (the TS `ThinkingConfig` union,
@@ -441,6 +524,7 @@ pub struct SystemPromptFile {
 /// Serde keys are camelCase as in TS (`budgetTokens`); the snake case
 /// `budget_tokens` is also accepted on input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ThinkingConfig {
     pub r#type: ThinkingConfigType,
     /// Sent as `--max-thinking-tokens=<n>`; `enabled` without it is adaptive.
@@ -491,8 +575,15 @@ impl ThinkingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TaskBudget {
     pub total: i32,
+}
+
+impl TaskBudget {
+    pub fn new(total: i32) -> Self {
+        Self { total }
+    }
 }
 
 type JsonObject = serde_json::Map<String, serde_json::Value>;
@@ -511,6 +602,7 @@ fn take_typed<T: serde::de::DeserializeOwned>(map: &mut JsonObject, key: &str) -
 /// TS passes it through.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "JsonObject")]
+#[non_exhaustive]
 pub struct PermissionRuleValue {
     /// Serialized first, so a typed field set after decoding wins in the
     /// CLI's `JSON.parse`.
@@ -519,6 +611,16 @@ pub struct PermissionRuleValue {
     pub tool_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule_content: Option<String>,
+}
+
+impl PermissionRuleValue {
+    pub fn new(tool_name: impl Into<String>) -> Self {
+        Self {
+            extra: Default::default(),
+            tool_name: tool_name.into(),
+            rule_content: None,
+        }
+    }
 }
 
 impl TryFrom<JsonObject> for PermissionRuleValue {
@@ -541,6 +643,7 @@ impl TryFrom<JsonObject> for PermissionRuleValue {
 /// as it came. An update serializes with only the fields that are set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "JsonObject")]
+#[non_exhaustive]
 pub struct PermissionUpdate {
     /// Serialized first, so a typed field set after decoding wins in the
     /// CLI's `JSON.parse`.
@@ -596,6 +699,7 @@ impl PermissionUpdate {
 /// answer is still sent, as TS does; on close the callback's future is
 /// dropped and nothing is sent. The `Default` signal never fires.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AbortSignal(tokio::sync::watch::Receiver<bool>);
 
 impl Default for AbortSignal {
@@ -628,6 +732,7 @@ impl AbortSignal {
 /// The ask rule that forced a permission prompt (TS
 /// `ToolPermissionContext.matchedAskRule`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MatchedAskRule {
     pub source: String,
     pub tool_name: String,
@@ -644,6 +749,7 @@ pub struct MatchedAskRule {
 /// field here is set only when the value has the declared JSON type; a value
 /// of another type is in [`Self::request`], as TS's callback sees it.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ToolPermissionContext {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: AbortSignal,
@@ -727,6 +833,7 @@ pub struct ToolPermissionContext {
 
 /// A `can_use_tool` request's `link_outside` (TS passes the object as is).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LinkOutside {
     pub path: String,
     pub landing: String,
@@ -737,6 +844,7 @@ pub struct LinkOutside {
 
 /// A `can_use_tool` request's `computer_folder` (TS keeps these two keys).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ComputerFolder {
     pub path: String,
     pub computer_name: String,
@@ -744,6 +852,7 @@ pub struct ComputerFolder {
 
 open_string_enum! {
     /// Who decided a permission answer (TS `PermissionDecisionClassification`).
+    #[non_exhaustive]
     pub enum PermissionDecisionClassification {
         UserTemporary => "user_temporary",
         UserPermanent => "user_permanent",
@@ -755,7 +864,9 @@ open_string_enum! {
 /// A `can_use_tool` answer (TS `PermissionResult | null`). The response
 /// always carries the request's `toolUseID`, as TS sends it.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum PermissionResult {
+    #[non_exhaustive]
     Allow {
         updated_input: Option<serde_json::Map<String, serde_json::Value>>,
         /// Sent as given, as TS spreads the callback's result:
@@ -765,6 +876,7 @@ pub enum PermissionResult {
         updated_permissions: Option<serde_json::Value>,
         decision_classification: Option<PermissionDecisionClassification>,
     },
+    #[non_exhaustive]
     Deny {
         message: String,
         interrupt: bool,
@@ -796,6 +908,7 @@ impl PermissionResult {
 
 /// The `options` TS passes to `onElicitation` and `onUserDialog`.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ControlRequestOptions {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: AbortSignal,
@@ -811,6 +924,7 @@ pub struct ControlRequestOptions {
 /// its value has another JSON type, and `extra` keeps such a value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(from = "JsonObject")]
+#[non_exhaustive]
 pub struct ElicitationRequest {
     /// The request's other keys (`subtype` included) and the values the
     /// typed fields do not hold. Serialized first, so a typed field wins.
@@ -859,6 +973,7 @@ impl From<JsonObject> for ElicitationRequest {
 /// The answer to an [`ElicitationRequest`] (TS `ElicitationResult`, the MCP
 /// `ElicitResult`). Sent as given, as TS sends the callback's result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ElicitationResult {
     /// Other keys, such as `_meta` (MCP `ElicitResult` passes unknown keys
     /// through). Serialized first, so a typed field wins.
@@ -870,6 +985,16 @@ pub struct ElicitationResult {
     pub content: Option<JsonObject>,
 }
 
+impl ElicitationResult {
+    pub fn new(action: ElicitationAction) -> Self {
+        Self {
+            extra: Default::default(),
+            action,
+            content: None,
+        }
+    }
+}
+
 /// The CLI asks the host to render a blocking dialog (TS
 /// `UserDialogRequest`). Decoded from the `request_user_dialog` control
 /// request, whatever its shape: TS passes each value as it comes, so a typed
@@ -877,6 +1002,7 @@ pub struct ElicitationResult {
 /// type, and `extra` keeps such a value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(from = "JsonObject")]
+#[non_exhaustive]
 pub struct UserDialogRequest {
     /// The request's other keys (`subtype` included) and the values the
     /// typed fields do not hold. Serialized first, so a typed field wins.
@@ -908,9 +1034,19 @@ impl From<JsonObject> for UserDialogRequest {
 /// `Cancelled` the CLI applies the dialog's default behavior.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "behavior", rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum UserDialogResult {
-    Completed { result: serde_json::Value },
+    #[non_exhaustive]
+    Completed {
+        result: serde_json::Value,
+    },
     Cancelled,
+}
+
+impl UserDialogResult {
+    pub fn completed(result: serde_json::Value) -> Self {
+        Self::Completed { result }
+    }
 }
 
 /// Declares an async callback newtype: `new(closure)`, `call(...)` and a
@@ -920,6 +1056,7 @@ macro_rules! async_callback {
         $(#[$meta])*
         #[derive(Clone)]
         #[allow(clippy::type_complexity)]
+        #[non_exhaustive]
         pub struct $name(
             Arc<dyn Fn($($ty),*) -> Pin<Box<dyn Future<Output = Result<$out>> + Send>> + Send + Sync>,
         );
@@ -972,6 +1109,7 @@ async_callback! {
 type StderrFn = dyn Fn(String) + Send + Sync;
 
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct StderrCallback(Arc<StderrFn>);
 
 impl std::fmt::Debug for StderrCallback {
@@ -1002,6 +1140,7 @@ macro_rules! sync_callback {
         $(#[$meta])*
         #[derive(Clone)]
         #[allow(clippy::type_complexity, clippy::unused_unit)]
+        #[non_exhaustive]
         pub struct $name(Arc<dyn Fn($($ty),*) -> $out + Send + Sync>);
 
         impl std::fmt::Debug for $name {
@@ -1047,6 +1186,7 @@ sync_callback! {
 
 /// The second argument of [`ProcessSpawnedCallback`].
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ProcessSpawnInfo {
     /// Milliseconds the spawn call took (TS `spawnSyncMs`).
     pub spawn_sync_ms: f64,
@@ -1054,6 +1194,7 @@ pub struct ProcessSpawnInfo {
 
 /// An `oauth_token_refresh` request (TS `getOAuthToken`'s argument).
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct OAuthTokenRequest {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: AbortSignal,
@@ -1069,6 +1210,7 @@ pub struct OAuthTokenRequest {
 /// Why the host has no OAuth token (TS `onDecline` reasons).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum OAuthDeclineReason {
     SignedOut,
     IdentityChanged,
@@ -1078,6 +1220,7 @@ pub enum OAuthDeclineReason {
 
 /// What [`GetOAuthTokenCallback`] answers.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum OAuthTokenAnswer {
     /// `{accessToken: token}`.
     Token(String),
@@ -1089,6 +1232,7 @@ pub enum OAuthTokenAnswer {
 
 /// A `host_auth_token_refresh` request (TS `getHostAuthToken`'s argument).
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct HostAuthTokenRequest {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: AbortSignal,
@@ -1100,6 +1244,7 @@ pub struct HostAuthTokenRequest {
 
 /// What [`GetHostAuthTokenCallback`] answers.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum HostAuthTokenAnswer {
     /// `{authToken: token}`.
     Token(String),
@@ -1121,6 +1266,7 @@ async_callback! {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SDKPluginConfig {
     pub r#type: String,
     pub path: String,
@@ -1137,8 +1283,21 @@ pub struct SDKPluginConfig {
     pub required_by_organization: Option<bool>,
 }
 
+impl SDKPluginConfig {
+    /// A local plugin folder (TS `{type: 'local', path}`).
+    pub fn new(path: impl Into<String>) -> Self {
+        Self {
+            r#type: "local".to_string(),
+            path: path.into(),
+            skip_mcp_discovery: None,
+            required_by_organization: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MCPToolAnnotations {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_only: Option<bool>,
@@ -1150,6 +1309,7 @@ pub struct MCPToolAnnotations {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MCPToolInfo {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1163,6 +1323,7 @@ pub struct MCPToolInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MCPServerInfo {
     pub name: String,
     pub version: String,
@@ -1170,6 +1331,7 @@ pub struct MCPServerInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MCPServerStatus {
     pub name: String,
     pub status: MCPServerConnectionStatus,
@@ -1191,6 +1353,7 @@ pub struct MCPServerStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MCPStatusResponse {
     #[serde(default)]
     pub mcp_servers: Vec<MCPServerStatus>,
@@ -1199,6 +1362,7 @@ pub struct MCPStatusResponse {
 open_string_enum! {
     /// `SDKContextUsageCategory.id`. A later CLI may add values; TS says to
     /// treat an unknown one ([`ContextUsageCategoryId::Other`]) as absent.
+    #[non_exhaustive]
     pub enum ContextUsageCategoryId {
         SystemPrompt => "system_prompt",
         SystemTools => "system_tools",
@@ -1218,6 +1382,7 @@ open_string_enum! {
 
 open_string_enum! {
     /// `SDKContextUsageCategory.kind`: what the row is.
+    #[non_exhaustive]
     pub enum ContextUsageCategoryKind {
         Used => "used",
         Free => "free",
@@ -1231,6 +1396,7 @@ open_string_enum! {
 /// in `extra`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ContextUsageCategory {
     /// Which row this is; stable where `name` is not. `None` from a CLI that
     /// predates it.
@@ -1251,6 +1417,7 @@ pub struct ContextUsageCategory {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ContextUsageResponse {
     pub categories: Vec<ContextUsageCategory>,
     pub total_tokens: i32,
@@ -1292,10 +1459,13 @@ pub struct ContextUsageResponse {
 /// failing the whole response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", tag = "type", rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum MCPServerStatusConfig {
     #[serde(rename = "sdk")]
+    #[non_exhaustive]
     Sdk { name: String },
     #[serde(rename = "claudeai-proxy")]
+    #[non_exhaustive]
     ClaudeAiProxy {
         url: String,
         id: String,
@@ -1303,6 +1473,7 @@ pub enum MCPServerStatusConfig {
         timeout: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]
+    #[non_exhaustive]
     Sse {
         url: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1315,6 +1486,7 @@ pub enum MCPServerStatusConfig {
         always_load: Option<bool>,
     },
     #[serde(rename_all = "camelCase")]
+    #[non_exhaustive]
     Http {
         url: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1327,6 +1499,7 @@ pub enum MCPServerStatusConfig {
         always_load: Option<bool>,
     },
     #[serde(rename = "stdio", rename_all = "camelCase")]
+    #[non_exhaustive]
     Stdio {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         command: Option<String>,

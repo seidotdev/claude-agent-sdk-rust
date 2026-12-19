@@ -4,6 +4,7 @@ use claude_codes::{ContentBlock, ConversationResetMessage, RateLimitInfo};
 
 /// Response from sending a message to Claude.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MessageResponse {
     pub content: String,
     pub blocks: Vec<ContentBlock>,
@@ -16,21 +17,26 @@ pub struct MessageResponse {
 /// Events that can occur during streaming.
 #[allow(clippy::large_enum_variant)] // claude-codes RateLimitInfo is large; events are moved, not copied
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum StreamEvent {
     ContentChunk(String),
+    #[non_exhaustive]
     ThinkingChunk {
         thinking: String,
         signature: Option<String>,
     },
+    #[non_exhaustive]
     ToolUseStart {
         id: String,
         name: String,
         input: serde_json::Map<String, serde_json::Value>,
     },
+    #[non_exhaustive]
     ToolUseDelta {
         id: String,
         partial_input: String,
     },
+    #[non_exhaustive]
     ToolResult {
         tool_use_id: String,
         content: Option<serde_json::Value>,

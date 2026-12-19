@@ -29,6 +29,7 @@ pub enum Message {
 /// Serializes as the wire JSON (`"type": "user"`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename = "user")]
+#[non_exhaustive]
 pub struct SdkUserMessage {
     /// The payload. Its `session_id` is always `None`; read
     /// [`session_id`](Self::session_id).
@@ -47,9 +48,25 @@ pub struct SdkUserMessage {
 /// raw base64 `data`, while a `url` source references a remote image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ImageSource {
+    #[non_exhaustive]
     Base64 { media_type: String, data: String },
+    #[non_exhaustive]
     Url { url: String },
+}
+
+impl ImageSource {
+    pub fn base64(media_type: impl Into<String>, data: impl Into<String>) -> Self {
+        Self::Base64 {
+            media_type: media_type.into(),
+            data: data.into(),
+        }
+    }
+
+    pub fn url(url: impl Into<String>) -> Self {
+        Self::Url { url: url.into() }
+    }
 }
 
 impl ImageSource {
@@ -81,8 +98,11 @@ impl ImageSource {
 /// deliver real image input to the model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum InputContentBlock {
+    #[non_exhaustive]
     Text { text: String },
+    #[non_exhaustive]
     Image { source: ImageSource },
 }
 
@@ -102,6 +122,7 @@ impl InputContentBlock {
 /// historical text-only behaviour; the block form carries text and images
 /// together so multimodal prompts reach the CLI as a real content array.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UserMessageInput {
     Text(String),
     Blocks(Vec<InputContentBlock>),

@@ -40,6 +40,7 @@ pub type LocalForkSessionResult = ForkSessionResult;
 /// A user or assistant message from a session transcript (TS
 /// `SessionMessage`), returned by the local and store-backed readers.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct SessionMessage {
     /// `"user"`, `"assistant"`, or `"system"` (only with
     /// `include_system_messages`).
@@ -67,6 +68,7 @@ pub struct SessionMessage {
 
 /// Options for listing sessions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ListSessionsOptions {
     /// Project directory to list sessions for; `None` lists every project.
     pub directory: Option<String>,
@@ -98,6 +100,7 @@ impl Default for ListSessionsOptions {
 
 /// Options for querying sessions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SessionQueryOptions {
     pub session_id: String,
     pub include_messages: bool,
@@ -119,11 +122,36 @@ pub struct SessionQueryOptions {
     pub include_command_rows: Option<IncludeCommandRows>,
 }
 
+impl SessionQueryOptions {
+    pub fn new(session_id: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            include_messages: false,
+            directory: None,
+            limit: None,
+            offset: None,
+            include_system_messages: false,
+            include_fired_prompts: false,
+            include_command_rows: None,
+        }
+    }
+}
+
 /// Options for mutating sessions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SessionMutationOptions {
     pub session_id: String,
     pub directory: Option<String>,
+}
+
+impl SessionMutationOptions {
+    pub fn new(session_id: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            directory: None,
+        }
+    }
 }
 
 /// List sessions with metadata extracted from stat + head/tail reads, sorted

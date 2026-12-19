@@ -100,37 +100,26 @@ fn builds_control_request_payload() {
 #[test]
 fn initialize_request_includes_agents_dynamic_prompt_and_skill_filter() {
     let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
-        .system_prompt_preset(SystemPromptPreset {
-            r#type: "preset".to_string(),
-            preset: "claude_code".to_string(),
-            append: None,
-            exclude_dynamic_sections: Some(true),
-            snapshot: None,
-        })
+        .system_prompt_preset(SystemPromptPreset::claude_code().with_exclude_dynamic_sections(true))
         .skills(Vec::new())
-        .agent(
-            "reviewer",
-            AgentDefinition {
-                description: "Review code".to_string(),
-                prompt: "Be precise".to_string(),
-                tools: Some(vec!["Read".to_string()]),
-                disallowed_tools: Some(vec!["Bash".to_string()]),
-                model: Some("sonnet".to_string()),
-                skills: Some(vec!["rust".to_string()]),
-                memory: Some(SettingSource::Project),
-                mcp_servers: Some(vec![serde_json::Value::String("github".to_string())]),
-                initial_prompt: Some("Start".to_string()),
-                max_turns: Some(3),
-                background: Some(false),
-                effort: Some(sei_claude_agent_sdk::EffortLevel::High.into()),
-                permission_mode: Some(PermissionMode::Plan),
-                critical_system_reminder_experimental: None,
-                auto_compact_window: None,
-                omit_claude_md: None,
-                observer: None,
-                observer_message: None,
-            },
-        )
+        .agent("reviewer", {
+            let mut agent_definition = AgentDefinition::default();
+            agent_definition.description = "Review code".to_string();
+            agent_definition.prompt = "Be precise".to_string();
+            agent_definition.tools = Some(vec!["Read".to_string()]);
+            agent_definition.disallowed_tools = Some(vec!["Bash".to_string()]);
+            agent_definition.model = Some("sonnet".to_string());
+            agent_definition.skills = Some(vec!["rust".to_string()]);
+            agent_definition.memory = Some(SettingSource::Project);
+            agent_definition.mcp_servers =
+                Some(vec![serde_json::Value::String("github".to_string())]);
+            agent_definition.initial_prompt = Some("Start".to_string());
+            agent_definition.max_turns = Some(3);
+            agent_definition.background = Some(false);
+            agent_definition.effort = Some(sei_claude_agent_sdk::EffortLevel::High.into());
+            agent_definition.permission_mode = Some(PermissionMode::Plan);
+            agent_definition
+        })
         .build();
     let callbacks = ControlCallbacks::from_options(&options);
     let request = initialize_request(&callbacks);
@@ -144,10 +133,8 @@ fn initialize_request_includes_agents_dynamic_prompt_and_skill_filter() {
     assert_eq!(request["agents"]["reviewer"]["mcpServers"][0], "github");
     assert_eq!(request["agents"]["reviewer"]["permissionMode"], "plan");
 
-    let all_skills_options = sei_claude_agent_sdk::ClaudeAgentOptions {
-        skills: Some(SkillsConfig::All),
-        ..Default::default()
-    };
+    let mut all_skills_options = sei_claude_agent_sdk::ClaudeAgentOptions::default();
+    all_skills_options.skills = Some(SkillsConfig::All);
     let all_skills_request =
         initialize_request(&ControlCallbacks::from_options(&all_skills_options));
     assert!(all_skills_request.get("skills").is_none());
@@ -222,11 +209,9 @@ async fn can_use_tool_control_request_can_allow() {
     // Old or unknown CLIs need `updatedInput`; 2.1.207+ runs the original
     // input when it is left out, as TS leaves it out.
     for (allow_without_updated_input, sent) in [(false, Some("pwd")), (true, None)] {
-        let callbacks = ControlCallbacks {
-            can_use_tool: Some(callback.clone()),
-            allow_without_updated_input,
-            ..ControlCallbacks::default()
-        };
+        let mut callbacks = ControlCallbacks::default();
+        callbacks.can_use_tool = Some(callback.clone());
+        callbacks.allow_without_updated_input = allow_without_updated_input;
         let mut transport = MockTransport::with_reads(vec![serde_json::json!({
             "type": "control_request",
             "request_id": "permission_1",
@@ -275,15 +260,13 @@ async fn permission_context(
 ) -> sei_claude_agent_sdk::ToolPermissionContext {
     let seen = Arc::new(Mutex::new(None));
     let seen_in = seen.clone();
-    let callbacks = ControlCallbacks {
-        can_use_tool: Some(sei_claude_agent_sdk::CanUseToolCallback::new(
-            move |_, _, context| {
-                *seen_in.lock().unwrap() = Some(context);
-                async { Ok(PermissionResult::allow()) }
-            },
-        )),
-        ..ControlCallbacks::default()
-    };
+    let mut callbacks = ControlCallbacks::default();
+    callbacks.can_use_tool = Some(sei_claude_agent_sdk::CanUseToolCallback::new(
+        move |_, _, context| {
+            *seen_in.lock().unwrap() = Some(context);
+            async { Ok(PermissionResult::allow()) }
+        },
+    ));
     let frame = serde_json::json!({"request_id": "permission_1", "request": request});
     control_request_response(&callbacks, &frame, Default::default()).await;
     let context = seen.lock().unwrap().take();
@@ -371,16 +354,20 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
 #[tokio::test]
 async fn can_use_tool_control_request_can_deny() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
-        Ok(PermissionResult::Deny {
-            message: "no".to_string(),
-            interrupt: true,
-            decision_classification: Some(PermissionDecisionClassification::UserReject),
-        })
+        let mut result = PermissionResult::deny("no");
+        if let PermissionResult::Deny {
+            interrupt,
+            decision_classification,
+            ..
+        } = &mut result
+        {
+            *interrupt = true;
+            *decision_classification = Some(PermissionDecisionClassification::UserReject);
+        }
+        Ok(result)
     });
-    let callbacks = ControlCallbacks {
-        can_use_tool: Some(callback),
-        ..ControlCallbacks::default()
-    };
+    let mut callbacks = ControlCallbacks::default();
+    callbacks.can_use_tool = Some(callback);
     let mut transport = MockTransport::with_reads(vec![serde_json::json!({
         "type": "control_request",
         "request_id": "permission_1",
@@ -418,10 +405,8 @@ async fn can_use_tool_no_response_writes_nothing() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, _| async move {
         Ok(PermissionResult::NoResponse)
     });
-    let callbacks = ControlCallbacks {
-        can_use_tool: Some(callback),
-        ..ControlCallbacks::default()
-    };
+    let mut callbacks = ControlCallbacks::default();
+    callbacks.can_use_tool = Some(callback);
     let mut transport = MockTransport::with_reads(vec![serde_json::json!({
         "type": "control_request",
         "request_id": "permission_1",
@@ -442,25 +427,18 @@ async fn can_use_tool_no_response_writes_nothing() {
 async fn sdk_mcp_control_request_answers_tools_list() {
     let mut server = SimpleMCPServer::new("greeter");
     server.register_tool(
-        MCPTool {
-            name: "greet".to_string(),
-            description: "Greet someone".to_string(),
-            input_schema: serde_json::json!({"type": "object"}),
-            annotations: None,
-        },
-        |_| {
-            Ok(vec![MCPContent::Text {
-                text: "hi".to_string(),
-            }])
-        },
+        MCPTool::new(
+            "greet",
+            "Greet someone",
+            serde_json::json!({"type": "object"}),
+        ),
+        |_| Ok(vec![MCPContent::text("hi")]),
     );
-    let callbacks = ControlCallbacks {
-        sdk_mcp_servers: Arc::new(std::sync::RwLock::new(HashMap::from([(
-            "greeter".to_string(),
-            Arc::new(server),
-        )]))),
-        ..ControlCallbacks::default()
-    };
+    let mut callbacks = ControlCallbacks::default();
+    callbacks.sdk_mcp_servers = Arc::new(std::sync::RwLock::new(HashMap::from([(
+        "greeter".to_string(),
+        Arc::new(server),
+    )])));
     let mut transport = MockTransport::with_reads(vec![serde_json::json!({
         "type": "control_request",
         "request_id": "mcp_1",
@@ -549,13 +527,11 @@ async fn hook_callback_request_invokes_registered_callback() {
 #[test]
 fn initialize_request_sends_snapshot_forward_subagent_text_and_on_failure() {
     let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
-        .system_prompt_preset(SystemPromptPreset {
-            r#type: "preset".to_string(),
-            preset: "claude_code".to_string(),
-            append: None,
-            exclude_dynamic_sections: Some(false),
-            snapshot: Some(true),
-        })
+        .system_prompt_preset(
+            SystemPromptPreset::claude_code()
+                .with_exclude_dynamic_sections(false)
+                .with_snapshot(true),
+        )
         .forward_subagent_text(true)
         .hook(
             "PreToolUse",
@@ -619,16 +595,18 @@ fn initialize_request_skips_events_without_matchers() {
 #[tokio::test]
 async fn can_use_tool_suggestions_echo_back_unchanged() {
     let callback = sei_claude_agent_sdk::CanUseToolCallback::new(|_, _, context| async move {
-        Ok(PermissionResult::Allow {
-            updated_input: None,
-            updated_permissions: context.suggestions,
-            decision_classification: None,
-        })
+        let mut result = PermissionResult::allow();
+        if let PermissionResult::Allow {
+            updated_permissions,
+            ..
+        } = &mut result
+        {
+            *updated_permissions = context.suggestions;
+        }
+        Ok(result)
     });
-    let callbacks = ControlCallbacks {
-        can_use_tool: Some(callback),
-        ..ControlCallbacks::default()
-    };
+    let mut callbacks = ControlCallbacks::default();
+    callbacks.can_use_tool = Some(callback);
     // TS passes `permission_suggestions` as sent, malformed entries included.
     let suggestions = serde_json::json!([
         {"type": "addRules", "rules": [{"toolName": "Bash"}], "behavior": "allow"},
@@ -719,9 +697,11 @@ fn initialize_request_carries_initialize_only_options() {
         .forward_nested_subagent_tool_calls(true)
         .offers_bypass_switch_back(true)
         .keeps_bypass_held(true)
-        .workspace_trust(WorkspaceTrust {
-            accepted: true,
-            directory: Some("C:\\work".into()),
+        .workspace_trust({
+            let mut workspace_trust = WorkspaceTrust::default();
+            workspace_trust.accepted = true;
+            workspace_trust.directory = Some("C:\\work".into());
+            workspace_trust
         })
         .env_var("CLAUDE_CODE_ENTRYPOINT", "claude-desktop-3p")
         .env_var("CLAUDE_AGENT_SDK_VERSION", "9.9.9")
@@ -810,9 +790,11 @@ fn initialize_request_carries_initialize_only_options() {
     // version goes only to Claude Desktop (any `claude-desktop*` entry).
     let trust = |accepted: bool, directory: &str, entry: &str| {
         let options = sei_claude_agent_sdk::ClaudeAgentOptions::builder()
-            .workspace_trust(WorkspaceTrust {
-                accepted,
-                directory: Some(directory.into()),
+            .workspace_trust({
+                let mut workspace_trust = WorkspaceTrust::default();
+                workspace_trust.accepted = accepted;
+                workspace_trust.directory = Some(directory.into());
+                workspace_trust
             })
             .env_var("CLAUDE_CODE_ENTRYPOINT", entry)
             .build();
@@ -871,17 +853,16 @@ async fn elicitation_request_decodes_and_returns_the_callback_result() {
                 assert_eq!(request.display_name.as_deref(), Some("Srv"));
                 assert_eq!(options.request_id, "in_1");
                 // TS sends the result as given, `_meta` included.
-                Ok(Some(ElicitationResult {
-                    extra: serde_json::Map::from_iter([(
-                        "_meta".to_string(),
-                        serde_json::json!({"k": 1}),
-                    )]),
-                    action: ElicitationAction::Accept,
-                    content: Some(serde_json::Map::from_iter([(
-                        "name".to_string(),
-                        serde_json::json!("Ada"),
-                    )])),
-                }))
+                let mut result = ElicitationResult::new(ElicitationAction::Accept);
+                result.extra = serde_json::Map::from_iter([(
+                    "_meta".to_string(),
+                    serde_json::json!({"k": 1}),
+                )]);
+                result.content = Some(serde_json::Map::from_iter([(
+                    "name".to_string(),
+                    serde_json::json!("Ada"),
+                )]));
+                Ok(Some(result))
             })
             .build(),
     );
@@ -989,9 +970,9 @@ async fn request_user_dialog_answers_with_the_callback_or_stays_silent() {
                 );
                 assert_eq!(request.payload.unwrap()["model"], "m");
                 assert_eq!(request.tool_use_id.as_deref(), Some("tu_1"));
-                Ok(Some(UserDialogResult::Completed {
-                    result: serde_json::json!({"choice": "retry"}),
-                }))
+                Ok(Some(UserDialogResult::completed(
+                    serde_json::json!({"choice": "retry"}),
+                )))
             })
             .build(),
     );

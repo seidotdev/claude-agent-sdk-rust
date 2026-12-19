@@ -10,6 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** every public struct and enum is `#[non_exhaustive]`, and so is
+  every enum variant with named fields, so a field or variant TS adds later is
+  a minor release. Outside the crate, build these types with their builder,
+  with `Default` and field assignment, or with a constructor; match them with a
+  wildcard arm. New constructors: `SessionKey::new`,
+  `SessionListSubkeysKey::new`, `SessionStoreListEntry::new`,
+  `SessionSummaryEntry::new`, `sessions::SessionQueryOptions::new`,
+  `sessions::SessionMutationOptions::new`, `MCPTool::new`,
+  `McpServerToolPolicy::new`, `PermissionRuleValue::new`,
+  `SDKPluginConfig::new`, `SystemPromptFile::new`, `ToolsPreset::new`,
+  `TaskBudget::new`, `ElicitationResult::new`,
+  `PermissionRequestHookSpecificOutput::new`, `SandboxAwsPair::new`,
+  `SandboxCredentialEnvVar::new`, `SandboxCredentialFile::new`,
+  `SandboxRipgrep::new`, `ReadRegistryPolicy::new`,
+  `ImageSource::{base64, url}`, `MCPContent::{audio, resource_link, resource}`,
+  `MCPServerConfig::{stdio, sse, http, sdk}`, `UserDialogResult::completed`,
+  `PermissionRequestDecision::{allow, deny}`, `ClaudeSDKError::control_request`
+  and `CanUseToolShadowedWarning::new`.
 - **Breaking:** `alpha` (`startup`, `prewarm`, `resolve_settings` and the rest)
   is now behind the `unstable-alpha` cargo feature, off by default and outside
   the semver promise: it changes as TS changes its alpha APIs, in minor releases.

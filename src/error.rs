@@ -7,6 +7,7 @@ type JsonMap = serde_json::Map<String, serde_json::Value>;
 /// `Display` of every variant is the bare message, as TS's `Error.message`,
 /// with no category prefix.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum ClaudeSDKError {
     #[error(transparent)]
     CLIConnection(#[from] CLIConnectionError),
@@ -52,6 +53,7 @@ pub enum ClaudeSDKError {
     /// request the SDK sent has `error_class` `"control_request_failed"` and
     /// `telemetry_message` `"Claude Code control request failed ({subtype})"`.
     #[error("{message}")]
+    #[non_exhaustive]
     ControlRequest {
         subtype: String,
         message: String,
@@ -64,6 +66,7 @@ pub enum ClaudeSDKError {
     /// fixed `telemetry_message` that holds no user data, such as an
     /// invalid session id given to `fork_session`. `Display` is `message`.
     #[error("{message}")]
+    #[non_exhaustive]
     TelemetrySafe {
         message: String,
         telemetry_message: String,
@@ -74,6 +77,7 @@ pub enum ClaudeSDKError {
     /// `resumeFailed`, which `setError` puts on the error that ends a
     /// session after a `result` with `resume_failed: true`.
     #[error("{message}")]
+    #[non_exhaustive]
     TypeError {
         message: String,
         resume_failed: bool,
@@ -81,6 +85,18 @@ pub enum ClaudeSDKError {
 
     #[error("{0}")]
     Other(String),
+}
+
+impl ClaudeSDKError {
+    pub fn control_request(subtype: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::ControlRequest {
+            subtype: subtype.into(),
+            message: message.into(),
+            error_code: None,
+            refusal_cause: None,
+            metadata: None,
+        }
+    }
 }
 
 impl From<ResultError> for ClaudeSDKError {
@@ -258,6 +274,7 @@ fn ts_io_error(err: &std::io::Error) -> Option<&TsIoError> {
 /// [`ClaudeSDKError`] accessors read. Boxed in each error, so a `Result`
 /// stays small.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ErrorMetadata {
     /// TS `telemetryMessage`: the error's text without user data.
     pub telemetry_message: Option<String>,
@@ -302,6 +319,7 @@ impl ErrorMetadata {
 /// `alpha::prewarm`.
 #[derive(Debug, Clone, Default, Error)]
 #[error("{message}")]
+#[non_exhaustive]
 pub struct CLIConnectionError {
     pub message: String,
     pub metadata: Option<Box<ErrorMetadata>>,
@@ -322,6 +340,7 @@ impl CLIConnectionError {
 /// `metadata` is set for a CLI path the spawn did not find (TS `errorClass`
 /// `executable_not_found`).
 #[derive(Debug, Clone, Error)]
+#[non_exhaustive]
 pub struct CLINotFoundError {
     pub message: String,
     pub cli_path: Option<String>,
@@ -372,6 +391,7 @@ impl CLINotFoundError {
 /// `getProcessExitError`). `Display` is the message, which already ends with
 /// the stderr tail when there is one; `exit_code` is `None` for a signal.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ProcessError {
     pub message: String,
     /// TS `exitCode`.
@@ -535,6 +555,7 @@ pub(crate) fn cli_code(value: Option<&serde_json::Value>) -> Option<String> {
 /// to handle it with [`ProcessError`]. `Display` is the message alone, as
 /// TS; stderr is not carried over.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ResultError {
     pub message: String,
     /// The raw `result` message payload as emitted by the CLI.
@@ -782,6 +803,7 @@ impl ErrorResultTracker {
 /// `line` is the full offending line; `Display` is
 /// `"Failed to decode JSON: {first 100 chars}..."`.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub struct CLIJSONDecodeError {
     pub line: String,
     #[source]
@@ -810,6 +832,7 @@ impl CLIJSONDecodeError {
 /// Reports malformed, known CLI payloads
 #[derive(Debug, Error)]
 #[error("{message}")]
+#[non_exhaustive]
 pub struct MessageParseError {
     pub message: String,
     pub data: Option<serde_json::Map<String, serde_json::Value>>,

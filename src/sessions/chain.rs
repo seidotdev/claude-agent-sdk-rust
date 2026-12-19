@@ -39,6 +39,7 @@ pub(crate) fn page<T>(items: Vec<T>, limit: Option<usize>, offset: usize) -> Vec
 /// TS `false` (or `0`, `""`) has no variant: TS rejects with a `TypeError`
 /// as soon as a row is not otherwise returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IncludeCommandRows {
     /// TS `null`: no command rows are added, but command rows past the
     /// conversation's leaf are kept as trailing rows (returned with

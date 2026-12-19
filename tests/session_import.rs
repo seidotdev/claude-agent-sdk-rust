@@ -7,6 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tokio::sync::{Mutex, MutexGuard};
 
+fn import_options(cwd: &Path) -> ImportSessionOptions {
+    let mut options = ImportSessionOptions::default();
+    options.directory = Some(cwd.to_string_lossy().to_string());
+    options
+}
+
 const SESSION_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
 
 static ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -87,22 +93,14 @@ async fn imports_main_transcript() {
 
     let store = InMemorySessionStore::new();
     let handle = SessionStoreHandle::new(store.clone());
-    import_session_to_store(
-        SESSION_ID,
-        &handle,
-        ImportSessionOptions {
-            directory: Some(cwd.to_string_lossy().to_string()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
+    import_session_to_store(SESSION_ID, &handle, import_options(&cwd))
+        .await
+        .unwrap();
 
-    let key = SessionKey {
-        project_key: project_key_for_directory(Some(&cwd)),
-        session_id: SESSION_ID.to_string(),
-        subpath: None,
-    };
+    let key = SessionKey::new(
+        project_key_for_directory(Some(&cwd)),
+        SESSION_ID.to_string(),
+    );
     assert_eq!(store.get_entries(key).await, entries);
 }
 
@@ -122,23 +120,18 @@ async fn skips_blank_lines_and_defaults_nonpositive_batch_size() {
 
     let store = InMemorySessionStore::new();
     let handle = SessionStoreHandle::new(store.clone());
-    import_session_to_store(
-        SESSION_ID,
-        &handle,
-        ImportSessionOptions {
-            directory: Some(cwd.to_string_lossy().to_string()),
-            batch_size: 0,
-            ..Default::default()
-        },
-    )
+    import_session_to_store(SESSION_ID, &handle, {
+        let mut options = import_options(&cwd);
+        options.batch_size = 0;
+        options
+    })
     .await
     .unwrap();
 
-    let key = SessionKey {
-        project_key: project_key_for_directory(Some(&cwd)),
-        session_id: SESSION_ID.to_string(),
-        subpath: None,
-    };
+    let key = SessionKey::new(
+        project_key_for_directory(Some(&cwd)),
+        SESSION_ID.to_string(),
+    );
     assert_eq!(store.get_entries(key).await, vec![entry(0), entry(1)]);
 }
 
@@ -161,21 +154,17 @@ async fn imports_subagents_and_meta_sidecars() {
 
     let store = InMemorySessionStore::new();
     let handle = SessionStoreHandle::new(store.clone());
-    import_session_to_store(
-        SESSION_ID,
-        &handle,
-        ImportSessionOptions {
-            directory: Some(cwd.to_string_lossy().to_string()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
+    import_session_to_store(SESSION_ID, &handle, import_options(&cwd))
+        .await
+        .unwrap();
 
-    let sub_key = SessionKey {
-        project_key: project_key_for_directory(Some(&cwd)),
-        session_id: SESSION_ID.to_string(),
-        subpath: Some("subagents/workflows/run-1/agent-abc".to_string()),
+    let sub_key = {
+        let mut key = SessionKey::new(
+            project_key_for_directory(Some(&cwd)),
+            SESSION_ID.to_string(),
+        );
+        key.subpath = Some("subagents/workflows/run-1/agent-abc".to_string());
+        key
     };
     let stored = store.get_entries(sub_key.clone()).await;
     assert_eq!(stored[0], entry(10));
@@ -189,10 +178,10 @@ async fn imports_subagents_and_meta_sidecars() {
     );
     assert_eq!(
         store
-            .list_subkeys(sei_claude_agent_sdk::SessionListSubkeysKey {
-                project_key: project_key_for_directory(Some(&cwd)),
-                session_id: SESSION_ID.to_string(),
-            })
+            .list_subkeys(sei_claude_agent_sdk::SessionListSubkeysKey::new(
+                project_key_for_directory(Some(&cwd)),
+                SESSION_ID.to_string()
+            ))
             .await
             .unwrap(),
         vec!["subagents/workflows/run-1/agent-abc".to_string()]
@@ -213,23 +202,19 @@ async fn include_subagents_false_skips_subagents() {
 
     let store = InMemorySessionStore::new();
     let handle = SessionStoreHandle::new(store.clone());
-    import_session_to_store(
-        SESSION_ID,
-        &handle,
-        ImportSessionOptions {
-            directory: Some(cwd.to_string_lossy().to_string()),
-            include_subagents: false,
-            ..Default::default()
-        },
-    )
+    import_session_to_store(SESSION_ID, &handle, {
+        let mut options = import_options(&cwd);
+        options.include_subagents = false;
+        options
+    })
     .await
     .unwrap();
 
     assert!(store
-        .list_subkeys(sei_claude_agent_sdk::SessionListSubkeysKey {
-            project_key: project_key_for_directory(Some(&cwd)),
-            session_id: SESSION_ID.to_string(),
-        })
+        .list_subkeys(sei_claude_agent_sdk::SessionListSubkeysKey::new(
+            project_key_for_directory(Some(&cwd)),
+            SESSION_ID.to_string()
+        ))
         .await
         .unwrap()
         .is_empty());
@@ -250,16 +235,9 @@ async fn validates_uuid_and_reports_missing_session() {
         Some("importSessionToStore: invalid sessionId (must be a UUID)")
     );
 
-    let missing = import_session_to_store(
-        SESSION_ID,
-        &handle,
-        ImportSessionOptions {
-            directory: Some(cwd.to_string_lossy().to_string()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap_err();
+    let missing = import_session_to_store(SESSION_ID, &handle, import_options(&cwd))
+        .await
+        .unwrap_err();
     assert!(missing.to_string().contains("not found"));
 }
 
@@ -281,11 +259,10 @@ async fn directory_none_keys_from_the_current_directory() {
 
     // As TS (`zn(undefined)`): the current directory's key, not the folder
     // the transcript was found in.
-    let key = SessionKey {
-        project_key: project_key_for_directory(Some(&elsewhere)),
-        session_id: SESSION_ID.to_string(),
-        subpath: None,
-    };
+    let key = SessionKey::new(
+        project_key_for_directory(Some(&elsewhere)),
+        SESSION_ID.to_string(),
+    );
     assert_eq!(store.get_entries(key).await, vec![entry(0)]);
 }
 
@@ -319,21 +296,17 @@ async fn import_spreads_the_sidecar_over_the_discriminator_and_skips_bad_lines()
 
     let store = InMemorySessionStore::new();
     let handle = SessionStoreHandle::new(store.clone());
-    import_session_to_store(
-        SESSION_ID,
-        &handle,
-        ImportSessionOptions {
-            directory: Some(cwd.to_string_lossy().to_string()),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
+    import_session_to_store(SESSION_ID, &handle, import_options(&cwd))
+        .await
+        .unwrap();
 
-    let key = |agent: &str| SessionKey {
-        project_key: project_key_for_directory(Some(&cwd)),
-        session_id: SESSION_ID.to_string(),
-        subpath: Some(format!("subagents/agent-{agent}")),
+    let key = |agent: &str| {
+        let mut key = SessionKey::new(
+            project_key_for_directory(Some(&cwd)),
+            SESSION_ID.to_string(),
+        );
+        key.subpath = Some(format!("subagents/agent-{agent}"));
+        key
     };
     // Expected values from node: `{type: "agent_metadata", ...JSON.parse(sidecar)}`.
     let json_entry = |text: &str| serde_json::from_str::<serde_json::Map<_, _>>(text).unwrap();

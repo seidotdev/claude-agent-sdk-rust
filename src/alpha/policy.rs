@@ -65,6 +65,7 @@ const OVERRIDE_REFUSED: [&str; 2] = ["policyHelper", "policyHelpers"];
 /// value under `SOFTWARE\Policies\ClaudeCode` in each hive, `None` where
 /// that value is absent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct RegistryPolicy {
     pub hklm: Option<String>,
     pub hkcu: Option<String>,
@@ -73,7 +74,14 @@ pub struct RegistryPolicy {
 /// TS `readRegistryPolicy`: called on native Windows in place of `reg.exe`.
 /// Return `None` where either value cannot be told; `reg.exe` then runs.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct ReadRegistryPolicy(pub Arc<dyn Fn() -> Option<RegistryPolicy> + Send + Sync>);
+
+impl ReadRegistryPolicy {
+    pub fn new(f: impl Fn() -> Option<RegistryPolicy> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+}
 
 impl std::fmt::Debug for ReadRegistryPolicy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -85,6 +93,7 @@ impl std::fmt::Debug for ReadRegistryPolicy {
 /// of TS `machinePolicy.didNotLoad`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum MachinePolicySource {
     /// A macOS MDM profile.
     Profile,

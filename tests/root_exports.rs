@@ -30,14 +30,11 @@ fn session_helpers_are_exported_at_crate_root() {
         "tool",
         "description",
         serde_json::json!({"type": "object"}),
-        MCPToolAnnotations {
-            title: None,
-            read_only_hint: Some(true),
-            destructive_hint: Some(false),
-            idempotent_hint: Some(true),
-            open_world_hint: Some(false),
-            max_result_size_chars: None,
-        },
+        MCPToolAnnotations::new()
+            .read_only_hint(true)
+            .destructive_hint(false)
+            .idempotent_hint(true)
+            .open_world_hint(false),
         |_| Ok(Vec::<sei_claude_agent_sdk::MCPContent>::new()),
     );
     let _sdk_server = create_sdk_mcp_server("sdk-server", Vec::new());
@@ -68,42 +65,44 @@ fn session_helpers_are_exported_at_crate_root() {
     let _ = std::mem::size_of::<McpServerInfo>();
     let _ = std::mem::size_of::<McpStatusResponse>();
     let _ = std::mem::size_of::<McpToolInfo>();
-    let status_annotations = McpToolAnnotations {
-        read_only: Some(true),
-        destructive: Some(false),
-        open_world: Some(false),
-    };
+    let _ = std::mem::size_of::<ContextUsageCategory>();
+    let _ = std::mem::size_of::<ContextUsageCategoryKind>();
+    // SDK-produced status types are built the way the SDK gets them: from JSON.
+    let status_annotations: McpToolAnnotations = serde_json::from_value(serde_json::json!({
+        "readOnly": true,
+        "destructive": false,
+        "openWorld": false,
+    }))
+    .unwrap();
     let status_payload = serde_json::to_value(&status_annotations).unwrap();
     assert_eq!(status_payload["readOnly"], true);
     assert!(status_payload.get("read_only").is_none());
-    let usage = ContextUsageResponse {
-        categories: vec![ContextUsageCategory {
-            id: None,
-            name: "messages".to_string(),
-            tokens: 12,
-            kind: Some(ContextUsageCategoryKind::Used),
-            color: Some("blue".to_string()),
-            is_deferred: Some(false),
-            extra: Default::default(),
+    let usage: ContextUsageResponse = serde_json::from_value(serde_json::json!({
+        "categories": [{
+            "name": "messages",
+            "tokens": 12,
+            "kind": "used",
+            "color": "blue",
+            "isDeferred": false,
         }],
-        total_tokens: 12,
-        max_tokens: 200_000,
-        raw_max_tokens: 200_000,
-        percentage: 0.01,
-        model: "claude-sonnet-4-5".to_string(),
-        is_auto_compact_enabled: true,
-        memory_files: Vec::new(),
-        mcp_tools: Vec::new(),
-        agents: Vec::new(),
-        grid_rows: Vec::new(),
-        auto_compact_threshold: Some(160_000),
-        deferred_builtin_tools: Some(Vec::new()),
-        system_tools: Some(Vec::new()),
-        system_prompt_sections: Some(Vec::new()),
-        slash_commands: Some(serde_json::json!({})),
-        skills: Some(serde_json::json!({})),
-        extra: Default::default(),
-    };
+        "totalTokens": 12,
+        "maxTokens": 200_000,
+        "rawMaxTokens": 200_000,
+        "percentage": 0.01,
+        "model": "claude-sonnet-4-5",
+        "isAutoCompactEnabled": true,
+        "memoryFiles": [],
+        "mcpTools": [],
+        "agents": [],
+        "gridRows": [],
+        "autoCompactThreshold": 160_000,
+        "deferredBuiltinTools": [],
+        "systemTools": [],
+        "systemPromptSections": [],
+        "slashCommands": {},
+        "skills": {},
+    }))
+    .unwrap();
     assert_eq!(usage.categories[0].name, "messages");
     let payload = serde_json::to_value(&usage).unwrap();
     assert_eq!(payload["isAutoCompactEnabled"], true);

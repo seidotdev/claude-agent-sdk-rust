@@ -14,6 +14,7 @@ type JsonMap = serde_json::Map<String, serde_json::Value>;
 /// TS `SDKControlInterruptResponse`: the async user messages that will still
 /// run after an interrupt.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InterruptReceipt {
     pub still_queued: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -24,6 +25,7 @@ pub struct InterruptReceipt {
 /// `None` clears the override).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum McpPermissionModeOverride {
     Default,
     Auto,
@@ -33,6 +35,7 @@ pub enum McpPermissionModeOverride {
 /// `'summarized' | 'omitted' | 'highlights'`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ThinkingDisplayOverride {
     Summarized,
     Omitted,
@@ -42,6 +45,7 @@ pub enum ThinkingDisplayOverride {
 /// The settings file `update_settings` writes (TS `source`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum SettingsUpdateSource {
     LocalSettings,
     UserSettings,
@@ -51,6 +55,7 @@ pub enum SettingsUpdateSource {
 /// `full`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ContextUsageDetail {
     Summary,
     Full,
@@ -58,6 +63,7 @@ pub enum ContextUsageDetail {
 
 /// `read_file` encoding (TS `'utf-8' | 'base64'`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ReadFileEncoding {
     #[serde(rename = "utf-8")]
     Utf8,
@@ -68,6 +74,7 @@ pub enum ReadFileEncoding {
 /// TS `SlashCommand`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SlashCommand {
     #[serde(default)]
     pub name: String,
@@ -86,6 +93,7 @@ pub struct SlashCommand {
 /// TS `ModelInfo`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ModelInfo {
     #[serde(default)]
     pub value: String,
@@ -112,6 +120,7 @@ pub struct ModelInfo {
 
 /// TS `AgentInfo`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AgentInfo {
     #[serde(default)]
     pub name: String,
@@ -126,6 +135,7 @@ pub struct AgentInfo {
 /// TS `AccountInfo`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct AccountInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
@@ -148,6 +158,7 @@ pub struct AccountInfo {
 /// TS `SDKControlInitializeResponse`. The confirmation flags
 /// (`hooks_applied`, `settings_applied`, ...) are in `extra`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InitializationResult {
     #[serde(default)]
     pub commands: Vec<SlashCommand>,
@@ -168,6 +179,7 @@ pub struct InitializationResult {
 /// TS `SDKControlReadFileResponse`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ReadFileResponse {
     #[serde(default)]
     pub contents: String,
@@ -187,6 +199,7 @@ pub struct ReadFileResponse {
 /// Options of `reload_plugins` (TS `holdOnCacheImpact`, `addPlugins`,
 /// `refuseIfBusy`).
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ReloadPluginsOptions {
     pub hold_on_cache_impact: bool,
     pub add_plugins: Vec<SDKPluginConfig>,
@@ -197,6 +210,7 @@ pub struct ReloadPluginsOptions {
 
 /// One plugin in [`ReloadPluginsResponse::plugins`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReloadedPlugin {
     #[serde(default)]
     pub name: String,
@@ -212,6 +226,7 @@ pub struct ReloadedPlugin {
 
 /// TS `SDKControlReloadPluginsResponse`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReloadPluginsResponse {
     #[serde(default)]
     pub commands: Vec<SlashCommand>,
@@ -235,6 +250,7 @@ pub struct ReloadPluginsResponse {
 
 /// TS `SDKControlReloadSkillsResponse`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReloadSkillsResponse {
     #[serde(default)]
     pub skills: Vec<SlashCommand>,
@@ -244,6 +260,7 @@ pub struct ReloadSkillsResponse {
 
 /// TS `SDKControlReloadOutputStylesResponse`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReloadOutputStylesResponse {
     #[serde(default)]
     pub available_output_styles: Vec<String>,
@@ -254,6 +271,7 @@ pub struct ReloadOutputStylesResponse {
 /// TS `RewindFilesResult`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RewindFilesResult {
     #[serde(default)]
     pub can_rewind: bool,
@@ -276,6 +294,7 @@ pub struct RewindFilesResult {
 /// Options of `set_mcp_servers_with_options` (TS `setMcpServers`'s second
 /// argument, read at runtime, not declared in `sdk.d.ts`).
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct SetMcpServersOptions {
     /// Send `connect_in_background: true` (TS `connectInBackground`).
     pub connect_in_background: bool,
@@ -283,6 +302,7 @@ pub struct SetMcpServersOptions {
 
 /// TS `McpSetServersResult`: what `set_mcp_servers` changed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct McpSetServersResult {
     /// Names of servers that were added.
     #[serde(default)]
@@ -298,6 +318,7 @@ pub struct McpSetServersResult {
 /// One item of [`McpReadResourceResponse::contents`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct McpResourceContents {
     #[serde(default)]
     pub uri: String,
@@ -315,6 +336,7 @@ pub struct McpResourceContents {
 /// TS `SDKControlMcpReadResourceResponse`. The contents are untrusted
 /// third-party data.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct McpReadResourceResponse {
     #[serde(default)]
     pub contents: Vec<McpResourceContents>,

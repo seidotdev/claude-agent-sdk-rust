@@ -16,6 +16,7 @@ pub(crate) type JsonMap = serde_json::Map<String, Value>;
 /// filesystem tiers, `managed` (the policy tier) or `flag`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ResolvedSettingSource {
     User,
     Project,
@@ -27,6 +28,7 @@ pub enum ResolvedSettingSource {
 /// Where one source's settings came from (TS `ProvenanceEntry`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ProvenanceEntry {
     pub source: ResolvedSettingSource,
     /// The settings file, for the filesystem tiers.
@@ -40,6 +42,7 @@ pub struct ProvenanceEntry {
 /// One source's raw settings (an item of TS `ResolvedSettings.sources`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ResolvedSettingsSource {
     #[serde(flatten)]
     pub entry: ProvenanceEntry,
@@ -49,6 +52,7 @@ pub struct ResolvedSettingsSource {
 /// What [`resolve_settings`] returns (TS `ResolvedSettings`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ResolvedSettings {
     /// Merged settings after applying every source in precedence order.
     pub effective: JsonMap,
@@ -68,6 +72,7 @@ pub struct ResolvedSettings {
 /// TS `ResolvedSettings.machinePolicy`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MachinePolicy {
     /// The kinds of policy source that may be there and did not load; empty
     /// is TS `false` (and, as in TS, no proof that none is there).
@@ -77,6 +82,7 @@ pub struct MachinePolicy {
 
 /// TS `ResolvedSettings.managedSettingsOverride`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ManagedSettingsOverrideReport {
     /// Keys such settings cannot set.
     pub ignored: Vec<String>,
@@ -115,6 +121,7 @@ mod false_or_list {
 
 /// Options for [`resolve_settings`] (TS `ResolveSettingsOptions`).
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ResolveSettingsOptions {
     /// Folder whose project and local settings are read; default: the
     /// current directory.

@@ -47,6 +47,7 @@ const APPLIED_KEYS: [&str; 8] = [
 ];
 
 /// A started, initialized CLI waiting for its first prompt (TS `WarmQuery`).
+#[non_exhaustive]
 pub struct WarmQuery {
     client: ClaudeAgentClient,
 }
@@ -292,6 +293,7 @@ fn startup_timeout_message(limit_ms: u64, uncounted: Duration, hooks: &StartupHo
 
 /// What a claim may set (TS `ClaimOptions`).
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ClaimOptions {
     /// The session's working directory (required). A relative path resolves
     /// against this process; `~/...` is expanded by the CLI.
@@ -321,6 +323,7 @@ pub struct ClaimOptions {
 
 /// The claim's answer (TS `SpareProcess.claimed` value).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct ClaimInfo {
     /// Canonical working directory.
     pub cwd: String,
@@ -340,6 +343,7 @@ pub struct ClaimInfo {
 /// the claim was accepted.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{message}")]
+#[non_exhaustive]
 pub struct ClaimError {
     pub message: String,
     pub claim: Option<ClaimInfo>,
@@ -431,6 +435,7 @@ impl SpareState {
 ///
 /// Dropping it before a claim ends the process like [`Self::close`]; the
 /// parking directory goes once the process has exited.
+#[non_exhaustive]
 pub struct SpareProcess {
     client: Option<ClaudeAgentClient>,
     shared: Arc<Shared>,

@@ -13,6 +13,7 @@ use crate::session_summary::fold_session_summary;
 use crate::sessions::paths::sanitize_path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SessionKey {
     pub project_key: String,
     pub session_id: String,
@@ -20,25 +21,70 @@ pub struct SessionKey {
     pub subpath: Option<String>,
 }
 
+impl SessionKey {
+    pub fn new(project_key: impl Into<String>, session_id: impl Into<String>) -> Self {
+        Self {
+            project_key: project_key.into(),
+            session_id: session_id.into(),
+            subpath: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SessionListSubkeysKey {
     pub project_key: String,
     pub session_id: String,
 }
 
+impl SessionListSubkeysKey {
+    pub fn new(project_key: impl Into<String>, session_id: impl Into<String>) -> Self {
+        Self {
+            project_key: project_key.into(),
+            session_id: session_id.into(),
+        }
+    }
+}
+
 pub type SessionStoreEntry = serde_json::Map<String, serde_json::Value>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SessionStoreListEntry {
     pub session_id: String,
     pub mtime: i64,
 }
 
+impl SessionStoreListEntry {
+    pub fn new(session_id: impl Into<String>, mtime: i64) -> Self {
+        Self {
+            session_id: session_id.into(),
+            mtime,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SessionSummaryEntry {
     pub session_id: String,
     pub mtime: i64,
     pub data: serde_json::Map<String, serde_json::Value>,
+}
+
+impl SessionSummaryEntry {
+    pub fn new(
+        session_id: impl Into<String>,
+        mtime: i64,
+        data: serde_json::Map<String, serde_json::Value>,
+    ) -> Self {
+        Self {
+            session_id: session_id.into(),
+            mtime,
+            data,
+        }
+    }
 }
 
 #[async_trait]
@@ -88,6 +134,7 @@ pub trait SessionStore: Send + Sync {
 }
 
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct SessionStoreHandle(Arc<dyn SessionStore>);
 
 impl SessionStoreHandle {
@@ -147,6 +194,7 @@ impl fmt::Debug for SessionStoreHandle {
 }
 
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct InMemorySessionStore {
     state: Arc<Mutex<InMemorySessionStoreState>>,
 }

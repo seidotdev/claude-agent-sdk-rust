@@ -32,6 +32,7 @@ const RESUME_SETTINGS_STRIPPED_KEYS: [&str; 3] = [
 ];
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MaterializedResume {
     /// TS `configDir`: `<root>/.claude/claude-resume-<8 hex>`, the
     /// `CLAUDE_CONFIG_DIR` the CLI gets.

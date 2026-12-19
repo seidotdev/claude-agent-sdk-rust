@@ -71,6 +71,7 @@ const MANIFEST_CAPTURE_PREFIX: &str = "sdk-manifest-capture:";
 /// an answer with no waiting request goes to the CLI as a new
 /// `mcp_message` control request.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct McpRouting {
     pending: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
     /// Writes a frame to the CLI; set by the session runtime. Without it
@@ -921,6 +922,7 @@ const JSON_TYPES: &[&str] = &[
 
 /// Why a tool's arguments were not accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ValidationFailure {
     /// The tool's own schema is unusable.
     Schema(String),

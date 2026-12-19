@@ -368,19 +368,11 @@ async fn reload_plugins_sends_options_and_surfaces_the_busy_code() {
         }),
     )
     .await;
-    let reloaded = client
-        .reload_plugins(ReloadPluginsOptions {
-            hold_on_cache_impact: true,
-            add_plugins: vec![SDKPluginConfig {
-                r#type: "local".into(),
-                path: "/p".into(),
-                skip_mcp_discovery: None,
-                required_by_organization: None,
-            }],
-            refuse_if_busy: true,
-        })
-        .await
-        .unwrap();
+    let mut reload_options = ReloadPluginsOptions::default();
+    reload_options.hold_on_cache_impact = true;
+    reload_options.add_plugins = vec![SDKPluginConfig::new("/p")];
+    reload_options.refuse_if_busy = true;
+    let reloaded = client.reload_plugins(reload_options).await.unwrap();
     assert_eq!(
         last_request(&transport),
         json!({
@@ -737,9 +729,9 @@ async fn reinitialize_answers_replayed_user_dialog_requests() {
                 Some("refusal_fallback_prompt")
             );
             assert_eq!(options.request_id, "dialog-1");
-            Ok(Some(UserDialogResult::Completed {
-                result: json!({"choice": "retry"}),
-            }))
+            Ok(Some(UserDialogResult::completed(
+                json!({"choice": "retry"}),
+            )))
         })
         .supported_dialog_kinds(vec!["refusal_fallback_prompt".into()])
         .build();
@@ -901,13 +893,7 @@ async fn set_mcp_servers_swaps_the_table_while_a_tool_call_is_in_flight() {
     started.notified().await;
 
     let b = create_sdk_mcp_server("b", vec![]).with_timeout(5000);
-    let external = ExternalConfig::Http {
-        url: "https://example.test/mcp".into(),
-        headers: None,
-        tools: None,
-        timeout: None,
-        always_load: None,
-    };
+    let external = ExternalConfig::http("https://example.test/mcp");
     let result = client
         .set_mcp_servers(
             [("ext".to_string(), external)].into(),
@@ -989,9 +975,8 @@ async fn set_mcp_servers_with_options_can_connect_in_background() {
         json!({"added": [], "removed": [], "errors": {}}),
     )
     .await;
-    let options = SetMcpServersOptions {
-        connect_in_background: true,
-    };
+    let mut options = SetMcpServersOptions::default();
+    options.connect_in_background = true;
     client
         .set_mcp_servers_with_options(Default::default(), Default::default(), options)
         .await

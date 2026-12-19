@@ -14,6 +14,7 @@ const MAX_PENDING_ENTRIES: usize = 500;
 const MAX_PENDING_BYTES: usize = 1 << 20;
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ImportSessionOptions {
     pub directory: Option<String>,
     pub include_subagents: bool,

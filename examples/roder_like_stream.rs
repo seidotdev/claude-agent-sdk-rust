@@ -23,7 +23,7 @@ async fn main() {
                 .to_string();
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|err| format!("error reading {path}: {err}"));
-            Ok(vec![MCPContent::Text { text }])
+            Ok(vec![MCPContent::text(text)])
         },
     );
     let server = create_sdk_mcp_server("roder", vec![tool]);

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::*;
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ClaudeAgentOptions {
     pub tools: Vec<String>,
     pub tools_set: bool,
@@ -269,6 +270,7 @@ pub struct ClaudeAgentOptions {
 /// The host's workspace trust attestation (TS `workspaceTrust`, read at
 /// runtime, not declared in `sdk.d.ts`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WorkspaceTrust {
     /// The user accepted the trust dialog for `directory`.
     pub accepted: bool,
@@ -310,6 +312,7 @@ impl WorkspaceTrust {
 /// `Argv`. On every CLI new enough for TS's defaults this is TS behavior
 /// (DECISIONS Q7, Q13).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Delivery {
     #[default]
     Auto,
@@ -422,6 +425,7 @@ impl Default for ClaudeAgentOptions {
 /// Who answers permission prompts (TS `permissionPrompts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum PermissionPrompts {
     /// This process answers, through `can_use_tool` or
     /// `permission_prompt_tool_name` (the CLI default).
@@ -443,6 +447,7 @@ impl PermissionPrompts {
 /// Per-tool configuration for built-in tools (TS `ToolConfig`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ToolConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask_user_question: Option<AskUserQuestionConfig>,
@@ -451,6 +456,7 @@ pub struct ToolConfig {
 /// `ToolConfig.askUserQuestion`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct AskUserQuestionConfig {
     /// Content format for the `preview` field on question options
     /// (`CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`). The CLI default is markdown.
@@ -468,6 +474,7 @@ pub struct AskUserQuestionConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum QuestionPreviewFormat {
     Markdown,
     Html,
@@ -484,6 +491,7 @@ impl QuestionPreviewFormat {
 
 /// A custom system prompt, in the form that can also set `snapshot`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SystemPromptCustom {
     /// Always `"custom"`.
     pub r#type: String,
@@ -518,6 +526,7 @@ pub const SYSTEM_PROMPT_DYNAMIC_BOUNDARY: &str = "__SYSTEM_PROMPT_DYNAMIC_BOUNDA
 /// may contain [`SYSTEM_PROMPT_DYNAMIC_BOUNDARY`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum SystemPromptText {
     Text(String),
     Blocks(Vec<String>),
@@ -549,6 +558,7 @@ impl From<Vec<String>> for SystemPromptText {
 /// file > custom > preset > text.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum SystemPrompt {
     Text(String),
     /// TS `string[]`: stored as a [`SystemPromptCustom`] with block text.

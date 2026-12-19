@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 /// Builder for ClaudeAgentOptions
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct ClaudeAgentOptionsBuilder {
     options: ClaudeAgentOptions,
 }
@@ -782,6 +783,7 @@ impl ClaudeAgentOptions {
 
 /// Options for listing sessions
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ListSessionsOptions {
     pub directory: Option<String>,
     pub limit: Option<usize>,
@@ -811,6 +813,7 @@ impl ListSessionsOptions {
 
 /// Options for querying session data
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct SessionQueryOptions {
     pub directory: Option<String>,
     pub limit: Option<usize>,
@@ -840,6 +843,7 @@ impl SessionQueryOptions {
 
 /// Options for session mutations
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct SessionMutationOptions {
     pub directory: Option<String>,
 }

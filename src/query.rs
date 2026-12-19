@@ -30,6 +30,7 @@ use std::sync::Arc;
 /// Token usage information from a query response, read from the result
 /// message's `usage`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TokenUsage {
     pub input_tokens: i32,
     pub output_tokens: i32,
@@ -40,6 +41,7 @@ pub struct TokenUsage {
 
 /// Result from a one-shot query to Claude.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct QueryResult {
     /// The text content of the response.
     pub content: String,
@@ -51,6 +53,7 @@ pub struct QueryResult {
 
 /// The prompt of a streaming one-shot query (TS
 /// `prompt: string | AsyncIterable<SDKUserMessage>`).
+#[non_exhaustive]
 pub enum QueryPrompt {
     /// A single user prompt.
     Text(String),

@@ -8,7 +8,7 @@
 **Chosen:** Public GitHub-native fork of PandelisZ/claude-agent-sdk-rust at seidotdev/claude-agent-sdk-rust; crate renamed `sei-claude-agent-sdk`, not published to crates.io.
 **Decided-by:** human
 **Justification:** A four-way audit against TS `sdk.d.ts` 0.3.350 found PandelisZ closest to the Agent SDK shape (reader/router runtime, canUseTool, hooks, SDK MCP, sessions). Message types come from `claude-codes` instead. Parity target is the TS SDK, not Python.
-**Outcome:** applied
+**Outcome:** applied; superseded by Q43 (publishing only)
 **Ref:** 1caa285
 
 ## Q2 — interactive/maintenance — tradeoff
@@ -424,3 +424,25 @@
 **Justification:** The advisor asked to verify the cutoff beyond string presence where practical and to settle the Q38 locale doubt for supported inputs. Both are now backed by behavior, not by reading strings.
 **Outcome:** applied
 **Ref:** 463f4d4
+
+## Q43 — release/1.0 — irreversible-action
+
+**Question:** How is the crate released: version, where it is published, and how releases happen after the first one?
+**Options considered:** 0.7.0 as a git tag only / 1.0.0 under full semver on crates.io / 1.0.0 with a relaxed semver policy
+**Chosen:** 1.0.0 under full semver, published to crates.io as `sei-claude-agent-sdk` (MIT), plus a git tag and GitHub release; consumers no longer need a git dependency. Before 1.0: every crate-owned public type is `#[non_exhaustive]` (Q44); `alpha` sits behind the off-by-default `unstable-alpha` feature, outside the semver promise (`2732b81`); the package `include`s only `src/**`, `README.md`, `LICENSE` and `CHANGELOG.md`; docs.rs builds with all features. `cargo semver-checks` against the last crates.io release gates CI and the daily sync and sets the bump. After 1.0 the daily sync releases patch and minor changes on its own after a green merge, merges a TS change that needs a major without releasing it (`NEEDS-REVIEW — major pending`), and holds back a `claude-codes` bump that would break our API (exact `=` pin kept); majors are cut only on request. Publishing uses OIDC trusted publishing after one manual first publish with a token from 1Password `Automation`. MSRV stays 1.89; raising it is a minor release.
+**Decided-by:** human
+**Justification:** The user chose 1.0.0, crates.io, and no legal block on publishing a hand port of the TS bundle under MIT. `#[non_exhaustive]` makes an upstream addition a minor release, so full semver does not force a major on nearly every sync. `claude-codes` ships breaking type changes as patches (2.1.351 → 2.1.352 adds `ToolResultMeta.parts`, which `cargo semver-checks` flags as major), and holding such bumps costs nothing at runtime: serde ignores unknown fields and unknown message types become `Message::Unknown`.
+**Outcome:** in progress
+**Supersedes:** Q1 — only "not published to crates.io"; sei no longer needs a git dependency
+**Ref:** 2732b81
+
+## Q44 — release/1.0-api — tradeoff
+
+**Question:** Which public types get `#[non_exhaustive]` before 1.0, and how do callers still build them?
+**Options considered:** the 217 types a grep estimated / every crate-owned externally reachable struct and enum, plus named-field variants
+**Chosen:** All of them. rustdoc JSON (`--all-features`, crate-owned items only, so `claude-codes` re-exports are excluded) lists 263 types, 198 structs and 65 enums, and 30 enum variants with named fields; all are marked, including the macro-generated ones. Callers build a marked type with an existing builder or helper, with `Default` plus `pub` field assignment, or with a `new(required…)` constructor. The set of types callers must build comes from the public API, not only from tests: parameters of public functions, the outputs of user-implemented traits and callbacks (custom transports, session stores, `can_use_tool` and the other callbacks), and their fields, transitively. 27 constructors were added where such a type had no path (for example `SessionKey::new`, `SessionStoreListEntry::new`, `MCPTool::new`, `MCPServerConfig::stdio`, `ReadRegistryPolicy::new`; two more, `ClaudeSDKError::control_request` and `CanUseToolShadowedWarning::new`, for SDK-built types that are not `Deserialize` but that a mock transport or a test of a callback must build). SDK-built types that callers only receive and that implement `Deserialize` (hook inputs, callback requests) get no constructor; a mock builds them from JSON. Matches over marked enums in tests end with an arm that fails on an unexpected variant, never a silent wildcard.
+**Decided-by:** advisor
+**Justification:** The rule in Q43 is about every public type, not a count. A named-field variant left unmarked would still make a new TS field on it a major release.
+**Outcome:** applied
+**Ref:** feat!: mark every public type #[non_exhaustive] (the commit after 2732b81)
+

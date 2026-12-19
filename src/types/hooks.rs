@@ -12,6 +12,7 @@ type HookFn = dyn Fn(serde_json::Value, Option<String>, HookContext) -> HookFutu
 
 /// The `options` TS passes to a hook callback.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct HookContext {
     /// Fires when the CLI withdraws the request or the session closes.
     pub signal: super::AbortSignal,
@@ -23,6 +24,7 @@ pub struct HookContext {
 }
 
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct HookCallback(Arc<HookFn>);
 
 impl std::fmt::Debug for HookCallback {
@@ -60,6 +62,7 @@ macro_rules! hook_events {
             /// name this crate does not know yet still registers; `HookEvent`
             /// converts into `String`, so `ClaudeAgentOptionsBuilder::hook`
             /// accepts either.
+            #[non_exhaustive]
             pub enum HookEvent {
                 $($variant => $wire),*
             }
@@ -75,6 +78,7 @@ macro_rules! hook_events {
         /// JSON. A known event with a malformed payload is a decode error.
         #[derive(Debug, Clone)]
         #[allow(clippy::large_enum_variant)]
+        #[non_exhaustive]
         pub enum HookInput {
             $($variant($input),)*
             Unknown(serde_json::Value),
@@ -189,6 +193,7 @@ hook_events! {
 /// [`HookOnFailure::Other`]; the CLI reads any value other than `"continue"`
 /// as `"block"`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum HookOnFailure {
     /// A failure counts as no decision (the CLI default).
     Continue,
@@ -256,6 +261,7 @@ impl<'de> Deserialize<'de> for HookOnFailure {
 }
 
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct HookMatcher {
     pub matcher: Option<String>,
     pub hooks: Vec<HookCallback>,
@@ -397,6 +403,7 @@ pub(crate) fn check_initialize_response_hook_on_failure(
 
 /// Reasoning effort in effect when a hook fires.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct HookEffort {
     /// Effort level for the current turn (e.g. `"low"`, `"high"`, `"max"`),
     /// after any downgrade for the selected model.
@@ -405,6 +412,7 @@ pub struct HookEffort {
 
 /// Context window of the model in use (TS `BaseHookInput.context_window`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct HookContextWindow {
     /// Size of the model's context window, in tokens.
     pub context_window_size: u64,
@@ -412,6 +420,7 @@ pub struct HookContextWindow {
 
 /// Fields common to every hook input (TS `BaseHookInput`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BaseHookInput {
     pub session_id: String,
     pub transcript_path: String,
@@ -444,6 +453,7 @@ pub struct BaseHookInput {
 /// servers; any other source names a configured server, whose `name` is
 /// untrusted text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct McpServerProvenance {
     pub name: String,
     pub source: String,
@@ -453,6 +463,7 @@ pub struct McpServerProvenance {
 
 /// One call of a `PostToolBatch` input (TS `PostToolBatchToolCall`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PostToolBatchToolCall {
     pub tool_name: String,
     pub tool_input: serde_json::Value,
@@ -463,6 +474,7 @@ pub struct PostToolBatchToolCall {
 
 /// An attachment of a `UserPromptSubmit` prompt.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UserPromptAttachment {
     /// `"image"` or `"document"`.
     pub r#type: String,
@@ -477,6 +489,7 @@ pub struct UserPromptAttachment {
 /// `description` and `command` are capped at 1000 characters; a clipped value
 /// ends with an in-string `"… [+N chars]"` marker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BackgroundTaskSummary {
     pub id: String,
     /// Task-type label (e.g. `"shell"`, `"subagent"`, `"monitor"`,
@@ -504,6 +517,7 @@ pub struct BackgroundTaskSummary {
 /// Session-scoped scheduled wakeup, as listed on `Stop` and `SubagentStop`
 /// inputs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SessionCronSummary {
     pub id: String,
     /// Cron expression, e.g. `"0 9 * * 1-5"`.
@@ -532,6 +546,7 @@ macro_rules! hook_input {
     )*) => {$(
         $(#[$meta])*
         #[derive(Debug, Clone, Serialize, Deserialize)]
+        #[non_exhaustive]
         pub struct $name {
             #[serde(flatten)]
             pub base: BaseHookInput,
@@ -906,6 +921,7 @@ hook_input! {
 /// `permissionDecision` values for `PreToolUse` hook output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum HookPermissionDecision {
     Allow,
     Deny,
@@ -916,6 +932,7 @@ pub enum HookPermissionDecision {
 /// `action` values for `Elicitation` / `ElicitationResult` hook output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum ElicitationAction {
     Accept,
     Decline,
@@ -925,6 +942,7 @@ pub enum ElicitationAction {
 /// Hook-specific output for `PreToolUse` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PreToolUseHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_decision: Option<HookPermissionDecision>,
@@ -939,6 +957,7 @@ pub struct PreToolUseHookSpecificOutput {
 /// Hook-specific output for `PostToolUse` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PostToolUseHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -961,6 +980,7 @@ pub struct PostToolUseHookSpecificOutput {
 /// Hook-specific output for `PostToolUseFailure` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PostToolUseFailureHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -969,6 +989,7 @@ pub struct PostToolUseFailureHookSpecificOutput {
 /// Hook-specific output for `UserPromptSubmit` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct UserPromptSubmitHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -984,6 +1005,7 @@ pub struct UserPromptSubmitHookSpecificOutput {
 /// Hook-specific output for `UserPromptExpansion` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct UserPromptExpansionHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -994,6 +1016,7 @@ pub struct UserPromptExpansionHookSpecificOutput {
 /// Hook-specific output for `SessionStart` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SessionStartHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1016,6 +1039,7 @@ pub struct SessionStartHookSpecificOutput {
 /// Hook-specific output for `Notification` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct NotificationHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1024,6 +1048,7 @@ pub struct NotificationHookSpecificOutput {
 /// Hook-specific output for `SubagentStart` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SubagentStartHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1032,22 +1057,32 @@ pub struct SubagentStartHookSpecificOutput {
 /// Hook-specific output for `PermissionRequest` events.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PermissionRequestHookSpecificOutput {
     pub decision: PermissionRequestDecision,
+}
+
+impl PermissionRequestHookSpecificOutput {
+    pub fn new(decision: PermissionRequestDecision) -> Self {
+        Self { decision }
+    }
 }
 
 /// The `decision` of a [`PermissionRequestHookSpecificOutput`], tagged by
 /// `behavior`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "behavior", rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum PermissionRequestDecision {
     #[serde(rename_all = "camelCase")]
+    #[non_exhaustive]
     Allow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         updated_input: Option<serde_json::Map<String, serde_json::Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         updated_permissions: Option<Vec<super::PermissionUpdate>>,
     },
+    #[non_exhaustive]
     Deny {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
@@ -1056,9 +1091,26 @@ pub enum PermissionRequestDecision {
     },
 }
 
+impl PermissionRequestDecision {
+    pub fn allow() -> Self {
+        Self::Allow {
+            updated_input: None,
+            updated_permissions: None,
+        }
+    }
+
+    pub fn deny() -> Self {
+        Self::Deny {
+            message: None,
+            interrupt: None,
+        }
+    }
+}
+
 /// Hook-specific output for `Setup` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SetupHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1067,6 +1119,7 @@ pub struct SetupHookSpecificOutput {
 /// Hook-specific output for `PreSkillShellCommand` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PreSkillShellCommandHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_decision: Option<HookPermissionDecision>,
@@ -1079,6 +1132,7 @@ pub struct PreSkillShellCommandHookSpecificOutput {
 /// Hook-specific output for `PostToolBatch` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PostToolBatchHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1088,6 +1142,7 @@ pub struct PostToolBatchHookSpecificOutput {
 /// feedback delivered to the model; the conversation continues.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct StopHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1097,6 +1152,7 @@ pub struct StopHookSpecificOutput {
 /// non-error feedback delivered to the subagent; the subagent continues.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SubagentStopHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub additional_context: Option<String>,
@@ -1105,6 +1161,7 @@ pub struct SubagentStopHookSpecificOutput {
 /// Hook-specific output for `PermissionDenied` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PermissionDeniedHookSpecificOutput {
     /// Tell the model it may retry the denied tool call. Ignored for denials
     /// without a classifier verdict.
@@ -1115,6 +1172,7 @@ pub struct PermissionDeniedHookSpecificOutput {
 /// Hook-specific output for `PreModelSwitch` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PreModelSwitchHookSpecificOutput {
     /// `allow` proceeds, `deny` cancels the switch. `ask` is treated as a
     /// refusal outside an interactive session.
@@ -1127,6 +1185,7 @@ pub struct PreModelSwitchHookSpecificOutput {
 /// Hook-specific output for `PostModelSwitch` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct PostModelSwitchHookSpecificOutput {
     /// Reaches the model with the next request the new model serves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1137,6 +1196,7 @@ pub struct PostModelSwitchHookSpecificOutput {
 /// elicitation request programmatically.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ElicitationHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<ElicitationAction>,
@@ -1149,6 +1209,7 @@ pub struct ElicitationHookSpecificOutput {
 /// or content before the response is sent to the MCP server.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ElicitationResultHookSpecificOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<ElicitationAction>,
@@ -1159,6 +1220,7 @@ pub struct ElicitationResultHookSpecificOutput {
 /// Hook-specific output for `CwdChanged` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct CwdChangedHookSpecificOutput {
     /// Absolute paths to watch for `FileChanged` events. Replaces the current
     /// dynamic watch list.
@@ -1169,6 +1231,7 @@ pub struct CwdChangedHookSpecificOutput {
 /// Hook-specific output for `FileChanged` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct FileChangedHookSpecificOutput {
     /// Absolute paths to watch for `FileChanged` events. Replaces the current
     /// dynamic watch list.
@@ -1179,6 +1242,7 @@ pub struct FileChangedHookSpecificOutput {
 /// Hook-specific output for `WorktreeCreate` events.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct WorktreeCreateHookSpecificOutput {
     /// Absolute path to the created worktree directory.
     pub worktree_path: String,
@@ -1189,6 +1253,7 @@ pub struct WorktreeCreateHookSpecificOutput {
 /// sees.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct MessageDisplayHookSpecificOutput {
     /// Text displayed in place of the delta. Omit it to display the original.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1203,6 +1268,7 @@ macro_rules! hook_specific_output_enum {
         /// a variant emits `{"hookEventName": "<Variant>", ...fields}`.
         #[derive(Debug, Clone, Serialize, Deserialize)]
         #[serde(tag = "hookEventName")]
+        #[non_exhaustive]
         pub enum HookSpecificOutput {
             $($variant($ty),)*
         }
@@ -1260,6 +1326,7 @@ hook_specific_output_enum! {
 /// for `PreToolUse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum HookDecision {
     Approve,
     Block,
@@ -1270,6 +1337,7 @@ pub enum HookDecision {
 /// Serializes `async_` as the CLI's `async` key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct AsyncHookJSONOutput {
     /// Must be `true` to defer hook execution (wire key `async`).
     #[serde(rename = "async")]
@@ -1293,6 +1361,7 @@ impl Default for AsyncHookJSONOutput {
 /// Serializes `continue_` as the CLI's `continue` key.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SyncHookJSONOutput {
     /// Whether Claude should proceed after hook execution (CLI default: true).
     #[serde(rename = "continue", default, skip_serializing_if = "Option::is_none")]
@@ -1326,6 +1395,7 @@ pub struct SyncHookJSONOutput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 #[allow(clippy::large_enum_variant)]
+#[non_exhaustive]
 pub enum HookJSONOutput {
     Async(AsyncHookJSONOutput),
     Sync(SyncHookJSONOutput),

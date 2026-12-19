@@ -78,9 +78,7 @@ fn options_with_magic_tool(call_count: Arc<AtomicUsize>, allow_tool: bool) -> Cl
         serde_json::json!({"type": "object", "properties": {}, "additionalProperties": false}),
         move |_input| {
             counter.fetch_add(1, Ordering::SeqCst);
-            Ok(vec![MCPContent::Text {
-                text: MAGIC_WORD.to_string(),
-            }])
+            Ok(vec![MCPContent::text(MAGIC_WORD)])
         },
     );
     let server = create_sdk_mcp_server("roder", vec![magic]);

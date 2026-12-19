@@ -4,6 +4,7 @@ use super::{AgentEffort, PermissionMode, SettingSource};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum SkillsConfig {
     All,
     Names(Vec<String>),
@@ -11,6 +12,7 @@ pub enum SkillsConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub enum SessionStoreFlushMode {
     #[default]
     Batched,
@@ -20,6 +22,7 @@ pub enum SessionStoreFlushMode {
 /// TS `SandboxNetworkConfig`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxNetworkConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_domains: Option<Vec<String>>,
@@ -77,6 +80,7 @@ pub struct SandboxNetworkConfig {
 /// `SandboxNetworkConfig.tlsTerminate`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxTlsTerminate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ca_cert_path: Option<String>,
@@ -93,6 +97,7 @@ pub struct SandboxTlsTerminate {
 /// TS `SandboxFilesystemConfig`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxFilesystemConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_write: Option<Vec<String>>,
@@ -115,6 +120,7 @@ pub struct SandboxFilesystemConfig {
 /// TS `SandboxCredentialsConfig`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxCredentialsConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preset: Option<SandboxCredentialsPreset>,
@@ -132,6 +138,7 @@ pub struct SandboxCredentialsConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum SandboxCredentialsPreset {
     None,
     Standard,
@@ -140,6 +147,7 @@ pub enum SandboxCredentialsPreset {
 /// What the sandbox does with a credential: hide it or replace it with a mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum SandboxCredentialMode {
     Deny,
     Mask,
@@ -148,6 +156,7 @@ pub enum SandboxCredentialMode {
 /// `onExtractNoMatch`: what happens when `extract` matches nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum SandboxExtractNoMatch {
     Deny,
     Error,
@@ -156,6 +165,7 @@ pub enum SandboxExtractNoMatch {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum SandboxCredentialDecode {
     Jwt,
 }
@@ -163,6 +173,7 @@ pub enum SandboxCredentialDecode {
 /// An entry of `SandboxCredentialsConfig.files`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxCredentialFile {
     pub path: String,
     pub mode: SandboxCredentialMode,
@@ -180,9 +191,25 @@ pub struct SandboxCredentialFile {
     pub inject_hosts: Option<Vec<String>>,
 }
 
+impl SandboxCredentialFile {
+    pub fn new(path: impl Into<String>, mode: SandboxCredentialMode) -> Self {
+        Self {
+            path: path.into(),
+            mode,
+            extract: None,
+            on_extract_no_match: None,
+            decode: None,
+            mask_claims: None,
+            mask_duplicates: None,
+            inject_hosts: None,
+        }
+    }
+}
+
 /// An entry of `SandboxCredentialsConfig.envVars`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxCredentialEnvVar {
     pub name: String,
     pub mode: SandboxCredentialMode,
@@ -198,10 +225,25 @@ pub struct SandboxCredentialEnvVar {
     pub inject_hosts: Option<Vec<String>>,
 }
 
+impl SandboxCredentialEnvVar {
+    pub fn new(name: impl Into<String>, mode: SandboxCredentialMode) -> Self {
+        Self {
+            name: name.into(),
+            mode,
+            extract: None,
+            on_extract_no_match: None,
+            decode: None,
+            mask_claims: None,
+            inject_hosts: None,
+        }
+    }
+}
+
 /// An entry of `SandboxCredentialsConfig.awsPairs`: the names of the
 /// variables that hold one AWS key pair.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxAwsPair {
     pub access_key_id_var: String,
     pub secret_access_key_var: String,
@@ -209,9 +251,23 @@ pub struct SandboxAwsPair {
     pub session_token_var: Option<String>,
 }
 
+impl SandboxAwsPair {
+    pub fn new(
+        access_key_id_var: impl Into<String>,
+        secret_access_key_var: impl Into<String>,
+    ) -> Self {
+        Self {
+            access_key_id_var: access_key_id_var.into(),
+            secret_access_key_var: secret_access_key_var.into(),
+            session_token_var: None,
+        }
+    }
+}
+
 /// `SandboxCredentialsConfig.sigv4`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxSigv4 {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub streaming: Option<SandboxSigv4Mode>,
@@ -223,6 +279,7 @@ pub struct SandboxSigv4 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum SandboxSigv4Mode {
     Deny,
     Passthrough,
@@ -230,10 +287,20 @@ pub enum SandboxSigv4Mode {
 
 /// `SandboxSettings.ripgrep`: the ripgrep the sandbox runs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SandboxRipgrep {
     pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<Vec<String>>,
+}
+
+impl SandboxRipgrep {
+    pub fn new(command: impl Into<String>) -> Self {
+        Self {
+            command: command.into(),
+            args: None,
+        }
+    }
 }
 
 /// Sandbox violations to leave unreported (TS `SandboxIgnoreViolations`,
@@ -252,6 +319,7 @@ pub type SandboxIgnoreViolations = std::collections::BTreeMap<String, Vec<String
 /// TS `SandboxSettings`, merged into `--settings` as `sandbox`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct SandboxSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
@@ -302,6 +370,7 @@ pub struct SandboxSettings {
 /// request's `agents` map with `None` fields left out.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct AgentDefinition {
     pub description: String,
     pub prompt: String,
@@ -378,6 +447,7 @@ macro_rules! open_string_enum {
     ) => {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
         pub enum $name {
             $($variant,)*
             /// A value this SDK version does not know, kept verbatim.
@@ -495,6 +565,7 @@ open_string_enum! {
 /// does not know, kept verbatim so a suggestion from a newer CLI round-trips
 /// (the raw string passes through).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PermissionUpdateMode {
     Known(PermissionMode),
     /// A value this SDK version does not know, kept verbatim.
@@ -584,8 +655,17 @@ impl<'de> Deserialize<'de> for PermissionUpdateMode {
 /// starting a query; it is advisory only, since shadowing can be intentional.
 /// Compute it ahead of time with [`can_use_tool_shadowed_warning`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CanUseToolShadowedWarning {
     pub message: String,
+}
+
+impl CanUseToolShadowedWarning {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
 }
 
 impl std::fmt::Display for CanUseToolShadowedWarning {

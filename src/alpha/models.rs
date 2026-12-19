@@ -36,6 +36,7 @@ static FAMILY_VERSION: LazyLock<Regex> = LazyLock::new(|| {
 
 /// What [`match_denied_models`] answers (TS `DeniedModelsMatch`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DeniedModelsMatch {
     /// For each model asked about, in order: whether an entry blocks it.
     pub denied: Vec<bool>,

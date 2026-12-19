@@ -99,9 +99,7 @@ async fn sdk_mcp_tool_helper_registers_and_calls_tool() {
                 .get("name")
                 .and_then(|value| value.as_str())
                 .unwrap_or("there");
-            Ok(vec![MCPContent::Text {
-                text: format!("Hello, {name}!"),
-            }])
+            Ok(vec![MCPContent::text(format!("Hello, {name}!"))])
         },
     );
     let server = create_sdk_mcp_server("people", vec![greet]);
@@ -194,12 +192,7 @@ async fn unknown_tool_is_an_error_result() {
 async fn register_async_tool_on_simple_server() {
     let mut server = SimpleMCPServer::new("srv");
     server.register_async_tool(
-        sei_claude_agent_sdk::MCPTool {
-            name: "echo".to_string(),
-            description: "Echo".to_string(),
-            input_schema: json!({"text": "string"}),
-            annotations: None,
-        },
+        sei_claude_agent_sdk::MCPTool::new("echo", "Echo", json!({"text": "string"})),
         |args| async move { vec![MCPContent::text(args["text"].as_str().unwrap_or(""))] },
     );
     let servers = servers(server);
@@ -398,11 +391,9 @@ async fn tools_list_emits_only_set_hints_and_keeps_registration_order() {
         "delete_item",
         "Delete an item",
         json!({"id": "string"}),
-        MCPToolAnnotations {
-            destructive_hint: Some(true),
-            idempotent_hint: Some(true),
-            ..Default::default()
-        },
+        MCPToolAnnotations::new()
+            .destructive_hint(true)
+            .idempotent_hint(true),
         |_| Ok(Vec::new()),
     );
     let plain = tool(
@@ -449,12 +440,10 @@ async fn max_result_size_chars_travels_in_meta_not_in_annotations() {
         "inspect",
         "Inspect project state",
         json!({"type": "object"}),
-        MCPToolAnnotations {
-            title: Some("Inspect".to_string()),
-            read_only_hint: Some(true),
-            max_result_size_chars: Some(4096),
-            ..Default::default()
-        },
+        MCPToolAnnotations::new()
+            .title("Inspect")
+            .read_only_hint(true)
+            .max_result_size_chars(4096),
         |_| Ok(vec![MCPContent::text("ok")]),
     );
     let hand_built = tool_with_annotations(
@@ -621,41 +610,43 @@ async fn missing_arguments_default_to_an_empty_object() {
 #[tokio::test]
 async fn content_keeps_its_mcp_shape() {
     let mixed = tool("mixed", "Mixed content", json!({}), |_| {
+        let mut doc = MCPContent::resource_link("https://example.com/doc.pdf");
+        if let MCPContent::ResourceLink {
+            name, description, ..
+        } = &mut doc
+        {
+            *name = Some("My Document".to_string());
+            *description = Some("A test document".to_string());
+        }
+        let mut report = MCPContent::resource_link("https://example.com/report");
+        if let MCPContent::ResourceLink {
+            name, mime_type, ..
+        } = &mut report
+        {
+            *name = Some("Report".to_string());
+            *mime_type = Some("text/html".to_string());
+        }
+        let mut text_file = MCPContent::resource("file:///test.txt");
+        if let MCPContent::Resource {
+            mime_type, text, ..
+        } = &mut text_file
+        {
+            *mime_type = Some("text/plain".to_string());
+            *text = Some("File contents here".to_string());
+        }
+        let mut image_file = MCPContent::resource("file:///image.png");
+        if let MCPContent::Resource { mime_type, .. } = &mut image_file {
+            *mime_type = Some("image/png".to_string());
+        }
         Ok(vec![
             MCPContent::text("Here is the document:"),
             MCPContent::image("iVBORw0KGgo=", "image/png"),
-            MCPContent::ResourceLink {
-                uri: "https://example.com/doc.pdf".to_string(),
-                name: Some("My Document".to_string()),
-                description: Some("A test document".to_string()),
-                mime_type: None,
-            },
-            MCPContent::ResourceLink {
-                uri: "https://example.com/report".to_string(),
-                name: Some("Report".to_string()),
-                description: None,
-                mime_type: Some("text/html".to_string()),
-            },
-            MCPContent::ResourceLink {
-                uri: String::new(),
-                name: None,
-                description: None,
-                mime_type: None,
-            },
-            MCPContent::Resource {
-                uri: "file:///test.txt".to_string(),
-                mime_type: Some("text/plain".to_string()),
-                text: Some("File contents here".to_string()),
-            },
-            MCPContent::Resource {
-                uri: "file:///image.png".to_string(),
-                mime_type: Some("image/png".to_string()),
-                text: None,
-            },
-            MCPContent::Audio {
-                data: "abc123".to_string(),
-                mime_type: "audio/wav".to_string(),
-            },
+            doc,
+            report,
+            MCPContent::resource_link(""),
+            text_file,
+            image_file,
+            MCPContent::audio("abc123", "audio/wav"),
         ])
     });
     let servers = servers(create_sdk_mcp_server("srv", vec![mixed]));
@@ -925,7 +916,7 @@ async fn validate_input_false_lets_the_handler_see_off_schema_arguments() {
 
     let lenient = server.call_tool("lenient", json!({"file_path": "a"})).await;
     assert!(!lenient.is_error, "{lenient:?}");
-    assert!(matches!(&lenient.content[0], MCPContent::Text { text } if text == "a"));
+    assert!(matches!(&lenient.content[0], MCPContent::Text { text, .. } if text == "a"));
 
     // The advertised schema is unchanged.
     let listed = server.list_tools();

@@ -25,6 +25,7 @@ use std::time::Duration;
 /// Everything needed to build the initialize request and answer the control
 /// requests the CLI sends.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct ControlCallbacks {
     pub can_use_tool: Option<CanUseToolCallback>,
     pub on_elicitation: Option<OnElicitationCallback>,

@@ -18,6 +18,7 @@ const STORE_LIST_LOAD_CONCURRENCY: usize = 16;
 /// Session metadata (TS `SDKSessionInfo`), returned by `list_sessions()`,
 /// `get_session_info()` and their store-backed variants.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct SDKSessionInfo {
     /// Unique session identifier (UUID).
     pub session_id: String,

@@ -39,11 +39,7 @@ fn entry(
 }
 
 fn main_key(project_key: &str, session_id: &str) -> SessionKey {
-    SessionKey {
-        project_key: project_key.to_string(),
-        session_id: session_id.to_string(),
-        subpath: None,
-    }
+    SessionKey::new(project_key.to_string(), session_id.to_string())
 }
 
 fn temp_cwd(name: &str) -> std::path::PathBuf {
@@ -300,11 +296,11 @@ async fn lists_and_reads_subagent_messages_with_agent_metadata_ids() {
     let store = InMemorySessionStore::new();
     store
         .append(
-            SessionKey {
-                project_key: project_key.clone(),
-                session_id: session_id.clone(),
-                subpath: Some("subagents/workflows/run-1/agent-alpha".to_string()),
-            },
+            {
+ let mut key = SessionKey::new(project_key.clone(), session_id.clone());
+ key.subpath = Some("subagents/workflows/run-1/agent-alpha".to_string());
+ key
+ },
             vec![
                 obj(json!({"type": "user", "uuid": "s1", "isSidechain": true, "sessionId": session_id,
                            "message": {"content": "sub hello"}})),
@@ -318,10 +314,10 @@ async fn lists_and_reads_subagent_messages_with_agent_metadata_ids() {
         .unwrap();
     store
         .append(
-            SessionKey {
-                project_key: project_key.clone(),
-                session_id: session_id.clone(),
-                subpath: Some("metadata/ignored".to_string()),
+            {
+                let mut key = SessionKey::new(project_key.clone(), session_id.clone());
+                key.subpath = Some("metadata/ignored".to_string());
+                key
             },
             vec![entry("user", &session_id, "x", None, "ignored")],
         )
@@ -483,11 +479,11 @@ impl SessionStore for ProbeStore {
 }
 
 fn summary(session_id: &str, mtime: i64, prompt: &str) -> SessionSummaryEntry {
-    SessionSummaryEntry {
-        session_id: session_id.to_string(),
+    SessionSummaryEntry::new(
+        session_id,
         mtime,
-        data: obj(json!({"firstPrompt": prompt, "firstPromptLocked": true})),
-    }
+        obj(json!({"firstPrompt": prompt, "firstPromptLocked": true})),
+    )
 }
 
 /// As TS `qft` / `Zft`: the page is cut before rows are read, so a session
@@ -512,14 +508,8 @@ async fn store_listing_pages_before_reading_rows() {
         .await
         .unwrap();
     let listing = vec![
-        SessionStoreListEntry {
-            session_id: side.clone(),
-            mtime: 2,
-        },
-        SessionStoreListEntry {
-            session_id: main.clone(),
-            mtime: 1,
-        },
+        SessionStoreListEntry::new(side.clone(), 2),
+        SessionStoreListEntry::new(main.clone(), 1),
     ];
     let dir = Some(cwd.to_str().unwrap());
     let loaded = SessionStoreHandle::new(ProbeStore {
@@ -577,18 +567,9 @@ async fn summary_fast_path_gap_fills_after_pagination_and_drops_unlisted() {
             summary(&unlisted, 999, "unlisted"),
         ]),
         listing: Some(vec![
-            SessionStoreListEntry {
-                session_id: fresh.clone(),
-                mtime: 300,
-            },
-            SessionStoreListEntry {
-                session_id: stale.clone(),
-                mtime: 200,
-            },
-            SessionStoreListEntry {
-                session_id: missing_summary.clone(),
-                mtime: 100,
-            },
+            SessionStoreListEntry::new(fresh.clone(), 300),
+            SessionStoreListEntry::new(stale.clone(), 200),
+            SessionStoreListEntry::new(missing_summary.clone(), 100),
         ]),
         ..Default::default()
     };
@@ -663,10 +644,10 @@ async fn subagent_listing_requires_list_subkeys_support() {
     let store = ProbeStore::default();
     store
         .append(
-            SessionKey {
-                project_key: project_key.clone(),
-                session_id: session_id.clone(),
-                subpath: Some("subagents/agent-a".to_string()),
+            {
+                let mut key = SessionKey::new(project_key.clone(), session_id.clone());
+                key.subpath = Some("subagents/agent-a".to_string());
+                key
             },
             vec![entry("user", &session_id, "s1", None, "direct")],
         )
@@ -674,10 +655,7 @@ async fn subagent_listing_requires_list_subkeys_support() {
         .unwrap();
     assert!(!store
         .inner
-        .list_subkeys(SessionListSubkeysKey {
-            project_key,
-            session_id: session_id.clone(),
-        })
+        .list_subkeys(SessionListSubkeysKey::new(project_key, session_id.clone()))
         .await
         .unwrap()
         .is_empty());

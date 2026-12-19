@@ -72,14 +72,8 @@ impl SessionStore for FlakyListStore {
         _project_key: &str,
     ) -> sei_claude_agent_sdk::Result<Vec<SessionStoreListEntry>> {
         Ok(vec![
-            SessionStoreListEntry {
-                session_id: self.good_session_id.clone(),
-                mtime: 20,
-            },
-            SessionStoreListEntry {
-                session_id: self.bad_session_id.clone(),
-                mtime: 10,
-            },
+            SessionStoreListEntry::new(self.good_session_id.clone(), 20),
+            SessionStoreListEntry::new(self.bad_session_id.clone(), 10),
         ])
     }
 }

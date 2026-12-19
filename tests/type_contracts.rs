@@ -8,26 +8,12 @@ use sei_claude_agent_sdk::{
 
 #[test]
 fn permission_update_round_trips_wire_shapes() {
-    let add_rules = PermissionUpdate {
-        extra: Default::default(),
-        r#type: "addRules".into(),
-        destination: Some("localSettings".into()),
-        behavior: Some("allow".into()),
-        rules: Some(vec![
-            PermissionRuleValue {
-                tool_name: "Bash".to_string(),
-                rule_content: Some("npm *".to_string()),
-                extra: Default::default(),
-            },
-            PermissionRuleValue {
-                tool_name: "Read".to_string(),
-                rule_content: None,
-                extra: Default::default(),
-            },
-        ]),
-        mode: None,
-        directories: None,
-    };
+    let mut npm_rule = PermissionRuleValue::new("Bash");
+    npm_rule.rule_content = Some("npm *".to_string());
+    let mut add_rules = PermissionUpdate::new("addRules");
+    add_rules.destination = Some("localSettings".into());
+    add_rules.behavior = Some("allow".into());
+    add_rules.rules = Some(vec![npm_rule, PermissionRuleValue::new("Read")]);
 
     assert_eq!(
         serde_json::to_value(&add_rules).unwrap(),
@@ -126,29 +112,24 @@ fn default_and_builder_options_cover_option_contracts() {
 
 #[test]
 fn agent_definition_serializes_with_cli_camelcase_keys() {
-    let agent = AgentDefinition {
-        description: "test".to_string(),
-        prompt: "p".to_string(),
-        tools: None,
-        disallowed_tools: Some(vec!["Bash".to_string(), "Write".to_string()]),
-        model: Some("claude-opus-4-5".to_string()),
-        skills: Some(vec!["skill-a".to_string(), "skill-b".to_string()]),
-        memory: Some(SettingSource::Project),
-        mcp_servers: Some(vec![
-            serde_json::json!("slack"),
-            serde_json::json!({"local": {"command": "python", "args": ["server.py"]}}),
-        ]),
-        initial_prompt: Some("/review-pr 123".to_string()),
-        max_turns: Some(10),
-        background: None,
-        effort: None,
-        permission_mode: None,
-        critical_system_reminder_experimental: Some("stay focused".to_string()),
-        auto_compact_window: Some(50_000),
-        omit_claude_md: Some(true),
-        observer: Some("watcher".to_string()),
-        observer_message: Some("be brief".to_string()),
-    };
+    let mut agent = AgentDefinition::default();
+    agent.description = "test".to_string();
+    agent.prompt = "p".to_string();
+    agent.disallowed_tools = Some(vec!["Bash".to_string(), "Write".to_string()]);
+    agent.model = Some("claude-opus-4-5".to_string());
+    agent.skills = Some(vec!["skill-a".to_string(), "skill-b".to_string()]);
+    agent.memory = Some(SettingSource::Project);
+    agent.mcp_servers = Some(vec![
+        serde_json::json!("slack"),
+        serde_json::json!({"local": {"command": "python", "args": ["server.py"]}}),
+    ]);
+    agent.initial_prompt = Some("/review-pr 123".to_string());
+    agent.max_turns = Some(10);
+    agent.critical_system_reminder_experimental = Some("stay focused".to_string());
+    agent.auto_compact_window = Some(50_000);
+    agent.omit_claude_md = Some(true);
+    agent.observer = Some("watcher".to_string());
+    agent.observer_message = Some("be brief".to_string());
     let payload = serde_json::to_value(agent).unwrap();
     assert_eq!(
         payload["criticalSystemReminder_EXPERIMENTAL"],
@@ -366,9 +347,8 @@ fn hook_input_deserializes_wire_shapes() {
 
 #[test]
 fn hook_specific_output_uses_camel_case_keys() {
-    let output = NotificationHookSpecificOutput {
-        additional_context: Some("note".to_string()),
-    };
+    let mut output = NotificationHookSpecificOutput::default();
+    output.additional_context = Some("note".to_string());
     assert_eq!(
         serde_json::to_value(&output).unwrap(),
         serde_json::json!({"additionalContext": "note"})
@@ -387,11 +367,9 @@ fn sandbox_ignore_violations_is_a_command_pattern_map() {
 
     let mut ignore = SandboxIgnoreViolations::new();
     ignore.insert("*".to_string(), vec!["/etc/hosts".to_string()]);
-    let sandbox = SandboxSettings {
-        enabled: Some(true),
-        ignore_violations: Some(ignore),
-        ..Default::default()
-    };
+    let mut sandbox = SandboxSettings::default();
+    sandbox.enabled = Some(true);
+    sandbox.ignore_violations = Some(ignore);
     assert_eq!(
         serde_json::to_value(&sandbox).unwrap(),
         serde_json::json!({"enabled": true, "ignoreViolations": {"*": ["/etc/hosts"]}})
@@ -494,30 +472,31 @@ fn sandbox_request_rules_and_defaults_use_the_ts_keys() {
                              "extraCaCertPaths": ["/etc/ca.pem"]}
         }
     });
-    let sandbox = SandboxSettings {
-        default: Some(SandboxDefault::Allow),
-        filesystem: Some(SandboxFilesystemConfig {
-            default: Some(SandboxDefault::Deny),
-            allow_managed_read_paths_only: Some(true),
-            ..Default::default()
-        }),
-        network: Some(SandboxNetworkConfig {
-            default: Some(SandboxNetworkDefault::Deny),
-            applies_to: Some(SandboxNetworkAppliesTo::Everything),
-            allow_read: Some(vec![wire["network"]["allowRead"][0].clone()]),
-            ask_write: Some(vec![wire["network"]["askWrite"][0].clone()]),
-            trust_git_over_ssh: Some(vec!["github.com:22".to_string()]),
-            allow_local_ports: Some(vec![5432]),
-            tls_terminate: Some(SandboxTlsTerminate {
-                exclude_domains: Some(vec!["pinned.example".to_string()]),
-                only_where_needed: Some(true),
-                extra_ca_cert_paths: Some(vec!["/etc/ca.pem".to_string()]),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
+    let mut sandbox = SandboxSettings::default();
+    sandbox.default = Some(SandboxDefault::Allow);
+    sandbox.filesystem = Some({
+        let mut sandbox_filesystem_config = SandboxFilesystemConfig::default();
+        sandbox_filesystem_config.default = Some(SandboxDefault::Deny);
+        sandbox_filesystem_config.allow_managed_read_paths_only = Some(true);
+        sandbox_filesystem_config
+    });
+    sandbox.network = Some({
+        let mut sandbox_network_config = SandboxNetworkConfig::default();
+        sandbox_network_config.default = Some(SandboxNetworkDefault::Deny);
+        sandbox_network_config.applies_to = Some(SandboxNetworkAppliesTo::Everything);
+        sandbox_network_config.allow_read = Some(vec![wire["network"]["allowRead"][0].clone()]);
+        sandbox_network_config.ask_write = Some(vec![wire["network"]["askWrite"][0].clone()]);
+        sandbox_network_config.trust_git_over_ssh = Some(vec!["github.com:22".to_string()]);
+        sandbox_network_config.allow_local_ports = Some(vec![5432]);
+        sandbox_network_config.tls_terminate = Some({
+            let mut sandbox_tls_terminate = SandboxTlsTerminate::default();
+            sandbox_tls_terminate.exclude_domains = Some(vec!["pinned.example".to_string()]);
+            sandbox_tls_terminate.only_where_needed = Some(true);
+            sandbox_tls_terminate.extra_ca_cert_paths = Some(vec!["/etc/ca.pem".to_string()]);
+            sandbox_tls_terminate
+        });
+        sandbox_network_config
+    });
     assert_eq!(serde_json::to_value(&sandbox).unwrap(), wire);
 }
 
@@ -593,18 +572,14 @@ fn system_prompt_preset_matches_ts_shape() {
 fn agent_definition_effort_is_level_or_int() {
     use sei_claude_agent_sdk::AgentEffort;
 
-    let level = AgentDefinition {
-        effort: Some(EffortLevel::High.into()),
-        ..AgentDefinition::new("d", "p")
-    };
+    let mut level = AgentDefinition::new("d", "p");
+    level.effort = Some(EffortLevel::High.into());
     assert_eq!(
         serde_json::to_value(&level).unwrap(),
         serde_json::json!({"description": "d", "prompt": "p", "effort": "high"})
     );
-    let tokens = AgentDefinition {
-        effort: Some(AgentEffort::Tokens(2048)),
-        ..AgentDefinition::new("d", "p")
-    };
+    let mut tokens = AgentDefinition::new("d", "p");
+    tokens.effort = Some(AgentEffort::Tokens(2048));
     assert_eq!(serde_json::to_value(&tokens).unwrap()["effort"], 2048);
 
     let parsed: AgentDefinition = serde_json::from_value(serde_json::json!({
@@ -676,10 +651,8 @@ fn permission_update_fields_are_typed_and_keep_unknown_values() {
     let parsed: PermissionUpdate = serde_json::from_value(unlisted.clone()).unwrap();
     assert_eq!(serde_json::to_value(&parsed).unwrap(), unlisted);
 
-    let known = PermissionUpdate {
-        mode: Some(PermissionMode::Plan.into()),
-        ..PermissionUpdate::new(PermissionUpdateType::SetMode)
-    };
+    let mut known = PermissionUpdate::new(PermissionUpdateType::SetMode);
+    known.mode = Some(PermissionMode::Plan.into());
     assert_eq!(known.mode.as_ref().unwrap(), &PermissionMode::Plan);
     assert_eq!(
         known.mode.as_ref().unwrap().known(),
@@ -738,7 +711,7 @@ fn sdk_mcp_custom_server_registers_an_sdk_config() {
         .build();
     assert!(matches!(
         options.mcp_servers.get("echo"),
-        Some(MCPServerConfig::Sdk { name }) if name == "echo"
+        Some(MCPServerConfig::Sdk { name, .. }) if name == "echo"
     ));
     let server = options.sdk_mcp_servers.get("echo").expect("registered");
     assert!(server.is_custom());

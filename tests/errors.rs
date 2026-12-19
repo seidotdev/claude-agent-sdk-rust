@@ -58,17 +58,11 @@ fn wrapper_variants_display_the_bare_message() {
         ClaudeSDKError::from(std::io::Error::other("Session x not found")).to_string(),
         "Session x not found"
     );
-    assert_eq!(
-        ClaudeSDKError::ControlRequest {
-            subtype: "reload_plugins".into(),
-            message: "busy".into(),
-            error_code: Some("reload_plugins_busy".into()),
-            refusal_cause: None,
-            metadata: None,
-        }
-        .to_string(),
-        "busy"
-    );
+    let mut control = ClaudeSDKError::control_request("reload_plugins", "busy");
+    if let ClaudeSDKError::ControlRequest { error_code, .. } = &mut control {
+        *error_code = Some("reload_plugins_busy".into());
+    }
+    assert_eq!(control.to_string(), "busy");
 }
 
 #[test]

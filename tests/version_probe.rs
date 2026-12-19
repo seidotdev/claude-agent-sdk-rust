@@ -57,13 +57,7 @@ fn read_json(dir: &Path, file: &str) -> Value {
 }
 
 fn mcp() -> MCPServerConfig {
-    MCPServerConfig::Stdio {
-        command: "srv".into(),
-        args: None,
-        env: None,
-        timeout: None,
-        always_load: None,
-    }
+    MCPServerConfig::stdio("srv")
 }
 
 fn allow(

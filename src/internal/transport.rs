@@ -93,6 +93,7 @@ pub trait Transport: Send + Sync {
 }
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct SubprocessCLITransport {
     options: TransportOptions,
     child: Option<Child>,
@@ -124,6 +125,7 @@ pub struct SubprocessCLITransport {
 }
 
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TransportOptions {
     pub tools: Vec<String>,
     pub tools_set: bool,

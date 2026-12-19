@@ -174,16 +174,7 @@ async fn real_claude_cli_reads_initialize_deliveries() {
         .settings(r#"{"env":{"SEI_LIVE_SETTING":"1"}}"#)
         // Settings default to argv (DECISIONS Q13).
         .settings_delivery(sei_claude_agent_sdk::Delivery::Auto)
-        .mcp_server(
-            "unused",
-            MCPServerConfig::Stdio {
-                command: "sei-no-such-mcp-server".into(),
-                args: None,
-                env: None,
-                timeout: None,
-                always_load: None,
-            },
-        )
+        .mcp_server("unused", MCPServerConfig::stdio("sei-no-such-mcp-server"))
         .system_prompt_config(SystemPrompt::Blocks(vec![
             "The codeword is ZEBRA-42.".to_string(),
             SYSTEM_PROMPT_DYNAMIC_BOUNDARY.to_string(),

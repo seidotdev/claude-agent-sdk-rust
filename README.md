@@ -167,9 +167,7 @@ use sei_claude_agent_sdk::{ClaudeAgentClient, ImageSource, InputContentBlock};
 async fn ask_about_image(client: &ClaudeAgentClient) -> sei_claude_agent_sdk::Result<()> {
     let blocks = vec![
         InputContentBlock::text("What is in this picture?"),
-        InputContentBlock::image(ImageSource::Url {
-            url: "https://example.com/cat.png".into(),
-        }),
+        InputContentBlock::image(ImageSource::url("https://example.com/cat.png")),
     ];
     client.query(blocks).await
 }
@@ -240,16 +238,13 @@ let options = ClaudeAgentOptions::builder()
     .effort(EffortLevel::High)
     .max_turns(20)
     .env_var("RUST_LOG", "info")
-    .mcp_server(
-        "docs",
-        MCPServerConfig::Stdio {
-            command: "docs-mcp".into(),
-            args: Some(vec!["--stdio".into()]),
-            env: None,
-            timeout: None,
-            always_load: None,
-        },
-    )
+    .mcp_server("docs", {
+        let mut docs = MCPServerConfig::stdio("docs-mcp");
+        if let MCPServerConfig::Stdio { args, .. } = &mut docs {
+            *args = Some(vec!["--stdio".into()]);
+        }
+        docs
+    })
     .client_app("my-app/1.0")
     .verbatim_prompts(true)
     .forward_subagent_text(true)
@@ -406,18 +401,12 @@ let guard = HookCallback::new(|input, _tool_use_id, _context| async move {
     if !command.contains("rm -rf") {
         return Ok(SyncHookJSONOutput::default().into());
     }
-    Ok(SyncHookJSONOutput {
-        hook_specific_output: Some(
-            PreToolUseHookSpecificOutput {
-                permission_decision: Some(HookPermissionDecision::Deny),
-                permission_decision_reason: Some("destructive command".into()),
-                ..Default::default()
-            }
-            .into(),
-        ),
-        ..Default::default()
-    }
-    .into())
+    let mut deny = PreToolUseHookSpecificOutput::default();
+    deny.permission_decision = Some(HookPermissionDecision::Deny);
+    deny.permission_decision_reason = Some("destructive command".into());
+    let mut output = SyncHookJSONOutput::default();
+    output.hook_specific_output = Some(deny.into());
+    Ok(output.into())
 });
 
 let options = ClaudeAgentOptions::builder()
@@ -447,25 +436,15 @@ use sei_claude_agent_sdk::{
 
 #[tokio::main]
 async fn main() -> sei_claude_agent_sdk::Result<()> {
-    let options = ListSessionsOptions {
-        limit: Some(10),
-        ..Default::default()
-    };
+    let mut options = ListSessionsOptions::default();
+    options.limit = Some(10);
     for session in list_sessions(&options).await? {
         println!("{} {}", session.session_id, session.summary);
     }
 
     let id = "00000000-0000-0000-0000-000000000000";
-    let query = SessionQueryOptions {
-        session_id: id.to_string(),
-        include_messages: true,
-        directory: None,
-        limit: None,
-        offset: None,
-        include_system_messages: false,
-        include_fired_prompts: false,
-        include_command_rows: None,
-    };
+    let mut query = SessionQueryOptions::new(id);
+    query.include_messages = true;
     if let Some(info) = get_session_info(id, &query).await? {
         println!("{info:?}");
     }

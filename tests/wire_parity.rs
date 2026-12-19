@@ -539,30 +539,27 @@ async fn typed_option_literals_reach_argv_and_initialize() {
     let options = ClaudeAgentOptions::builder()
         .cli_path(script.to_string_lossy().to_string())
         .thinking(ThinkingConfig::enabled(2048).with_display(ThinkingDisplay::Summarized))
-        .sandbox(SandboxSettings {
-            enabled: Some(true),
-            ignore_violations: Some(
+        .sandbox({
+            let mut sandbox_settings = SandboxSettings::default();
+            sandbox_settings.enabled = Some(true);
+            sandbox_settings.ignore_violations = Some(
                 [("*".to_string(), vec!["/etc/hosts".to_string()])]
                     .into_iter()
                     .collect(),
-            ),
-            ..Default::default()
+            );
+            sandbox_settings
         })
         .system_prompt_preset(SystemPromptPreset::claude_code().with_exclude_dynamic_sections(true))
-        .agent(
-            "level",
-            AgentDefinition {
-                effort: Some(EffortLevel::Max.into()),
-                ..AgentDefinition::new("Level agent", "p1")
-            },
-        )
-        .agent(
-            "tokens",
-            AgentDefinition {
-                effort: Some(AgentEffort::Tokens(1234)),
-                ..AgentDefinition::new("Token agent", "p2")
-            },
-        )
+        .agent("level", {
+            let mut agent_definition = AgentDefinition::new("Level agent", "p1");
+            agent_definition.effort = Some(EffortLevel::Max.into());
+            agent_definition
+        })
+        .agent("tokens", {
+            let mut agent_definition = AgentDefinition::new("Token agent", "p2");
+            agent_definition.effort = Some(AgentEffort::Tokens(1234));
+            agent_definition
+        })
         .build();
 
     let messages = query_messages("hi", Some(options)).await.expect("query");
@@ -613,30 +610,27 @@ mod delivery_gate {
     fn options(script: &std::path::Path) -> ClaudeAgentOptionsBuilder {
         ClaudeAgentOptions::builder()
             .cli_path(script.to_string_lossy().to_string())
-            .mcp_server(
-                "ext",
-                MCPServerConfig::Stdio {
-                    command: "srv".into(),
-                    args: None,
-                    env: Some([("TOKEN".to_string(), "secret".to_string())].into()),
-                    timeout: None,
-                    always_load: None,
-                },
-            )
+            .mcp_server("ext", {
+                let mut config = MCPServerConfig::stdio("srv");
+                if let MCPServerConfig::Stdio { env, .. } = &mut config {
+                    *env = Some([("TOKEN".to_string(), "secret".to_string())].into());
+                }
+                config
+            })
             .sdk_mcp_server(
                 "inproc",
                 sei_claude_agent_sdk::create_sdk_mcp_server("inproc", vec![]),
             )
             .settings(r#"{"model":"m"}"#)
-            .sandbox(SandboxSettings {
-                enabled: Some(true),
-                ..Default::default()
+            .sandbox({
+                let mut sandbox_settings = SandboxSettings::default();
+                sandbox_settings.enabled = Some(true);
+                sandbox_settings
             })
-            .plugin(SDKPluginConfig {
-                r#type: "local".into(),
-                path: "/plug".into(),
-                skip_mcp_discovery: Some(true),
-                required_by_organization: None,
+            .plugin({
+                let mut plugin = SDKPluginConfig::new("/plug");
+                plugin.skip_mcp_discovery = Some(true);
+                plugin
             })
     }
 
@@ -798,11 +792,10 @@ printf '%s\n' "$answer" > "$here/answer.json"
             let (dir, script) = fake_cli_with_version(&line);
             let options = ClaudeAgentOptions::builder()
                 .cli_path(script.to_string_lossy().to_string())
-                .plugin(SDKPluginConfig {
-                    r#type: "local".into(),
-                    path: "/plug".into(),
-                    skip_mcp_discovery: None,
-                    required_by_organization: Some(true),
+                .plugin({
+                    let mut plugin = SDKPluginConfig::new("/plug");
+                    plugin.required_by_organization = Some(true);
+                    plugin
                 })
                 .build();
             let (argv, request) = run(options, &dir).await;

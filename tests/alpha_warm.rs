@@ -36,17 +36,13 @@ fn settings(pairs: &[(&str, Value)]) -> serde_json::Map<String, Value> {
 }
 
 fn claim_at(cwd: &str) -> ClaimOptions {
-    ClaimOptions {
-        cwd: cwd.to_string(),
-        ..Default::default()
-    }
+    let mut claim_options = ClaimOptions::default();
+    claim_options.cwd = cwd.to_string();
+    claim_options
 }
 
 async fn mock_spare(transport: &MockTransport) -> SpareProcess {
-    let options = ClaudeAgentOptions {
-        cwd: Some("/tmp".to_string()),
-        ..Default::default()
-    };
+    let options = ClaudeAgentOptions::builder().cwd("/tmp").build();
     prewarm_with_transport(options, transport.boxed(), None)
         .await
         .unwrap()
@@ -215,9 +211,10 @@ async fn startup_counts_a_stall_an_explicit_timeout_and_hooks_past_ten_minutes()
 
 /// A TS `Ee`'s fields: a `telemetryMessage` alone.
 fn telemetry_only(telemetry_message: &str) -> Option<Box<ErrorMetadata>> {
-    Some(Box::new(ErrorMetadata {
-        telemetry_message: Some(telemetry_message.into()),
-        ..ErrorMetadata::default()
+    Some(Box::new({
+        let mut error_metadata = ErrorMetadata::default();
+        error_metadata.telemetry_message = Some(telemetry_message.into());
+        error_metadata
     }))
 }
 
@@ -271,13 +268,11 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
 
     // Hook keys are refused before anything is sent; the spare stays claimable.
     let refused = spare
-        .claim(
-            "hi",
-            ClaimOptions {
-                settings: Some(settings(&[("hooks", json!({}))])),
-                ..claim_at("/work")
-            },
-        )
+        .claim("hi", {
+            let mut claim_options = claim_at("/work");
+            claim_options.settings = Some(settings(&[("hooks", json!({}))]));
+            claim_options
+        })
         .await;
     assert_eq!(
         refused.err().unwrap().telemetry_message(),
@@ -286,18 +281,16 @@ async fn claim_writes_overlay_claim_and_options_in_ts_order_then_the_prompt() {
     assert_eq!(requests(&transport).len(), 1);
 
     let client = spare
-        .claim(
-            "hi",
-            ClaimOptions {
-                model: Some("bad".to_string()),
-                permission_mode: Some(PermissionMode::Plan),
-                settings: Some(settings(&[
-                    ("effortLevel", json!("high")),
-                    ("model", json!("opus")),
-                ])),
-                ..claim_at("/work")
-            },
-        )
+        .claim("hi", {
+            let mut claim_options = claim_at("/work");
+            claim_options.model = Some("bad".to_string());
+            claim_options.permission_mode = Some(PermissionMode::Plan);
+            claim_options.settings = Some(settings(&[
+                ("effortLevel", json!("high")),
+                ("model", json!("opus")),
+            ]));
+            claim_options
+        })
         .await
         .unwrap();
     let error = tokio::time::timeout(WAIT, spare.claimed())
@@ -393,11 +386,13 @@ async fn refused_claim_answers_the_prompt_with_not_claimed() {
     // TS rejects `claimed` with the claim request's own error.
     assert_eq!(
         error.metadata.as_deref(),
-        Some(&ErrorMetadata {
-            telemetry_message: Some("Claude Code control request failed (claim_session)".into()),
-            error_class: Some("control_request_failed".into()),
-            error_code: Some("not_a_spare".into()),
-            ..ErrorMetadata::default()
+        Some(&{
+            let mut error_metadata = ErrorMetadata::default();
+            error_metadata.telemetry_message =
+                Some("Claude Code control request failed (claim_session)".into());
+            error_metadata.error_class = Some("control_request_failed".into());
+            error_metadata.error_code = Some("not_a_spare".into());
+            error_metadata
         })
     );
     // A refused claim leaves the parked process's answer.
@@ -423,10 +418,8 @@ async fn refused_claim_with_an_overlay_never_sends_the_prompt() {
         );
     }
     let mut spare = mock_spare(&transport).await;
-    let options = ClaimOptions {
-        settings: Some(settings(&[("effortLevel", json!("high"))])),
-        ..claim_at("/work")
-    };
+    let mut options = claim_at("/work");
+    options.settings = Some(settings(&[("effortLevel", json!("high"))]));
     let _client = spare.claim("hi", options).await.unwrap();
     let error = tokio::time::timeout(WAIT, spare.claimed())
         .await
@@ -452,10 +445,8 @@ async fn refused_overlay_closes_the_claimed_process_without_the_prompt() {
         );
     }
     let mut spare = mock_spare(&transport).await;
-    let options = ClaimOptions {
-        settings: Some(settings(&[("effortLevel", json!("x"))])),
-        ..claim_at("/work")
-    };
+    let mut options = claim_at("/work");
+    options.settings = Some(settings(&[("effortLevel", json!("x"))]));
     let _client = spare.claim("hi", options).await.unwrap();
     let error = tokio::time::timeout(WAIT, spare.claimed())
         .await
@@ -525,10 +516,8 @@ drain_stdin
         .build();
     let mut spare = prewarm(options, None).await.unwrap();
     let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
-    let options = ClaimOptions {
-        settings: Some(settings(&[("effortLevel", json!("high"))])),
-        ..claim_at("/nope")
-    };
+    let mut options = claim_at("/nope");
+    options.settings = Some(settings(&[("effortLevel", json!("high"))]));
     let client = spare.claim("hi", options).await.unwrap();
     let error = tokio::time::timeout(WAIT, spare.claimed())
         .await

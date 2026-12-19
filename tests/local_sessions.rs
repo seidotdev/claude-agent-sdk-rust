@@ -64,30 +64,19 @@ fn read_lines(path: &Path) -> Vec<serde_json::Value> {
 }
 
 fn query_opts(session_id: &str) -> SessionQueryOptions {
-    SessionQueryOptions {
-        session_id: session_id.to_string(),
-        include_messages: true,
-        directory: None,
-        limit: None,
-        offset: None,
-        include_system_messages: false,
-        include_fired_prompts: false,
-        include_command_rows: None,
-    }
+    let mut options = SessionQueryOptions::new(session_id);
+    options.include_messages = true;
+    options
 }
 
 fn mutation_opts(session_id: &str) -> SessionMutationOptions {
-    SessionMutationOptions {
-        session_id: session_id.to_string(),
-        directory: None,
-    }
+    SessionMutationOptions::new(session_id)
 }
 
 fn query_opts_for_dir(session_id: &str, directory: &Path) -> SessionQueryOptions {
-    SessionQueryOptions {
-        directory: Some(directory.to_string_lossy().to_string()),
-        ..query_opts(session_id)
-    }
+    let mut options = query_opts(session_id);
+    options.directory = Some(directory.to_string_lossy().to_string());
+    options
 }
 
 fn project_dir_for(config: &Path, project: &Path) -> PathBuf {
@@ -307,10 +296,11 @@ async fn list_sessions_sorts_pages_and_skips_non_uuid_files() {
     assert_eq!(listed, vec![ids[2].clone(), ids[1].clone(), ids[0].clone()]);
     assert_eq!(all[0].last_modified, 1_700_000_020_001);
 
-    let page = list_sessions(&ListSessionsOptions {
-        limit: Some(1),
-        offset: Some(1),
-        ..Default::default()
+    let page = list_sessions(&{
+        let mut options = ListSessionsOptions::default();
+        options.limit = Some(1);
+        options.offset = Some(1);
+        options
     })
     .await
     .unwrap();
@@ -558,14 +548,11 @@ async fn rename_appends_custom_title_line_and_skips_empty_stubs() {
     assert_eq!(err.error_code(), Some("SESSION_NOT_FOUND"));
     let project = root.join("p");
     std::fs::create_dir_all(&project).unwrap();
-    let err = rename_session(
-        &missing,
-        "x",
-        &SessionMutationOptions {
-            session_id: missing.clone(),
-            directory: Some(project.to_string_lossy().to_string()),
-        },
-    )
+    let err = rename_session(&missing, "x", &{
+        let mut options = SessionMutationOptions::new(missing.clone());
+        options.directory = Some(project.to_string_lossy().to_string());
+        options
+    })
     .await
     .unwrap_err();
     assert!(err.to_string().contains(&format!(
@@ -820,9 +807,10 @@ async fn directory_scoping_and_long_path_prefix_fallback() {
         &[json!({"type": "user", "uuid": "c1", "cwd": same_name, "message": {"content": "c"}})],
     );
 
-    let sessions = list_sessions(&ListSessionsOptions {
-        directory: Some(project_a.to_string_lossy().to_string()),
-        ..Default::default()
+    let sessions = list_sessions(&{
+        let mut options = ListSessionsOptions::default();
+        options.directory = Some(project_a.to_string_lossy().to_string());
+        options
     })
     .await
     .unwrap();
@@ -860,9 +848,10 @@ async fn directory_scoping_and_long_path_prefix_fallback() {
             "message": {"content": "other"}}),
         ],
     );
-    let sessions = list_sessions(&ListSessionsOptions {
-        directory: Some(long.to_string_lossy().to_string()),
-        ..Default::default()
+    let sessions = list_sessions(&{
+        let mut options = ListSessionsOptions::default();
+        options.directory = Some(long.to_string_lossy().to_string());
+        options
     })
     .await
     .unwrap();
@@ -932,9 +921,10 @@ async fn git_worktree_sessions_are_listed_and_resolved() {
     );
 
     let directory = Some(repo.to_string_lossy().to_string());
-    let mut ids: Vec<_> = list_sessions(&ListSessionsOptions {
-        directory: directory.clone(),
-        ..Default::default()
+    let mut ids: Vec<_> = list_sessions(&{
+        let mut options = ListSessionsOptions::default();
+        options.directory = directory.clone();
+        options
     })
     .await
     .unwrap()
@@ -946,10 +936,11 @@ async fn git_worktree_sessions_are_listed_and_resolved() {
     expected.sort();
     assert_eq!(ids, expected);
 
-    let only_main = list_sessions(&ListSessionsOptions {
-        directory: directory.clone(),
-        include_worktrees: false,
-        ..Default::default()
+    let only_main = list_sessions(&{
+        let mut options = ListSessionsOptions::default();
+        options.directory = directory.clone();
+        options.include_worktrees = false;
+        options
     })
     .await
     .unwrap();
@@ -966,14 +957,11 @@ async fn git_worktree_sessions_are_listed_and_resolved() {
         .unwrap()
         .unwrap();
     assert_eq!(info.cwd.as_deref(), Some(worktree.to_str().unwrap()));
-    tag_session(
-        &wt_session,
-        Some("wt"),
-        &SessionMutationOptions {
-            session_id: wt_session.clone(),
-            directory: directory.clone(),
-        },
-    )
+    tag_session(&wt_session, Some("wt"), &{
+        let mut options = SessionMutationOptions::new(wt_session.clone());
+        options.directory = directory.clone();
+        options
+    })
     .await
     .unwrap();
 }
@@ -1026,9 +1014,10 @@ async fn fork_builds_fork_lines() {
             json!({"type": "user", "uuid": u(7), "parentUuid": u(5), "sessionId": session_id, "isSidechain": true, "message": {"role": "user", "content": "side"}}),
         ],
     );
-    let opts = SessionMutationOptions {
-        session_id: session_id.clone(),
-        directory: Some(project.to_string_lossy().to_string()),
+    let opts = {
+        let mut options = SessionMutationOptions::new(session_id.clone());
+        options.directory = Some(project.to_string_lossy().to_string());
+        options
     };
 
     let fork = fork_session(&session_id, &opts, Some(&u(5)), None)
@@ -1152,9 +1141,10 @@ async fn archive_programmatic_filter_and_system_messages() {
     let before = std::fs::read(&transcript).unwrap();
 
     let listed = |include_programmatic| async move {
-        list_sessions(&ListSessionsOptions {
-            include_programmatic,
-            ..Default::default()
+        list_sessions(&{
+            let mut options = ListSessionsOptions::default();
+            options.include_programmatic = include_programmatic;
+            options
         })
         .await
         .unwrap()
@@ -1206,13 +1196,11 @@ async fn archive_programmatic_filter_and_system_messages() {
     let types = |include_system_messages| {
         let human = human.clone();
         async move {
-            get_session_messages(
-                &human,
-                &SessionQueryOptions {
-                    include_system_messages,
-                    ..query_opts(&human)
-                },
-            )
+            get_session_messages(&human, &{
+                let mut options = query_opts(&human);
+                options.include_system_messages = include_system_messages;
+                options
+            })
             .await
             .unwrap()
             .into_iter()

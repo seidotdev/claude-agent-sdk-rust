@@ -66,6 +66,7 @@ struct Drainer {
     on_error: Option<MirrorErrorSink>,
 }
 
+#[non_exhaustive]
 pub struct TranscriptMirrorBatcher {
     store: SessionStoreHandle,
     projects_dir: PathBuf,
