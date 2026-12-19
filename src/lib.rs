@@ -45,6 +45,9 @@
 //! See the README for more examples; its code blocks are compiled as
 //! doctests.
 
+// docs.rs: label items that need a cargo feature.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 /// TS alpha APIs (`startup`, `prewarm`, `resolveSettings`). Behind the
 /// `unstable-alpha` feature and outside the semver promise: they change as
 /// TS changes them, in minor releases.

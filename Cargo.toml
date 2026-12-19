@@ -11,7 +11,11 @@ repository = "https://github.com/seidotdev/claude-agent-sdk-rust"
 readme = "README.md"
 keywords = ["claude", "anthropic", "agent", "sdk", "ai"]
 categories = ["api-bindings", "asynchronous"]
-exclude = [".agents/", ".github/"]
+include = ["src/**", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 claude-codes = { version = "=2.1.352", default-features = false, features = ["types"] }
@@ -51,3 +55,6 @@ unstable-alpha = []
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 tokio-test = "0.4"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }

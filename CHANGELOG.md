@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The crate package holds only `src/`, `README.md`, `LICENSE` and
+  `CHANGELOG.md`; tests, `parity/` and the journal stay in the repository.
+  docs.rs builds with every feature on and labels feature-gated items.
 - **Breaking:** every public struct and enum is `#[non_exhaustive]`, and so is
   every enum variant with named fields, so a field or variant TS adds later is
   a minor release. Outside the crate, build these types with their builder,
