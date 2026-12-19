@@ -1,9 +1,8 @@
 [package]
 name = "sei-claude-agent-sdk"
-version = "0.6.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.89"
-publish = false
 authors = ["Pandelis Zembashis <p@ndel.is>"]
 description = "Async Rust SDK for the Claude Code CLI: streaming agent turns, tool use, and sessions."
 license = "MIT"

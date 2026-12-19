@@ -1,5 +1,10 @@
 # sei-claude-agent-sdk
 
+[![crates.io](https://img.shields.io/crates/v/sei-claude-agent-sdk.svg)](https://crates.io/crates/sei-claude-agent-sdk)
+[![docs.rs](https://img.shields.io/docsrs/sei-claude-agent-sdk)](https://docs.rs/sei-claude-agent-sdk)
+[![CI](https://github.com/seidotdev/claude-agent-sdk-rust/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/seidotdev/claude-agent-sdk-rust/actions/workflows/ci.yml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.89-blue.svg)](#versioning)
+
 An async Rust SDK for the Claude Code CLI.
 
 It drives an authenticated local `claude` CLI process with typed options,
@@ -13,7 +18,7 @@ using Rust-native async streams, traits and typed data structures.
 
 > This is a community SDK, not an official Anthropic package. It is a fork of
 > [PandelisZ/claude-agent-sdk-rust](https://github.com/PandelisZ/claude-agent-sdk-rust).
-> It is not on crates.io; depend on it by git. Import it as `sei_claude_agent_sdk`.
+> Import it as `sei_claude_agent_sdk`.
 
 ## Requirements
 
@@ -25,7 +30,7 @@ using Rust-native async streams, traits and typed data structures.
 
 ```toml
 [dependencies]
-sei-claude-agent-sdk = { git = "https://github.com/seidotdev/claude-agent-sdk-rust" }
+sei-claude-agent-sdk = "1"
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
 ```
@@ -34,8 +39,11 @@ Enable OpenTelemetry trace-context propagation with the `otel` feature:
 
 ```toml
 [dependencies]
-sei-claude-agent-sdk = { git = "https://github.com/seidotdev/claude-agent-sdk-rust", features = ["otel"] }
+sei-claude-agent-sdk = { version = "1", features = ["otel"] }
 ```
+
+The TypeScript SDK's alpha APIs (`startup`, `prewarm`, `resolveSettings`) are in
+the `alpha` module behind the `unstable-alpha` feature, which is off by default.
 
 ## Quick start
 
@@ -531,6 +539,23 @@ authenticated:
 ```bash
 cargo test --test e2e_cli -- --ignored
 ```
+
+## Versioning
+
+The crate follows [Semantic Versioning](https://semver.org/). A breaking change
+to the public API is a new major version, checked by `cargo semver-checks`
+against the last crates.io release.
+
+- Public structs and enums are `#[non_exhaustive]`, so a field, option or
+  variant that the TypeScript SDK adds arrives in a minor release. Build these
+  types with their builder, with `Default` and field assignment, or with a
+  constructor, and match them with a wildcard arm.
+- The wire types come from [`claude-codes`](https://crates.io/crates/claude-codes),
+  pinned to one exact version and re-exported as `sei_claude_agent_sdk::claude_codes`.
+  A `claude-codes` update that would break those types waits for the next major.
+- The `unstable-alpha` feature is outside the semver promise: like the
+  TypeScript alpha APIs, it can change in any release.
+- The minimum supported Rust version is 1.89. Raising it is a minor release.
 
 ## License
 

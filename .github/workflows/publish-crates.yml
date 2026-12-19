@@ -9,6 +9,8 @@ on:
 
 jobs:
   publish:
+    # v1.0.0 is published by hand with a token: the trust entry can only be added once the crate exists (Q46).
+    if: github.event.release.tag_name != 'v1.0.0'
     runs-on: ubuntu-latest
     environment: crates-io
     permissions:

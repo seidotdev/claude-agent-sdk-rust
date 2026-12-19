@@ -3,10 +3,22 @@
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
-(pre-1.0: breaking changes bump the minor version).
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+From 1.0.0 a breaking change bumps the major version; raising the minimum Rust
+version is a minor release, and the `unstable-alpha` feature is outside the
+semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-19
+
+First release as `sei-claude-agent-sdk`, the fork published from
+[seidotdev/claude-agent-sdk-rust](https://github.com/seidotdev/claude-agent-sdk-rust).
+Versions 0.1.0 to 0.5.1 below belong to PandelisZ's `claude-code-sdk-rust`;
+0.6.0 was never released. This release reaches parity with
+`@anthropic-ai/claude-agent-sdk` 0.3.352 (`TS_SDK_PARITY_VERSION`): every
+member of its `sdk.d.ts` is ported, except the few that exist only in
+TypeScript. It needs Rust 1.89 or newer.
 
 ### Changed
 
@@ -912,6 +924,8 @@ Upstream parity pass against the Python `claude-agent-sdk` **v0.2.106**
   options, message parsing, interactive sessions, control requests, SDK MCP
   servers, and local/session-store helpers.
 
+[Unreleased]: https://github.com/seidotdev/claude-agent-sdk-rust/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/seidotdev/claude-agent-sdk-rust/releases/tag/v1.0.0
 [0.5.0]: https://github.com/PandelisZ/claude-agent-sdk-rust/releases/tag/v0.5.0
 [0.4.0]: https://github.com/PandelisZ/claude-agent-sdk-rust/releases/tag/v0.4.0
 [0.3.0]: https://github.com/PandelisZ/claude-agent-sdk-rust/releases/tag/v0.3.0
