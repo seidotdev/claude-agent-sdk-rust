@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Prints the first commit on HEAD's first-parent line after the baseline at which a major release
-# became necessary: the "major pending since <sha>" of the daily report. Run it only when
-# semver_bump.sh prints MAJOR for HEAD. It bisects, running semver_bump.sh (with the same
-# arguments) in a temporary worktree per probe; a break that was added and later reverted can
-# hide an earlier start. The baseline commit is `--baseline-rev <rev>`, else the tag v<published>.
-# Exit 2 on any error.
+# Prints the start of the current uninterrupted MAJOR period: the oldest commit X on HEAD's
+# first-parent line after the baseline such that X and every later commit up to HEAD need a major
+# release. That is the "major pending since <sha>" of the daily report. A break that was reverted
+# earlier is not part of it. Run it only when semver_bump.sh prints MAJOR for HEAD. It scans back
+# from HEAD, running semver_bump.sh (with the same arguments) in a temporary worktree per commit,
+# and stops at the first commit that needs no major. Not a bisection: the predicate is not
+# monotonic (break, revert, new break). The baseline commit is `--baseline-rev <rev>`, else the
+# tag v<published>. Any ERROR stops it with exit 2.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "ERROR: $1"; exit 2; }
@@ -30,11 +32,9 @@ major_at() { # <commit> [semver_bump.sh args]: 0 when it needs a major, 1 when n
   r=$(cd "$w/tree" && "$here/semver_bump.sh" "$@") || fail "semver_bump.sh at $c: $r"
   [ "$(head -1 <<<"$r")" = MAJOR ]
 }
-shift_args=("$@")
-major_at "${cs[${#cs[@]}-1]}" "${shift_args[@]}" || fail "HEAD does not need a major release"
-lo=0 hi=$((${#cs[@]} - 1))
-while [ "$lo" -lt "$hi" ]; do
-  mid=$(((lo + hi) / 2))
-  if major_at "${cs[$mid]}" "${shift_args[@]}"; then hi=$mid; else lo=$((mid + 1)); fi
+first=""
+for ((i = ${#cs[@]} - 1; i >= 0; i--)); do
+  if major_at "${cs[$i]}" "$@"; then first=${cs[$i]}; else break; fi
 done
-echo "${cs[$lo]}"
+[ -n "$first" ] || fail "HEAD does not need a major release"
+echo "$first"

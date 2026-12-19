@@ -68,6 +68,26 @@ first=$("$here/major_since.sh" --baseline-rev 2732b81)
 if [ "$first" = 94fd199c5f28f011e40eb4316e4a850b5106e040 ]; then echo "ok   first pending major: 94fd199"
 else echo "FAIL first pending major: want 94fd199, got $first"; bad=1; fi
 
+# The pending major starts at the current uninterrupted MAJOR period, not at an earlier break
+# that was reverted: c1 compatible, c2 break, c3 still broken, c4 revert, c5 new break -> c5.
+# A bisection answers c2 here. A commit that does not build after c5 must stop the scan (exit 2).
+fresh
+hist=$(cd "$w/tree" && set -e &&
+  commit() { git -c user.name=selftest -c user.email=selftest@invalid commit -qam "$1"; git rev-parse HEAD; } &&
+  tb=$'    pub fn new(total: i32) -> Self {\n        Self { total }\n    }\n' &&
+  echo "// selftest: a compatible change" >> src/lib.rs && commit c1 >/dev/null &&
+  python3 -c 'import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1; open(f,"w").write(s.replace(a,b))' src/types.rs "$tb" "" && commit c2 >/dev/null &&
+  echo "// selftest: another compatible change" >> src/lib.rs && commit c3 >/dev/null &&
+  python3 -c 'import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1; open(f,"w").write(s.replace(a,b))' src/types.rs $'impl TaskBudget {\n' $'impl TaskBudget {\n'"$tb" && commit c4 >/dev/null &&
+  python3 -c 'import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1; open(f,"w").write(s.replace(a,b))' src/types.rs '    pub fn new(preset: impl Into<String>) -> Self {' '    pub(crate) fn new(preset: impl Into<String>) -> Self {' && commit c5)
+since=$(cd "$w/tree" && "$here/major_since.sh" --baseline-rev "$fix")
+if [ -n "$hist" ] && [ "$since" = "$hist" ]; then echo "ok   pending major after a revert and a new break: c5"
+else echo "FAIL pending major after a revert and a new break: want c5 ${hist:-<history not built>}, got $since"; bad=1; fi
+(cd "$w/tree" && echo "not rust" >> src/lib.rs && git -c user.name=selftest -c user.email=selftest@invalid commit -qam c6)
+since=$(cd "$w/tree" && "$here/major_since.sh" --baseline-rev "$fix"); rc=$?
+if [ "$rc" = 2 ] && [[ $since == ERROR* ]]; then echo "ok   scan stops on ERROR: exit 2"
+else echo "FAIL scan stops on ERROR: want exit 2, got $rc: $since"; bad=1; fi
+
 # Registry discovery fails closed: only a confirmed 404 is NONE.
 pv() { local got; got=$(env "$@" "$here/published_version.sh"); echo "$? $(head -1 <<<"$got")"; }
 check_pv() { # <name> <expected "exit first-line" pattern> <env...>

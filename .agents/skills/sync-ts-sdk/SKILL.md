@@ -40,7 +40,7 @@ gh pr list --state open --search "head:sync/"
   until the major is out, whatever else happens, upstream changes or not:
 
   ```bash
-  .agents/skills/sync-ts-sdk/scripts/major_since.sh   # first commit after the release that needs a major
+  .agents/skills/sync-ts-sdk/scripts/major_since.sh   # start of the current uninterrupted major period
   ```
 
   The report is `NEEDS-REVIEW — major pending since <that sha>` with the lint lines. `ERROR` from
@@ -260,7 +260,7 @@ finishes, so the outcome lives in the report's first line, exactly one of:
 - `RESULT: NEEDS-REVIEW — <reason>`: a `[needs-review]` PR is open (give its URL), any step stopped
   the run early (a dirty tree, a failed check), or main was not green at the start
   (`main CI <RED …|MISSING|TIMEOUT> on <sha> before this run: <run url>`), or a major release is
-  pending (`major pending since <first sha from major_since.sh>: <lints>`), even when nothing else changed. List every
+  pending (`major pending since <sha from major_since.sh>: <lints>`), even when nothing else changed. List every
   reason that applies.
 - `RESULT: SUCCESS — <PR url> merged as <sha>, main CI green: <run url>`, then `, released
   v<version>: <release url>` when this run released.
