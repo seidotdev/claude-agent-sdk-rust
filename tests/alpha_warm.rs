@@ -1,6 +1,8 @@
 //! Alpha `startup` / `prewarm`: what they write, how a claim settles, and
 //! that a spare leaves no process behind.
 
+#![cfg(feature = "unstable-alpha")]
+
 mod support;
 
 use futures::channel::mpsc;

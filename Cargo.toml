@@ -45,6 +45,8 @@ libc = "0.2"
 
 [features]
 otel = ["dep:opentelemetry"]
+# TS alpha APIs; outside the semver promise.
+unstable-alpha = []
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

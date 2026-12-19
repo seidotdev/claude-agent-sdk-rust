@@ -45,7 +45,15 @@
 //! See the README for more examples; its code blocks are compiled as
 //! doctests.
 
+/// TS alpha APIs (`startup`, `prewarm`, `resolveSettings`). Behind the
+/// `unstable-alpha` feature and outside the semver promise: they change as
+/// TS changes them, in minor releases.
+#[cfg(feature = "unstable-alpha")]
 pub mod alpha;
+// Other modules use its internals (`netpath`, `StartupHooks`), so it always builds.
+#[cfg(not(feature = "unstable-alpha"))]
+#[allow(dead_code, unused_imports)]
+pub(crate) mod alpha;
 pub mod client;
 mod client_stream;
 pub mod client_types;

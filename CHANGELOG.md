@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `alpha` (`startup`, `prewarm`, `resolve_settings` and the rest)
+  is now behind the `unstable-alpha` cargo feature, off by default and outside
+  the semver promise: it changes as TS changes its alpha APIs, in minor releases.
+
 - **Breaking:** `prompt_suggestions`, `agent_progress_summaries`, `forward_subagent_text`,
   `per_task_stop_affordance`, `ask_when_auto_mode_cannot_check`, `rapid_followup_preempt`,
   `forward_nested_subagent_tool_calls`, `offers_bypass_switch_back` and `keeps_bypass_held` are
