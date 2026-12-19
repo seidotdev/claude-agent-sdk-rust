@@ -30,3 +30,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --all-features
+
+  # Enforced on a release commit (a version not yet on crates.io): its version bump must cover
+  # what cargo-semver-checks finds since the last release. Other commits only print the bump a
+  # release would need, so a change that waits for a major keeps main green (DECISIONS Q43).
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          out=$(.agents/skills/sync-ts-sdk/scripts/semver_bump.sh) || { echo "$out"; exit 1; }
+          echo "$out"
+          need=$(head -1 <<<"$out")
+          [ "$need" = NONE-PUBLISHED ] && exit 0
+          published=$(cargo search sei-claude-agent-sdk --limit 1 | sed -nE 's/^sei-claude-agent-sdk = "([^"]+)".*/\1/p')
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$version" = "$published" ]; then echo "not a release commit; a release would need $need"; exit 0; fi
+          IFS=. read -r pM pm _ <<<"$published"; IFS=. read -r vM vm _ <<<"$version"
+          if [ "$vM" != "$pM" ]; then got=MAJOR; elif [ "$vm" != "$pm" ]; then got=MINOR; else got=PATCH; fi
+          case "$need/$got" in
+            MAJOR/MINOR | MAJOR/PATCH | MINOR/PATCH) echo "::error::$version is a $got release over $published, but the changes need $need"; exit 1 ;;
+          esac
+          echo "$version over $published: $got covers $need"

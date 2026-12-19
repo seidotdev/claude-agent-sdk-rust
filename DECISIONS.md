@@ -446,3 +446,13 @@
 **Outcome:** applied
 **Ref:** feat!: mark every public type #[non_exhaustive] (the commit after 2732b81)
 
+
+## Q45 — release/1.0-semver-gate — tradeoff
+
+**Question:** How do `cargo semver-checks` results gate CI and set the daily sync's release, given what the tool can and cannot see?
+**Options considered:** fail CI on every commit that needs more than the current version / enforce only on release commits and report otherwise
+**Chosen:** One script, `.agents/skills/sync-ts-sdk/scripts/semver_bump.sh`, prints `NONE-PUBLISHED`, `PATCH`, `MINOR`, `MAJOR` or `ERROR` over the last crates.io release, for the stable API (default features plus `otel`; `unstable-alpha` excluded). CI enforces it only on a release commit, one whose version is not on crates.io yet; on other commits it prints the bump a release would need, so a merged change that waits for a major keeps main green. The sync sets the version in its own PR, so the exact-head gates cover the release commit; it tags and releases after main CI is green on the squash commit. A held `claude-codes` bump is reported in the details, not as needs-review.
+**Decided-by:** agent
+**Justification:** Tested: a field added to a `#[non_exhaustive]` struct gives no lint, so the script also calls it `MINOR` when `src/` gained a `pub` line since the baseline (over-bumping minor is harmless). A removed method gives `MAJOR` (`inherent_method_missing`). Our crate's check cannot see `claude-codes` changes (rustdoc keeps only re-export paths), so `claude_codes_breaks.sh` runs the tool on `claude-codes` itself: 2.1.351 → 2.1.352 `BREAKING` (`constructible_struct_adds_field`), 2.1.352 → 2.1.353 `OK`.
+**Outcome:** applied
+**Ref:** ci: gate releases with cargo-semver-checks (the commit after b21797d)

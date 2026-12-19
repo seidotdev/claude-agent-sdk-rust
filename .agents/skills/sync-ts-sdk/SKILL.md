@@ -3,9 +3,10 @@ name: sync-ts-sdk
 description: >-
   Bring this crate up to the latest @anthropic-ai/claude-agent-sdk (TypeScript)
   and claude-codes releases: port sdk.d.ts changes, update the parity
-  checklist, open a PR and merge it when every check is green. Use for the daily
-  scheduled sync, or when asked to sync, update parity with, or catch up to the
-  TS Claude Agent SDK.
+  checklist, open a PR, merge it when every check is green, and release patch and
+  minor versions to crates.io. Use for the daily scheduled sync, when asked to
+  sync, update parity with, or catch up to the TS Claude Agent SDK, or when asked
+  to cut a major release (section 7).
 ---
 
 # Sync with the TS Claude Agent SDK
@@ -27,12 +28,16 @@ gh repo set-default seidotdev/claude-agent-sdk-rust   # a fork: gh would otherwi
 .agents/skills/sync-ts-sdk/scripts/main_ci.sh "$(git rev-parse HEAD)"   # CI on main as found
 .agents/skills/sync-ts-sdk/scripts/check_drift.sh
 gh pr list --state open --search "head:sync/"
+.agents/skills/sync-ts-sdk/scripts/semver_bump.sh   # what main needs over the last release
 ```
 
 - A dirty tree (the first command printed anything): stop and report it, before checkout or pull.
 - `main_ci.sh` printed anything but `GREEN`: main was already broken before this run. Note the
   line; the report is `NEEDS-REVIEW` (section 6) whatever else happens. Keep going: a sync is still
   useful, and its own PR CI shows whether it is affected.
+- `semver_bump.sh` printed `MAJOR`: a change on main needs a major release, which only a person
+  cuts (section 7). The report is `NEEDS-REVIEW — major pending` with the lint lines, every day
+  until the major is out, whatever else happens. `ERROR` is `NEEDS-REVIEW` too.
 - `UP-TO-DATE`: stop. The run is done, with no branch, commit or PR.
 - An open PR whose head branch starts with `sync/`: comment on it with the new versions and stop,
   so syncs never stack.
@@ -69,7 +74,18 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
   fake CLI, parser). Gate each new or edited test with the `test-audit` skill.
 - Update the member's checklist row: Rust mapping, status, verified-by, sdk.d.ts line. Add rows for
   new members and remove rows for deleted ones.
-- When `claude-codes` has a newer release, bump its pin and fix what its type changes break.
+- When `claude-codes` has a newer release, check it first: its types are part of our public API
+  and are not `#[non_exhaustive]`, so a field it adds breaks our users.
+
+  ```bash
+  .agents/skills/sync-ts-sdk/scripts/claude_codes_breaks.sh <pinned> <latest>
+  ```
+
+  `OK`, or nothing of ours on crates.io yet (`semver_bump.sh` prints `NONE-PUBLISHED`): bump the
+  pin and fix what its type changes break. `BREAKING`: keep the pin, add the line "claude-codes
+  <latest> held, needs a major" with the lint lines to the PR body and the report; it is not a
+  needs-review item, since nothing is broken (serde ignores unknown fields). Held bumps wait for
+  section 7. `ERROR` is a step 4 failure.
 - Regenerate the settings schema that `alpha::resolve_settings` validates against, on every sync:
 
   ```bash
@@ -101,6 +117,19 @@ Copy the new `sdk.d.ts` over `parity/sdk.d.ts`, then for every changed member:
 - Set `TS_SDK_PARITY_VERSION`, the README parity line and the checklist title to the new version.
   Add a CHANGELOG `[Unreleased]` entry, and update earlier `[Unreleased]` lines that name the old
   parity version.
+- Last, set the release version, after everything else is ported:
+
+  ```bash
+  .agents/skills/sync-ts-sdk/scripts/semver_bump.sh   # over the last crates.io release
+  ```
+
+  `PATCH` or `MINOR`: bump `version` in `Cargo.toml` by that much from the last release (not from
+  the current number: a release in this PR replaces any unreleased bump), run `cargo check` to
+  update `Cargo.lock`, and rename the CHANGELOG `[Unreleased]` heading to `[<version>] - <date>`
+  under a new empty `[Unreleased]`. `MAJOR`: leave the version alone; the PR still merges, and the
+  report says `major pending` with the lint lines. `NONE-PUBLISHED`: leave the version alone.
+  `ERROR`: a step 4 failure. CI enforces the bump on any commit whose version is not yet on
+  crates.io.
 - Re-number every row with `python3 parity/check_checklist.py --fix-lines`: a diff shifts lines far
   beyond the members it changes.
 - An older gap you notice on the way (a row marked `done` that is incomplete): fix it when a source
@@ -177,6 +206,21 @@ body lists each ported change, each test added and each needs-review item.
   `GREEN` from `main_ci.sh` (`RED failure`, `RED cancelled`, `MISSING`, `TIMEOUT`) makes the run
   `FAILED` (section 6). Do not revert or force-push: report it and leave main to a person.
 
+  If this PR bumped the version, release the squash commit once its main CI is `GREEN`. The
+  GitHub release starts `.github/workflows/publish.yml`, which publishes to crates.io:
+
+  ```bash
+  v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')   # on main, after pull
+  git tag "v$v" "$merged" && git push origin "v$v"
+  awk "/^## \\[$v\\]/{f=1;next} /^## \\[/{f=0} f" CHANGELOG.md > notes.md   # this version's section
+  gh release create "v$v" --verify-tag --title "v$v" --notes-file notes.md && rm notes.md
+  sleep 20; run=$(gh run list --workflow publish.yml --event release --limit 1 --json databaseId --jq '.[0].databaseId')
+  gh run watch "$run" --exit-status && cargo search sei-claude-agent-sdk --limit 1   # must print "$v"
+  ```
+
+  A publish run that fails, or a crates.io version that is not `$v` afterwards, makes the run
+  `FAILED`. A crates.io version cannot be deleted, only yanked: do not yank or retag, report it.
+
   `--match-head-commit` refuses the merge when the PR head is not the commit step 4 validated. A
   commit added after validation (a fix, a rebase onto a newer `main`) means step 4 again on the new
   head. A red CI check makes the PR needs-review.
@@ -199,13 +243,33 @@ Your final message is the Paseo task report. A schedule run shows as succeeded w
 finishes, so the outcome lives in the report's first line, exactly one of:
 
 - `RESULT: FAILED — main CI <RED …|MISSING|TIMEOUT> on <merged sha>: <run url>`: the merge
-  landed but main's CI on that commit is not green.
+  landed but main's CI on that commit is not green. Also `RESULT: FAILED — publish of v<version>:
+  <run url>` when the release did not reach crates.io.
 - `RESULT: NEEDS-REVIEW — <reason>`: a `[needs-review]` PR is open (give its URL), any step stopped
   the run early (a dirty tree, a failed check), or main was not green at the start
-  (`main CI <RED …|MISSING|TIMEOUT> on <sha> before this run: <run url>`), even when nothing else
-  changed. List every reason that applies.
-- `RESULT: SUCCESS — <PR url> merged as <sha>, main CI green: <run url>`.
+  (`main CI <RED …|MISSING|TIMEOUT> on <sha> before this run: <run url>`), or a major release is
+  pending (`major pending on <main sha>: <lints>`), even when nothing else changed. List every
+  reason that applies.
+- `RESULT: SUCCESS — <PR url> merged as <sha>, main CI green: <run url>`, then `, released
+  v<version>: <release url>` when this run released.
 - `RESULT: UP-TO-DATE — main CI green on <sha>: <run url>`.
 
 `FAILED` wins over `NEEDS-REVIEW`, which wins over the others. Never report `SUCCESS` from PR CI
 alone. The details follow the first line.
+
+Any `claude-codes` bump held back this run goes in the details, whatever the first line is.
+
+## 7. Cut a major release (only when a person asks)
+
+A major is never cut by the daily run. When asked:
+
+1. Start as step 1 (clean tree, `main` pulled, its CI `GREEN`) on a branch `release/v<major>`.
+2. Bump `claude-codes` to its latest release (held bumps included) and port the latest TS release
+   as in step 3, so the major takes every pending break at once.
+3. Set `version` to `<major+1>.0.0`, run `cargo check`, and cut the CHANGELOG as in step 3. List
+   each breaking change, with what a user changes, at the top of the new section.
+4. Run all of step 4, live tests included, on the exact commit. Land it on `main` directly
+   (`git push origin HEAD:main`, never forced), wait for `main_ci.sh` on it to print `GREEN`, then
+   tag, release and watch the publish run as in step 5.
+5. Report as section 6: `RESULT: SUCCESS — released v<version>: <release url>`, or what failed.
+
