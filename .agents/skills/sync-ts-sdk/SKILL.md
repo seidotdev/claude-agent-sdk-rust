@@ -219,19 +219,25 @@ body lists each ported change, each test added and each needs-review item.
   `FAILED` (section 6). Do not revert or force-push: report it and leave main to a person.
 
   If this PR bumped the version, release the squash commit once its main CI is `GREEN`. The
-  GitHub release starts `.github/workflows/publish.yml`, which publishes to crates.io:
+  GitHub release starts `.github/workflows/publish-crates.yml`, which publishes to crates.io:
 
   ```bash
   v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')   # on main, after pull
   git tag "v$v" "$merged" && git push origin "v$v"
   awk "/^## \\[$v\\]/{f=1;next} /^## \\[/{f=0} f" CHANGELOG.md > notes.md   # this version's section
   gh release create "v$v" --verify-tag --title "v$v" --notes-file notes.md && rm notes.md
-  sleep 20; run=$(gh run list --workflow publish.yml --event release --limit 1 --json databaseId --jq '.[0].databaseId')
-  gh run watch "$run" --exit-status && cargo search sei-claude-agent-sdk --limit 1   # must print "$v"
+  for _ in $(seq 20); do   # the publish run for this tag; a release run's branch is its tag
+    run=$(gh run list --workflow publish-crates.yml --event release --branch "v$v" --json databaseId --jq '.[0].databaseId // empty')
+    [ -n "$run" ] && break; sleep 15
+  done
+  [ -n "$run" ] && gh run watch "$run" --exit-status &&
+    for _ in $(seq 12); do [ "$(.agents/skills/sync-ts-sdk/scripts/published_version.sh)" = "$v" ] && break; sleep 10; done
+  .agents/skills/sync-ts-sdk/scripts/published_version.sh   # must print "$v"
   ```
 
-  A publish run that fails, or a crates.io version that is not `$v` afterwards, makes the run
-  `FAILED`. A crates.io version cannot be deleted, only yanked: do not yank or retag, report it.
+  A publish run that fails or never starts, or a crates.io version that is not `$v` afterwards
+  (a failed lookup included), makes the run `FAILED`. A crates.io version cannot be deleted, only
+  yanked: do not yank or retag, report it.
 
   `--match-head-commit` refuses the merge when the PR head is not the commit step 4 validated. A
   commit added after validation (a fix, a rebase onto a newer `main`) means step 4 again on the new
