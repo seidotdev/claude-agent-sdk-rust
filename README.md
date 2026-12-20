@@ -14,7 +14,7 @@ helpers. Its API follows the official TypeScript
 [`@anthropic-ai/claude-agent-sdk`](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk),
 using Rust-native async streams, traits and typed data structures.
 
-**Parity:** `@anthropic-ai/claude-agent-sdk` **0.3.352** (`TS_SDK_PARITY_VERSION`).
+**Parity:** `@anthropic-ai/claude-agent-sdk` **0.3.353** (`TS_SDK_PARITY_VERSION`).
 
 > This is a community SDK, not an official Anthropic package. It is a fork of
 > [PandelisZ/claude-agent-sdk-rust](https://github.com/PandelisZ/claude-agent-sdk-rust).

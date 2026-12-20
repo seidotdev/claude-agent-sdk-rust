@@ -10,6 +10,23 @@ semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 ## [Unreleased]
 
+Parity with `@anthropic-ai/claude-agent-sdk` 0.3.353 (`TS_SDK_PARITY_VERSION`).
+
+### Changed
+
+- **Breaking:** the sandbox settings follow the 0.3.353 keys. `SandboxSettings::default`
+  is now `limits` (`SandboxLimits::All` / `Network`); `SandboxNetworkConfig::applies_to`
+  is now `covers` (`SandboxNetworkCovers`); the six network lists `allow_read` …
+  `deny_write` are now `allow`, `ask` and `deny`, whose entries name a `domain`;
+  `SandboxNetworkConfig::default` and `SandboxFilesystemConfig::default` are gone, and
+  `SandboxFilesystemConfig` gains `allow` and `deny`. `SandboxDefault`,
+  `SandboxNetworkDefault` and `SandboxNetworkAppliesTo` are removed. The CLI dropped the
+  old keys, so a value in them did nothing on a 2.1.353 CLI.
+- The `sandbox` option merges into `settings` as TS `EO` does: the option's
+  `network.allow` or `allowedDomains` replaces both of the settings' lists (and
+  `filesystem.allow` or `allowWrite` likewise), a `filesystem.deny` entry without
+  `access` filters `allowRead` like `denyRead`, and `limits: "all"` restricts files.
+
 ## [1.0.0] - 2026-12-19
 
 First release as `sei-claude-agent-sdk`, the fork published from
