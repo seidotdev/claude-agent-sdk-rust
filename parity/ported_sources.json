@@ -4920,7 +4920,7 @@
    "deep": "767d9a7783ceac83"
   },
   {
-   "label": "eR (sandbox)",
+   "label": "EO (sandbox)",
    "rust": "src/internal/cli_args.rs::sandbox_settings",
    "module": "sdk.mjs",
    "ts": "eR",
@@ -4931,7 +4931,7 @@
    "deep": "2f74a98563bb9e60"
   },
   {
-   "label": "idt",
+   "label": "hft",
    "rust": "src/internal/cli_args.rs::SANDBOX_CONCAT_PATHS",
    "module": "sdk.mjs",
    "ts": "idt",
@@ -4942,13 +4942,21 @@
    "deep": "9acb9a878d3c447d"
   },
   {
+   "label": "Eft",
+   "rust": "src/internal/cli_args.rs::SANDBOX_REPLACED_TOGETHER",
+   "module": "sdk.mjs",
+   "anchor": [
+    "[[\"network\",\"allow\",\"allowedDomains\"],[\"filesystem\",\"allow\",\"allowWrite\"]]"
+   ]
+  },
+  {
    "label": "ese",
    "rust": "src/internal/cli_args.rs::overlay_sandbox",
    "module": "sdk.mjs",
    "ts": "ese",
    "anchor": [
     {
-     "ref": "idt"
+     "ref": "hft"
     }
    ],
    "fingerprint": "5343f7dbbdf506f3",
