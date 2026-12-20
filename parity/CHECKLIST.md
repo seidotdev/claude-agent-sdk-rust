@@ -269,7 +269,7 @@ answer. The line is the matching `Options` callback where one exists.
 
 ## 6. `SDKMessage` members (sdk.d.ts 6336)
 
-Rust: `types::messages::Message::Output(claude_codes::ClaudeOutput)` (claude-codes 2.1.352). System
+Rust: `types::messages::Message::Output(claude_codes::ClaudeOutput)` (claude-codes 2.1.353). System
 messages are `ClaudeOutput::System` with `SystemSubtype` and a typed view through
 `SystemMessage::as_known_system_event` (`KnownSystemEvent`). A top-level `type` that claude-codes
 does not know is `Message::Unknown`. A `user` message is `Message::User(SdkUserMessage)`, which

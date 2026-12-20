@@ -26,6 +26,8 @@ Parity with `@anthropic-ai/claude-agent-sdk` 0.3.353 (`TS_SDK_PARITY_VERSION`).
   `network.allow` or `allowedDomains` replaces both of the settings' lists (and
   `filesystem.allow` or `allowWrite` likewise), a `filesystem.deny` entry without
   `access` filters `allowRead` like `denyRead`, and `limits: "all"` restricts files.
+- `claude-codes` pinned to `=2.1.353` (docs only: the `conversation_ended` terminal
+  reason and the two `rewind_*_v1` capabilities, both open strings).
 
 ## [1.0.0] - 2026-12-19
 
