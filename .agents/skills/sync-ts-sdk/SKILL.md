@@ -223,7 +223,7 @@ body lists each ported change, each test added and each needs-review item.
 
   ```bash
   v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')   # on main, after pull
-  git tag "v$v" "$merged" && git push origin "v$v"
+  git tag -a "v$v" -m "v$v" "$merged" && git push origin "v$v"   # annotated: this host sets tag.gpgsign
   awk "/^## \\[$v\\]/{f=1;next} /^## \\[/{f=0} f" CHANGELOG.md > notes.md   # this version's section
   gh release create "v$v" --verify-tag --title "v$v" --notes-file notes.md && rm notes.md
   for _ in $(seq 20); do   # the publish run for this tag; a release run's branch is its tag
