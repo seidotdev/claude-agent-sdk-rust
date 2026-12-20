@@ -275,7 +275,7 @@ fn session_store_keeps_continue_off_argv() {
     assert_eq!(flags, ["--session-mirror"]);
 }
 
-// Expected settings: TS `eR` run in node on the same inputs.
+// Expected settings: TS `EO` traced by hand on the same inputs.
 #[test]
 fn sandbox_merge_matches_ts() {
     let merged = |settings: &str, sandbox_value: serde_json::Value| {
@@ -287,17 +287,51 @@ fn sandbox_merge_matches_ts() {
         assert_eq!(args[args.len() - 2], "--settings");
         args[args.len() - 1].clone()
     };
+    // The option's `allowedDomains` drops the settings' `network.allow` too,
+    // and its `allowWrite` the settings' `filesystem.allow` (TS `Eft`). A
+    // `deny` entry without `access` filters `allowRead` like `denyRead`.
     assert_eq!(
         merged(
-            r#"{"sandbox":{"filesystem":{"denyRead":["/x"],"disabled":true,"default":"allow","allowRead":["/tmp/a/b","/tmp/a/*/c","/etc","rel",3]},"network":{"deniedDomains":["z.com"],"httpProxyPort":1,"trustGitOverSsh":true},"ripgrep":{"command":"rg","args":["-x"]},"default":"allow"},"2":0}"#,
+            r#"{"sandbox":{"filesystem":{"denyRead":["/x"],"disabled":true,"allow":["/w"],"allowWrite":["/w2"],"allowRead":["/tmp/a/b","/tmp/a/*/c","/etc","rel",3]},"network":{"deniedDomains":["z.com"],"httpProxyPort":1,"trustGitOverSsh":true,"allow":["s.com"],"allowedDomains":["s2.com"],"ask":["q.com"]},"ripgrep":{"command":"rg","args":["-x"]},"limits":"network"},"2":0}"#,
             serde_json::json!({
                 "enabled": true,
-                "filesystem": {"denyRead": ["/x", "/TMP/A/**"]},
-                "network": {"deniedDomains": ["z.com", "y.com"]},
+                "filesystem": {
+                    "allowWrite": ["/o"],
+                    "deny": [{"path": ["/TMP/A/**"]}, {"path": "/etc", "access": "write"}]
+                },
+                "network": {
+                    "allowedDomains": ["o.com"],
+                    "deniedDomains": ["z.com", "y.com"],
+                    "ask": ["q.com", "r.com"]
+                },
                 "ripgrep": {"command": "rg2"},
             }),
         ),
-        r#"{"2":0,"sandbox":{"filesystem":{"denyRead":["/x","/TMP/A/**"],"allowRead":["/etc",3]},"network":{"deniedDomains":["z.com","y.com"]},"ripgrep":{"command":"rg2"},"enabled":true,"failIfUnavailable":true}}"#
+        r#"{"2":0,"sandbox":{"filesystem":{"denyRead":["/x"],"allowRead":["/etc",3],"allowWrite":["/o"],"deny":[{"path":["/TMP/A/**"]},{"path":"/etc","access":"write"}]},"network":{"deniedDomains":["z.com","y.com"],"ask":["q.com","r.com"],"allowedDomains":["o.com"]},"ripgrep":{"command":"rg2"},"enabled":true,"failIfUnavailable":true}}"#
+    );
+    // `limits: "all"` restricts files; a restricting option without `limits`
+    // drops the settings' `limits: "network"`.
+    assert_eq!(
+        merged(
+            r#"{"sandbox":{"limits":"network","filesystem":{"disabled":true}}}"#,
+            serde_json::json!({"limits": "all"})
+        ),
+        r#"{"sandbox":{"limits":"all","filesystem":{}}}"#
+    );
+    assert_eq!(
+        merged(
+            r#"{"sandbox":{"limits":"network"}}"#,
+            serde_json::json!({"credentials": {"preset": "standard"}})
+        ),
+        r#"{"sandbox":{"credentials":{"preset":"standard"}}}"#
+    );
+    // A network `allow` list restricts the network: the proxy ports go.
+    assert_eq!(
+        merged(
+            r#"{"sandbox":{"network":{"httpProxyPort":1}}}"#,
+            serde_json::json!({"network": {"allow": ["a.com"]}})
+        ),
+        r#"{"sandbox":{"network":{"allow":["a.com"]}}}"#
     );
     // A `failIfUnavailable` the settings give is kept.
     assert_eq!(
