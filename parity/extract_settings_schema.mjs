@@ -754,7 +754,28 @@ if (!restrictive) {
   console.error("restrictive-key table not found");
   process.exit(1);
 }
-const out = { generatedFrom: "@anthropic-ai/claude-agent-sdk " + JSON.parse(readFileSync(join(dir, "package.json"))).version, restrictive, shape };
+// The settings-key registry (where each key may come from and how sources
+// merge it) and its sandbox counterpart, keyed by dotted path under
+// `sandbox`: the merge filters each source's keys by them.
+function table(marker, what) {
+  for (const mod of modules.values())
+    for (const [name, node] of mod.decls)
+      if (node && mod.source.slice(node.start, node.end).includes(marker)) {
+        const v = topLevel(mod, name);
+        return jsonConstant(v && (v.kind === "closure" || v.kind === "lazy") ? call(v, []) : v);
+      }
+  console.error(`${what} not found`);
+  process.exit(1);
+}
+const registry = table('{from:"user",merge:"whole",managedStandsAlone:!0}', "settings-key registry");
+const sandboxRegistry = table('{from:"user",projectMaySet:"standard"', "sandbox-key registry");
+const out = {
+  generatedFrom: "@anthropic-ai/claude-agent-sdk " + JSON.parse(readFileSync(join(dir, "package.json"))).version,
+  restrictive,
+  registry,
+  sandboxRegistry,
+  shape,
+};
 process.stdout.write(JSON.stringify(out, null, 1) + "\n");
 for (const [k, why] of Object.entries(failed)) console.error(`field ${k}: not extracted (${why})`);
 for (const [fp, what] of unported) console.error(`function ${fp}: ${what}`);

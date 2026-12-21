@@ -1,5 +1,5 @@
 {
- "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.352",
+ "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.353",
  "restrictive": [
   {
    "path": [
@@ -425,9 +425,9 @@
   {
    "path": [
     "sandbox",
-    "default"
+    "limits"
    ],
-   "restrictive": "deny"
+   "restrictive": "all"
   },
   {
    "path": [
@@ -502,25 +502,9 @@
    "path": [
     "sandbox",
     "network",
-    "default"
-   ],
-   "restrictive": "deny"
-  },
-  {
-   "path": [
-    "sandbox",
-    "network",
-    "appliesTo"
+    "covers"
    ],
    "restrictive": "everything"
-  },
-  {
-   "path": [
-    "sandbox",
-    "filesystem",
-    "default"
-   ],
-   "restrictive": "deny"
   },
   {
    "path": [
@@ -588,6 +572,1005 @@
    "restrictive": false
   }
  ],
+ "registry": {
+  "$schema": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "sshConfigs": {
+   "from": "project",
+   "merge": "join"
+  },
+  "autoCompactRaisedForLoad": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "managedMcpServers": {
+   "from": "managed",
+   "refusedAtParse": "anyone_else"
+  },
+  "isolation": {
+   "from": "managed",
+   "refusedAtParse": "anyone_else"
+  },
+  "attributionProjectPolicy": {
+   "from": "managed",
+   "refusedAtParse": "anyone_else"
+  },
+  "lockedEffortLevel": {
+   "from": "managed",
+   "refusedAtParse": "anyone_else"
+  },
+  "deniedModels": {
+   "from": "managed",
+   "refusedAtParse": "files"
+  },
+  "availableModelsMatch": {
+   "from": "managed",
+   "refusedAtParse": "files"
+  },
+  "desktopMcpServersListScope": {
+   "from": "managed"
+  },
+  "policyHelper": {
+   "from": "managed"
+  },
+  "policyHelpers": {
+   "from": "managed"
+  },
+  "wslInheritsWindowsSettings": {
+   "from": "managed"
+  },
+  "modelPricing": {
+   "from": "managed"
+  },
+  "modelCatalogUrl": {
+   "from": "managed"
+  },
+  "modelCatalogPublicKey": {
+   "from": "managed"
+  },
+  "disableReplyCheck": {
+   "from": "managed"
+  },
+  "disableWindowsBashCommandSplit": {
+   "from": "managed"
+  },
+  "allowManagedHooksOnly": {
+   "from": "managed"
+  },
+  "allowManagedPermissionRulesOnly": {
+   "from": "managed"
+  },
+  "allowManagedMcpServersOnly": {
+   "from": "managed"
+  },
+  "disableLocalMcpServers": {
+   "from": "managed"
+  },
+  "allowAllClaudeAiMcps": {
+   "from": "managed"
+  },
+  "allowClaudeInChromeWithManagedMcp": {
+   "from": "managed"
+  },
+  "strictPluginOnlyCustomization": {
+   "from": "managed"
+  },
+  "strictKnownMarketplaces": {
+   "from": "managed"
+  },
+  "allowedMarketplaces": {
+   "from": "managed"
+  },
+  "blockedMarketplaces": {
+   "from": "managed"
+  },
+  "disableCommandPluginSources": {
+   "from": "managed"
+  },
+  "disableSideloadFlags": {
+   "from": "managed"
+  },
+  "pluginSuggestionMarketplaces": {
+   "from": "managed"
+  },
+  "pluginRedirects": {
+   "from": "managed"
+  },
+  "gatewayInternalNetworks": {
+   "from": "managed"
+  },
+  "inferenceIdpOidc": {
+   "from": "managed"
+  },
+  "parentSettingsBehavior": {
+   "from": "managed"
+  },
+  "managedSourcesBehavior": {
+   "from": "managed"
+  },
+  "allowNestedModelAccessUnderForceLogin": {
+   "from": "managed"
+  },
+  "allowedProviders": {
+   "from": "managed"
+  },
+  "forceRemoteSettingsRefresh": {
+   "from": "managed"
+  },
+  "requiredMinimumVersion": {
+   "from": "managed"
+  },
+  "requiredMaximumVersion": {
+   "from": "managed"
+  },
+  "downloadsMirrorUrl": {
+   "from": "managed"
+  },
+  "channelsEnabled": {
+   "from": "managed"
+  },
+  "allowedChannelPlugins": {
+   "from": "managed"
+  },
+  "claudeMd": {
+   "from": "managed"
+  },
+  "pluginTrustMessage": {
+   "from": "managed"
+  },
+  "additionalDirectoryConfigRoots": {
+   "from": "flag",
+   "merge": "by_key"
+  },
+  "precomputeArmTokens": {
+   "from": "flag",
+   "merge": "strongest"
+  },
+  "fiveHourStopPercent": {
+   "from": "flag",
+   "merge": "strongest"
+  },
+  "autoCompactOfferAnswer": {
+   "from": "flag",
+   "merge": "by_key"
+  },
+  "customHeadersHelper": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "processWrapper": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "desktopSessionCleanupPeriodDays": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "modelPicker": {
+   "from": "user",
+   "merge": "whole",
+   "managedStandsAlone": true
+  },
+  "footerLinksRegexes": {
+   "from": "user",
+   "merge": "join"
+  },
+  "sshHostCommands": {
+   "from": "user",
+   "merge": "join"
+  },
+  "prependPlugins": {
+   "from": "user",
+   "merge": "join"
+  },
+  "appendPlugins": {
+   "from": "user",
+   "merge": "join"
+  },
+  "forceLoginGatewayUrl": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "feedbackDrafts": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "keepAwakeWhileWorking": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "spellcheck": {
+   "from": "user",
+   "merge": "whole"
+  },
+  "askUserQuestionTimeout": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "dialogExpiry": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "modelProposedGoals": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "pluginConfigs": {
+   "from": "user",
+   "merge": "by_key"
+  },
+  "remoteTools": {
+   "from": "user",
+   "merge": "by_key"
+  },
+  "vimInsertModeRemaps": {
+   "from": "user",
+   "merge": "whole"
+  },
+  "autoContinueAtUsageLimit": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "remoteMessageReceipts": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "syncClaudeAiSkills": {
+   "from": "local",
+   "merge": "strictest"
+  },
+  "syncClaudeAiPlugins": {
+   "from": "local",
+   "merge": "strictest"
+  },
+  "skipDangerousModePermissionPrompt": {
+   "from": "local",
+   "merge": "strongest"
+  },
+  "skipWorkflowUsageWarning": {
+   "from": "local",
+   "merge": "strongest"
+  },
+  "disableClaudeAiConnectors": {
+   "from": "project",
+   "merge": "strictest"
+  },
+  "disableRemoteControl": {
+   "from": "project",
+   "merge": "strictest"
+  },
+  "disableArtifact": {
+   "from": "project",
+   "merge": "strictest"
+  },
+  "enableArtifact": {
+   "from": "project",
+   "merge": "strictest"
+  },
+  "maxEffortLevel": {
+   "from": "project",
+   "merge": "strictest"
+  },
+  "isolatePeerMachines": {
+   "from": "project",
+   "merge": "strictest"
+  },
+  "bashEditDiffEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "remoteControlAtStartup": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "remoteControl": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "crossSessionInbound": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "apiKeyHelper": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "proxyAuthHelper": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "awsCredentialExport": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "awsAuthRefresh": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "gcpAuthRefresh": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "fileSuggestion": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "respectGitignore": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "breakReminder": {
+   "from": "project",
+   "merge": "whole"
+  },
+  "quietHours": {
+   "from": "project",
+   "merge": "whole"
+  },
+  "cleanupPeriodDays": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "skillListingMaxDescChars": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "skillListingBudgetFraction": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "env": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "attribution": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "attributionProject": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "includeCoAuthoredBy": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "includeGitInstructions": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "permissions": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "model": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "fallbackModel": {
+   "from": "project",
+   "merge": "whole"
+  },
+  "availableModels": {
+   "from": "project",
+   "merge": "join",
+   "managedStandsAlone": true
+  },
+  "enforceAvailableModels": {
+   "from": "project",
+   "merge": "strongest",
+   "managedStandsAlone": true
+  },
+  "modelOverrides": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "enableAllProjectMcpServers": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "enabledMcpjsonServers": {
+   "from": "project",
+   "merge": "join"
+  },
+  "disabledMcpjsonServers": {
+   "from": "project",
+   "merge": "join"
+  },
+  "skillOverrides": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "disableBundledSkills": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "allowedMcpServers": {
+   "from": "project",
+   "merge": "join"
+  },
+  "deniedMcpServers": {
+   "from": "project",
+   "merge": "join"
+  },
+  "hooks": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "worktree": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "disableAllHooks": {
+   "from": "project",
+   "merge": "strongest",
+   "projectOnlyTightens": true
+  },
+  "disableAgentView": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "disableWorkflows": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "enableWorkflows": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "workflowSizeGuideline": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "workflowKeywordTriggerEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "disableSkillShellExecution": {
+   "from": "project",
+   "merge": "strongest",
+   "projectOnlyTightens": true
+  },
+  "defaultShell": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "bashOutputMaxChars": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "taskOutputMaxChars": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "respondToBashCommands": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "allowedHttpHookUrls": {
+   "from": "project",
+   "merge": "join"
+  },
+  "httpHookAllowedEnvVars": {
+   "from": "project",
+   "merge": "join"
+  },
+  "statusLine": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "prUrlTemplate": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "subagentStatusLine": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "enabledPlugins": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "extraKnownMarketplaces": {
+   "from": "project",
+   "merge": "by_entry"
+  },
+  "additionalMarketplaces": {
+   "from": "project",
+   "merge": "by_entry"
+  },
+  "forceLoginMethod": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "forceLoginOrgUUID": {
+   "from": "project",
+   "merge": "join"
+  },
+  "otelHeadersHelper": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "outputStyle": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "viewMode": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "language": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "skipWebFetchPreflight": {
+   "from": "project",
+   "merge": "strongest",
+   "projectOnlyTightens": true
+  },
+  "sandbox": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "feedbackSurveyRate": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "spinnerTipsEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "clawdFileProgressEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "spinnerVerbs": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "spinnerTipsOverride": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "syntaxHighlightingDisabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "maxProseWidth": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "sessionTitleUpdatesEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "terminalTitleFromRename": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "promptCacheTtl": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "subagentPromptCacheTtl": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "alwaysThinkingEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "effortLevel": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "modelSettings": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "ultracode": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoCompactWindow": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "advisorModel": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "fastMode": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "fastModePerSessionOptIn": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "promptSuggestionEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "emojiCompletionEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "awaySummaryEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "responseComparisonEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "showClearContextOnPlanAccept": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "agent": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "companyAnnouncements": {
+   "from": "project",
+   "merge": "join"
+  },
+  "remote": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "autoUpdatesChannel": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "minimumVersion": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "plansDirectory": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "tui": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "voice": {
+   "from": "project",
+   "merge": "by_key"
+  },
+  "prefersReducedMotion": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "timeFormat": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "timeZone": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "doneMeansMerged": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "totalTokensReminder": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "totalTokensReminderBudget": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "totalTokensReminderAfterUserTurn": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoMemoryDirectory": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoMemoryEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoDreamEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "showThinkingSummaries": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "disableAutoMode": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "claudeMdExcludes": {
+   "from": "project",
+   "merge": "join"
+  },
+  "theme": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "editorMode": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "keybindingFlavor": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "verbose": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "preferredNotifChannel": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoCompactEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "precomputeCompactionEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "idleCompaction": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "switchModelsOnFlag": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoScrollEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "wheelScrollAccelerationEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "fileCheckpointingEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "showTurnDuration": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "showMessageTimestamps": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "terminalProgressBarEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "todoFeatureEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "teammateMode": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "daemonColdStart": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoUploadSessions": {
+   "from": "project",
+   "merge": "strongest",
+   "projectOnlyTightens": true
+  },
+  "inputNeededNotifEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "agentPushNotifEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "autoMode": {
+   "from": "user",
+   "merge": "by_key"
+  },
+  "skipAutoPermissionPrompt": {
+   "from": "user",
+   "merge": "strongest"
+  },
+  "useAutoModeDuringPlan": {
+   "from": "local",
+   "merge": "strictest"
+  },
+  "disableDeepLinkRegistration": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "voiceEnabled": {
+   "from": "project",
+   "merge": "strongest"
+  },
+  "defaultView": {
+   "from": "project",
+   "merge": "strongest"
+  }
+ },
+ "sandboxRegistry": {
+  "enabled": {
+   "from": "project",
+   "besideProjectFilter": "user",
+   "exceptWhen": true
+  },
+  "failIfUnavailable": {
+   "from": "project"
+  },
+  "autoAllowBashIfSandboxed": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "allowUnsandboxedCommands": {
+   "from": "project",
+   "besideProjectFilter": "user",
+   "exceptWhen": false
+  },
+  "excludedCommands": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "ignoreViolations": {
+   "from": "project"
+  },
+  "enableWeakerNestedSandbox": {
+   "from": "project"
+  },
+  "enableWeakerNetworkIsolation": {
+   "from": "project"
+  },
+  "network.allowedDomains": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "network.allowUnixSockets": {
+   "from": "project",
+   "besideProjectFilter": "managed"
+  },
+  "network.allowAllUnixSockets": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "network.allowLocalBinding": {
+   "from": "project",
+   "besideProjectFilter": "user",
+   "exceptWhen": false
+  },
+  "network.allowMachLookup": {
+   "from": "project",
+   "besideProjectFilter": "managed"
+  },
+  "network.httpProxyPort": {
+   "from": "project"
+  },
+  "network.socksProxyPort": {
+   "from": "project"
+  },
+  "filesystem.allowRead": {
+   "from": "project",
+   "besideProjectFilter": "flag"
+  },
+  "filesystem.allowWrite": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "network.deniedDomains": {
+   "from": "project"
+  },
+  "network.ask": {
+   "from": "project"
+  },
+  "network.deny": {
+   "from": "project"
+  },
+  "filesystem.deny": {
+   "from": "project",
+   "besideProjectFilter": "flag"
+  },
+  "filesystem.denyRead": {
+   "from": "project",
+   "besideProjectFilter": "flag"
+  },
+  "filesystem.denyWrite": {
+   "from": "project",
+   "besideProjectFilter": "flag"
+  },
+  "credentials.files": {
+   "from": "project"
+  },
+  "credentials.envVars": {
+   "from": "project"
+  },
+  "limits": {
+   "from": "project"
+  },
+  "network.covers": {
+   "from": "project"
+  },
+  "network.allow": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "network.trustGitOverSsh": {
+   "from": "project"
+  },
+  "network.tlsTerminate": {
+   "from": "project"
+  },
+  "network.allowLocalPorts": {
+   "from": "project",
+   "besideProjectFilter": "user"
+  },
+  "allowNestedUserNamespaces": {
+   "from": "project"
+  },
+  "network.strictAllowlist": {
+   "from": "user"
+  },
+  "filesystem.disabled": {
+   "from": "user"
+  },
+  "credentials.preset": {
+   "from": "user",
+   "projectMaySet": "standard",
+   "besideProjectFilter": "user"
+  },
+  "credentials.allowPlaintextInject": {
+   "from": "user"
+  },
+  "credentials.awsPairs": {
+   "from": "user"
+  },
+  "credentials.sigv4": {
+   "from": "user"
+  },
+  "allowNewRepositories": {
+   "from": "user"
+  },
+  "allowAppleEvents": {
+   "from": "user"
+  },
+  "ripgrep": {
+   "from": "user"
+  },
+  "windows": {
+   "from": "user"
+  },
+  "network.allowManagedDomainsOnly": {
+   "from": "managed"
+  },
+  "filesystem.allowManagedReadPathsOnly": {
+   "from": "managed"
+  },
+  "allowManagedExcludedCommandsOnly": {
+   "from": "managed"
+  },
+  "enabledPlatforms": {
+   "from": "managed"
+  },
+  "bwrapPath": {
+   "from": "managed"
+  },
+  "socatPath": {
+   "from": "managed"
+  }
+ },
  "shape": {
   "$schema": {
    "t": "optional",
@@ -8962,19 +9945,7 @@
       "inner": {
        "t": "object",
        "shape": {
-        "default": {
-         "t": "catch",
-         "inner": {
-          "t": "optional",
-          "inner": {
-           "t": "literal",
-           "values": [
-            "deny"
-           ]
-          }
-         }
-        },
-        "appliesTo": {
+        "covers": {
          "t": "catch",
          "inner": {
           "t": "optional",
@@ -9006,7 +9977,7 @@
           }
          }
         },
-        "allowRead": {
+        "allow": {
          "t": "optional",
          "inner": {
           "t": "array",
@@ -9025,7 +9996,7 @@
                [
                 "regex",
                 {
-                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                  "flags": ""
                 }
                ]
@@ -9034,7 +10005,7 @@
              {
               "t": "object",
               "shape": {
-               "path": {
+               "domain": {
                 "t": "union",
                 "options": [
                  {
@@ -9043,7 +10014,7 @@
                    [
                     "regex",
                     {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                      "flags": ""
                     }
                    ]
@@ -9057,7 +10028,7 @@
                     [
                      "regex",
                      {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                       "flags": ""
                      }
                     ]
@@ -9072,106 +10043,55 @@
                  }
                 ]
                },
-               "when": {
+               "access": {
                 "t": "optional",
                 "inner": {
-                 "t": "string",
-                 "checks": [
-                  [
-                   "min",
-                   1
-                  ]
+                 "t": "literal",
+                 "values": [
+                  "read"
                  ]
                 }
                },
-               "platforms": {
+               "path": {
                 "t": "optional",
                 "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "enum",
-                  "values": [
-                   "macos",
-                   "linux",
-                   "wsl",
-                   "windows"
-                  ]
-                 }
-                }
-               }
-              },
-              "mode": "strict"
-             }
-            ]
-           }
-          }
-         }
-        },
-        "allowWrite": {
-         "t": "optional",
-         "inner": {
-          "t": "array",
-          "items": {
-           "t": "pipe",
-           "in": {
-            "t": "transform",
-            "fn": "network-allow-rule-fallback"
-           },
-           "out": {
-            "t": "union",
-            "options": [
-             {
-              "t": "string",
-              "checks": [
-               [
-                "regex",
-                {
-                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                 "flags": ""
-                }
-               ]
-              ]
-             },
-             {
-              "t": "object",
-              "shape": {
-               "path": {
-                "t": "union",
-                "options": [
-                 {
-                  "t": "string",
-                  "checks": [
-                   [
-                    "regex",
-                    {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                     "flags": ""
-                    }
-                   ]
-                  ]
-                 },
-                 {
-                  "t": "array",
-                  "items": {
+                 "t": "union",
+                 "options": [
+                  {
                    "t": "string",
                    "checks": [
                     [
                      "regex",
                      {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                      "source": "^\\/[^?#]*$",
                       "flags": ""
                      }
                     ]
                    ]
                   },
-                  "checks": [
-                   [
-                    "min",
-                    1
+                  {
+                   "t": "array",
+                   "items": {
+                    "t": "string",
+                    "checks": [
+                     [
+                      "regex",
+                      {
+                       "source": "^\\/[^?#]*$",
+                       "flags": ""
+                      }
+                     ]
+                    ]
+                   },
+                   "checks": [
+                    [
+                     "min",
+                     1
+                    ]
                    ]
-                  ]
-                 }
-                ]
+                  }
+                 ]
+                }
                },
                "when": {
                 "t": "optional",
@@ -9184,21 +10104,6 @@
                   ]
                  ]
                 }
-               },
-               "platforms": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "enum",
-                  "values": [
-                   "macos",
-                   "linux",
-                   "wsl",
-                   "windows"
-                  ]
-                 }
-                }
                }
               },
               "mode": "strict"
@@ -9208,7 +10113,7 @@
           }
          }
         },
-        "askRead": {
+        "ask": {
          "t": "optional",
          "inner": {
           "t": "array",
@@ -9227,7 +10132,7 @@
                [
                 "regex",
                 {
-                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                  "flags": ""
                 }
                ]
@@ -9236,7 +10141,7 @@
              {
               "t": "object",
               "shape": {
-               "path": {
+               "domain": {
                 "t": "union",
                 "options": [
                  {
@@ -9245,7 +10150,7 @@
                    [
                     "regex",
                     {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                      "flags": ""
                     }
                    ]
@@ -9259,7 +10164,7 @@
                     [
                      "regex",
                      {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                       "flags": ""
                      }
                     ]
@@ -9274,6 +10179,56 @@
                  }
                 ]
                },
+               "access": {
+                "t": "optional",
+                "inner": {
+                 "t": "literal",
+                 "values": [
+                  "write"
+                 ]
+                }
+               },
+               "path": {
+                "t": "optional",
+                "inner": {
+                 "t": "union",
+                 "options": [
+                  {
+                   "t": "string",
+                   "checks": [
+                    [
+                     "regex",
+                     {
+                      "source": "^\\/[^?#]*$",
+                      "flags": ""
+                     }
+                    ]
+                   ]
+                  },
+                  {
+                   "t": "array",
+                   "items": {
+                    "t": "string",
+                    "checks": [
+                     [
+                      "regex",
+                      {
+                       "source": "^\\/[^?#]*$",
+                       "flags": ""
+                      }
+                     ]
+                    ]
+                   },
+                   "checks": [
+                    [
+                     "min",
+                     1
+                    ]
+                   ]
+                  }
+                 ]
+                }
+               },
                "when": {
                 "t": "optional",
                 "inner": {
@@ -9284,21 +10239,6 @@
                    1
                   ]
                  ]
-                }
-               },
-               "platforms": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "enum",
-                  "values": [
-                   "macos",
-                   "linux",
-                   "wsl",
-                   "windows"
-                  ]
-                 }
                 }
                },
                "unless": {
@@ -9314,7 +10254,7 @@
                      [
                       "regex",
                       {
-                       "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                       "source": "^\\/[^?#]*$",
                        "flags": ""
                       }
                      ]
@@ -9323,7 +10263,7 @@
                    {
                     "t": "object",
                     "shape": {
-                     "path": {
+                     "domain": {
                       "t": "optional",
                       "inner": {
                        "t": "union",
@@ -9334,7 +10274,7 @@
                           [
                            "regex",
                            {
-                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                             "flags": ""
                            }
                           ]
@@ -9348,7 +10288,48 @@
                            [
                             "regex",
                             {
-                             "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                             "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
+                             "flags": ""
+                            }
+                           ]
+                          ]
+                         },
+                         "checks": [
+                          [
+                           "min",
+                           1
+                          ]
+                         ]
+                        }
+                       ]
+                      }
+                     },
+                     "path": {
+                      "t": "optional",
+                      "inner": {
+                       "t": "union",
+                       "options": [
+                        {
+                         "t": "string",
+                         "checks": [
+                          [
+                           "regex",
+                           {
+                            "source": "^\\/[^?#]*$",
+                            "flags": ""
+                           }
+                          ]
+                         ]
+                        },
+                        {
+                         "t": "array",
+                         "items": {
+                          "t": "string",
+                          "checks": [
+                           [
+                            "regex",
+                            {
+                             "source": "^\\/[^?#]*$",
                              "flags": ""
                             }
                            ]
@@ -9416,7 +10397,7 @@
           }
          }
         },
-        "askWrite": {
+        "deny": {
          "t": "optional",
          "inner": {
           "t": "array",
@@ -9435,7 +10416,7 @@
                [
                 "regex",
                 {
-                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                  "flags": ""
                 }
                ]
@@ -9444,7 +10425,7 @@
              {
               "t": "object",
               "shape": {
-               "path": {
+               "domain": {
                 "t": "union",
                 "options": [
                  {
@@ -9453,7 +10434,7 @@
                    [
                     "regex",
                     {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                      "flags": ""
                     }
                    ]
@@ -9467,7 +10448,7 @@
                     [
                      "regex",
                      {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                       "flags": ""
                      }
                     ]
@@ -9482,6 +10463,56 @@
                  }
                 ]
                },
+               "access": {
+                "t": "optional",
+                "inner": {
+                 "t": "literal",
+                 "values": [
+                  "write"
+                 ]
+                }
+               },
+               "path": {
+                "t": "optional",
+                "inner": {
+                 "t": "union",
+                 "options": [
+                  {
+                   "t": "string",
+                   "checks": [
+                    [
+                     "regex",
+                     {
+                      "source": "^\\/[^?#]*$",
+                      "flags": ""
+                     }
+                    ]
+                   ]
+                  },
+                  {
+                   "t": "array",
+                   "items": {
+                    "t": "string",
+                    "checks": [
+                     [
+                      "regex",
+                      {
+                       "source": "^\\/[^?#]*$",
+                       "flags": ""
+                      }
+                     ]
+                    ]
+                   },
+                   "checks": [
+                    [
+                     "min",
+                     1
+                    ]
+                   ]
+                  }
+                 ]
+                }
+               },
                "when": {
                 "t": "optional",
                 "inner": {
@@ -9492,21 +10523,6 @@
                    1
                   ]
                  ]
-                }
-               },
-               "platforms": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "enum",
-                  "values": [
-                   "macos",
-                   "linux",
-                   "wsl",
-                   "windows"
-                  ]
-                 }
                 }
                },
                "unless": {
@@ -9522,7 +10538,7 @@
                      [
                       "regex",
                       {
-                       "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                       "source": "^\\/[^?#]*$",
                        "flags": ""
                       }
                      ]
@@ -9531,7 +10547,7 @@
                    {
                     "t": "object",
                     "shape": {
-                     "path": {
+                     "domain": {
                       "t": "optional",
                       "inner": {
                        "t": "union",
@@ -9542,7 +10558,7 @@
                           [
                            "regex",
                            {
-                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                             "flags": ""
                            }
                           ]
@@ -9556,7 +10572,7 @@
                            [
                             "regex",
                             {
-                             "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                             "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                              "flags": ""
                             }
                            ]
@@ -9572,173 +10588,6 @@
                        ]
                       }
                      },
-                     "when": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "string",
-                       "checks": [
-                        [
-                         "min",
-                         1
-                        ]
-                       ]
-                      }
-                     },
-                     "mutations": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "array",
-                       "items": {
-                        "t": "string"
-                       }
-                      }
-                     }
-                    },
-                    "mode": "strict"
-                   }
-                  ]
-                 }
-                }
-               },
-               "reason": {
-                "t": "optional",
-                "inner": {
-                 "t": "string"
-                }
-               },
-               "yesLasts": {
-                "t": "optional",
-                "inner": {
-                 "t": "enum",
-                 "values": [
-                  "request",
-                  "session"
-                 ]
-                }
-               }
-              },
-              "mode": "strict"
-             }
-            ]
-           }
-          }
-         }
-        },
-        "denyRead": {
-         "t": "optional",
-         "inner": {
-          "t": "array",
-          "items": {
-           "t": "pipe",
-           "in": {
-            "t": "transform",
-            "fn": "network-ask-deny-rule-fallback"
-           },
-           "out": {
-            "t": "union",
-            "options": [
-             {
-              "t": "string",
-              "checks": [
-               [
-                "regex",
-                {
-                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                 "flags": ""
-                }
-               ]
-              ]
-             },
-             {
-              "t": "object",
-              "shape": {
-               "path": {
-                "t": "union",
-                "options": [
-                 {
-                  "t": "string",
-                  "checks": [
-                   [
-                    "regex",
-                    {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                     "flags": ""
-                    }
-                   ]
-                  ]
-                 },
-                 {
-                  "t": "array",
-                  "items": {
-                   "t": "string",
-                   "checks": [
-                    [
-                     "regex",
-                     {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                      "flags": ""
-                     }
-                    ]
-                   ]
-                  },
-                  "checks": [
-                   [
-                    "min",
-                    1
-                   ]
-                  ]
-                 }
-                ]
-               },
-               "when": {
-                "t": "optional",
-                "inner": {
-                 "t": "string",
-                 "checks": [
-                  [
-                   "min",
-                   1
-                  ]
-                 ]
-                }
-               },
-               "platforms": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "enum",
-                  "values": [
-                   "macos",
-                   "linux",
-                   "wsl",
-                   "windows"
-                  ]
-                 }
-                }
-               },
-               "unless": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "union",
-                  "options": [
-                   {
-                    "t": "string",
-                    "checks": [
-                     [
-                      "regex",
-                      {
-                       "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                       "flags": ""
-                      }
-                     ]
-                    ]
-                   },
-                   {
-                    "t": "object",
-                    "shape": {
                      "path": {
                       "t": "optional",
                       "inner": {
@@ -9750,7 +10599,7 @@
                           [
                            "regex",
                            {
-                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                            "source": "^\\/[^?#]*$",
                             "flags": ""
                            }
                           ]
@@ -9764,215 +10613,7 @@
                            [
                             "regex",
                             {
-                             "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                             "flags": ""
-                            }
-                           ]
-                          ]
-                         },
-                         "checks": [
-                          [
-                           "min",
-                           1
-                          ]
-                         ]
-                        }
-                       ]
-                      }
-                     },
-                     "when": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "string",
-                       "checks": [
-                        [
-                         "min",
-                         1
-                        ]
-                       ]
-                      }
-                     },
-                     "mutations": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "array",
-                       "items": {
-                        "t": "string"
-                       }
-                      }
-                     }
-                    },
-                    "mode": "strict"
-                   }
-                  ]
-                 }
-                }
-               },
-               "reason": {
-                "t": "optional",
-                "inner": {
-                 "t": "string"
-                }
-               },
-               "yesLasts": {
-                "t": "optional",
-                "inner": {
-                 "t": "enum",
-                 "values": [
-                  "request",
-                  "session"
-                 ]
-                }
-               }
-              },
-              "mode": "strict"
-             }
-            ]
-           }
-          }
-         }
-        },
-        "denyWrite": {
-         "t": "optional",
-         "inner": {
-          "t": "array",
-          "items": {
-           "t": "pipe",
-           "in": {
-            "t": "transform",
-            "fn": "network-ask-deny-rule-fallback"
-           },
-           "out": {
-            "t": "union",
-            "options": [
-             {
-              "t": "string",
-              "checks": [
-               [
-                "regex",
-                {
-                 "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                 "flags": ""
-                }
-               ]
-              ]
-             },
-             {
-              "t": "object",
-              "shape": {
-               "path": {
-                "t": "union",
-                "options": [
-                 {
-                  "t": "string",
-                  "checks": [
-                   [
-                    "regex",
-                    {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                     "flags": ""
-                    }
-                   ]
-                  ]
-                 },
-                 {
-                  "t": "array",
-                  "items": {
-                   "t": "string",
-                   "checks": [
-                    [
-                     "regex",
-                     {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                      "flags": ""
-                     }
-                    ]
-                   ]
-                  },
-                  "checks": [
-                   [
-                    "min",
-                    1
-                   ]
-                  ]
-                 }
-                ]
-               },
-               "when": {
-                "t": "optional",
-                "inner": {
-                 "t": "string",
-                 "checks": [
-                  [
-                   "min",
-                   1
-                  ]
-                 ]
-                }
-               },
-               "platforms": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "enum",
-                  "values": [
-                   "macos",
-                   "linux",
-                   "wsl",
-                   "windows"
-                  ]
-                 }
-                }
-               },
-               "unless": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
-                  "t": "union",
-                  "options": [
-                   {
-                    "t": "string",
-                    "checks": [
-                     [
-                      "regex",
-                      {
-                       "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                       "flags": ""
-                      }
-                     ]
-                    ]
-                   },
-                   {
-                    "t": "object",
-                    "shape": {
-                     "path": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "union",
-                       "options": [
-                        {
-                         "t": "string",
-                         "checks": [
-                          [
-                           "regex",
-                           {
-                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
-                            "flags": ""
-                           }
-                          ]
-                         ]
-                        },
-                        {
-                         "t": "array",
-                         "items": {
-                          "t": "string",
-                          "checks": [
-                           [
-                            "regex",
-                            {
-                             "source": "^[\\w.*:[\\]-]*[\\w.*\\]-](\\/[^?#]*)?$",
+                             "source": "^\\/[^?#]*$",
                              "flags": ""
                             }
                            ]
@@ -10244,19 +10885,94 @@
           "t": "boolean"
          }
         },
-        "default": {
-         "t": "catch",
+        "allow": {
+         "t": "optional",
          "inner": {
-          "t": "optional",
-          "inner": {
-           "t": "enum",
-           "values": [
-            "allow",
-            "deny"
+          "t": "array",
+          "items": {
+           "t": "union",
+           "options": [
+            {
+             "t": "string"
+            },
+            {
+             "t": "object",
+             "shape": {
+              "path": {
+               "t": "union",
+               "options": [
+                {
+                 "t": "string"
+                },
+                {
+                 "t": "array",
+                 "items": {
+                  "t": "string"
+                 },
+                 "checks": [
+                  [
+                   "min",
+                   1
+                  ]
+                 ]
+                }
+               ]
+              }
+             },
+             "mode": "strict"
+            }
            ]
           }
-         },
-         "value": "deny"
+         }
+        },
+        "deny": {
+         "t": "optional",
+         "inner": {
+          "t": "array",
+          "items": {
+           "t": "union",
+           "options": [
+            {
+             "t": "string"
+            },
+            {
+             "t": "object",
+             "shape": {
+              "path": {
+               "t": "union",
+               "options": [
+                {
+                 "t": "string"
+                },
+                {
+                 "t": "array",
+                 "items": {
+                  "t": "string"
+                 },
+                 "checks": [
+                  [
+                   "min",
+                   1
+                  ]
+                 ]
+                }
+               ]
+              },
+              "access": {
+               "t": "optional",
+               "inner": {
+                "t": "literal",
+                "values": [
+                 "write"
+                ]
+               }
+              }
+             },
+             "mode": "strict"
+            }
+           ]
+          }
+         }
         },
         "disabled": {
          "t": "optional",
@@ -10630,19 +11346,19 @@
        "t": "boolean"
       }
      },
-     "default": {
+     "limits": {
       "t": "catch",
       "inner": {
        "t": "optional",
        "inner": {
         "t": "enum",
         "values": [
-         "allow",
-         "deny"
+         "all",
+         "network"
         ]
        }
       },
-      "value": "deny"
+      "value": "all"
      },
      "excludedCommands": {
       "t": "optional",

@@ -181,12 +181,13 @@ fn holds_locks(path: &str) -> bool {
     restrictive().any(|(keys, _)| keys.len() > 1 && keys.join(".").starts_with(&prefix))
 }
 
-/// TS `iu`: the object under optional, deferred and pipe wrappers.
+/// TS `Cu`: the object under optional, deferred and pipe wrappers. A
+/// refined object is still a zod object.
 fn object_of(node: &Value) -> Option<&Value> {
     let mut node = node;
     loop {
         match node["t"].as_str() {
-            Some("optional") => node = &node["inner"],
+            Some("optional" | "check") => node = &node["inner"],
             Some("pipe") => node = &node["out"],
             Some("object") => return Some(node),
             _ => return None,
@@ -195,7 +196,7 @@ fn object_of(node: &Value) -> Option<&Value> {
 }
 
 /// Grants a block withholds while one of its restrictions is unreadable
-/// (TS `wI`): restrictions, grants, and whether a dropped entry counts.
+/// (TS `Iw`): restrictions, grants, and whether a dropped entry counts.
 fn withheld_grants(path: &str) -> Option<(&'static [&'static str], &'static [&'static str], bool)> {
     Some(match path {
         "permissions" => (
@@ -209,25 +210,18 @@ fn withheld_grants(path: &str) -> Option<(&'static [&'static str], &'static [&'s
             true,
         ),
         "sandbox.network" => (
-            &[
-                "deniedDomains",
-                "askRead",
-                "askWrite",
-                "denyRead",
-                "denyWrite",
-            ][..],
+            &["deniedDomains", "ask", "deny"][..],
             &[
                 "allowedDomains",
                 "allowLocalPorts",
                 "trustGitOverSsh",
-                "allowRead",
-                "allowWrite",
+                "allow",
             ][..],
             true,
         ),
         "sandbox.filesystem" => (
-            &["denyWrite", "denyRead"][..],
-            &["allowWrite", "allowRead"][..],
+            &["denyWrite", "denyRead", "deny"][..],
+            &["allowWrite", "allowRead", "allow"][..],
             true,
         ),
         _ => return None,
@@ -252,6 +246,7 @@ impl Cx<'_> {
                 let object = object_of(node).expect("sandbox object");
                 let opts = Opts {
                     skeleton_exclude: &["sandbox.enabled", "sandbox.failIfUnavailable"],
+                    skeleton_only_if_named: &["sandbox.network.covers"],
                     never_substitute: &["sandbox.failIfUnavailable"],
                 };
                 self.lock_object("sandbox", object, Some(value), &opts, node)
@@ -423,7 +418,7 @@ impl Cx<'_> {
         }
     }
 
-    /// TS `Vc`: an object holding locks. Each member parses on its own
+    /// TS `uu`: an object holding locks. Each member parses on its own
     /// (TS `LI`); an object that cannot be read reads as its locks'
     /// restrictive values.
     fn lock_object(
@@ -439,6 +434,8 @@ impl Cx<'_> {
             Some(Value::Null) => return Field::default(),
             Some(value) => value,
         };
+        // TS `s([_e])`: the value as written, as JSON text.
+        let written = serde_json::to_string(&[&input]).unwrap_or_default();
         let input = if input.is_object() {
             input
         } else {
@@ -459,6 +456,12 @@ impl Cx<'_> {
         let Some((mut out, mut members, synthesized_members)) = parsed else {
             let mut exclude: Vec<&str> = opts.skeleton_exclude.to_vec();
             exclude.extend(opts.never_substitute);
+            // A lock the written value does not name stays out (TS
+            // `skeletonOnlyIfNamed`).
+            exclude.extend(opts.skeleton_only_if_named.iter().filter(|path| {
+                let name = &path[path.rfind('.').map_or(0, |dot| dot + 1)..];
+                !written.contains(name)
+            }));
             let skeleton = lock_skeleton(path, object, &exclude);
             if skeleton.is_empty() {
                 return Field::default();
@@ -871,6 +874,7 @@ fn label_hash(label: &str) -> String {
 #[derive(Default)]
 struct Opts {
     skeleton_exclude: &'static [&'static str],
+    skeleton_only_if_named: &'static [&'static str],
     never_substitute: &'static [&'static str],
 }
 
@@ -1547,6 +1551,38 @@ fn object_of_slot(slot: &Value) -> Option<&Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unreadable_sandbox_reads_as_its_locks() {
+        // Expected values from TS 0.3.353's policy-tolerant parse (`ia`).
+        let sandbox = |value: Value| {
+            let doc = serde_json::json!({ "sandbox": value });
+            parse_managed_document(doc.as_object().cloned().unwrap(), "/tmp/x.json").settings
+                ["sandbox"]
+                .clone()
+        };
+        let network = json!({
+            "strictAllowlist": true,
+            "allowManagedDomainsOnly": true,
+            "allowAllUnixSockets": false,
+            "allowLocalBinding": false,
+        });
+        let unnamed = sandbox(json!([]));
+        assert_eq!(unnamed["network"], network);
+        // A refined block (`credentials`) still yields its locks.
+        assert_eq!(
+            unnamed["credentials"],
+            json!({
+                "preset": "standard",
+                "allowPlaintextInject": false,
+                "sigv4": {"streaming": "deny", "presigned": "deny", "sigv4a": "deny"},
+            })
+        );
+        // `covers` locks only when the written value names it.
+        let mut covered = network;
+        covered["covers"] = json!("everything");
+        assert_eq!(sandbox(json!("covers"))["network"], covered);
+    }
 
     #[test]
     fn a_git_url_wildcard_is_read_as_ts_does() {

@@ -39,6 +39,21 @@ pub(super) struct Schema {
     null_dropped: Vec<String>,
 }
 
+/// The keys honored only from managed settings that a file outside it
+/// refuses at parse (TS `$O`), or, with `anyone_else`, also every other
+/// non-admin source (TS `Xl`).
+pub(super) fn refused_at_parse(anyone_else: bool) -> impl Iterator<Item = &'static str> {
+    schema().doc["registry"]
+        .as_object()
+        .expect("registry")
+        .iter()
+        .filter(move |(_, entry)| match entry["refusedAtParse"].as_str() {
+            Some(who) => entry["from"] == "managed" && (!anyone_else || who == "anyone_else"),
+            None => false,
+        })
+        .map(|(key, _)| key.as_str())
+}
+
 pub(super) fn schema() -> &'static Schema {
     static SCHEMA: OnceLock<Schema> = OnceLock::new();
     SCHEMA.get_or_init(|| {
@@ -667,7 +682,7 @@ fn transform(node: &Value, input: Option<Value>, out: Option<&Value>) -> Parsed 
             if out.is_some_and(|schema| parse(schema, Some(v.clone())).is_ok()) {
                 v
             } else {
-                json!({"path": rule_hosts(&v), "when": "false"})
+                json!({"domain": rule_hosts(&v), "when": "false"})
             }
         }),
         "network-ask-deny-rule-fallback" => value.map(|v| {
@@ -675,7 +690,7 @@ fn transform(node: &Value, input: Option<Value>, out: Option<&Value>) -> Parsed 
                 v
             } else {
                 json!({
-                    "path": rule_hosts(&v),
+                    "domain": rule_hosts(&v),
                     "reason": "A network rule in settings can't be read, so it holds the whole site",
                     "yesLasts": "request",
                 })
@@ -781,7 +796,7 @@ const OBJECT_PROTOTYPE: [&str; 12] = [
     "toLocaleString",
 ];
 
-/// TS `x_`: the hosts an unreadable network rule names, or `*`.
+/// TS `Ld`: the hosts an unreadable network rule names, or `*`.
 fn rule_hosts(rule: &Value) -> Value {
     static HOST: OnceLock<regex::Regex> = OnceLock::new();
     let host = HOST.get_or_init(|| {
@@ -791,7 +806,7 @@ fn rule_hosts(rule: &Value) -> Value {
         .expect("regex")
     });
     let paths: Vec<Value> = match rule {
-        Value::Object(map) => match map.get("path") {
+        Value::Object(map) => match map.get("domain") {
             Some(Value::Array(items)) => items.clone(),
             Some(other) => vec![other.clone()],
             None => vec![Value::Null],
@@ -1660,14 +1675,315 @@ fn mcp_param_content(content: &str) -> bool {
         .is_some_and(|c| !c.is_whitespace())
 }
 
-// ---- sanitizers (TS `Fs`) --------------------------------------------------
+// ---- sandbox rules (TS `ka`) -----------------------------------------------
+
+/// TS `ka`: rewrite `sandbox.network.deny` domains and the
+/// `sandbox.filesystem` `allow` / `deny` rules to the keys the engine reads.
+pub(super) fn normalize_sandbox(doc: &mut JsonMap) {
+    normalize_sandbox_on(doc, cfg!(target_os = "macos"));
+}
+
+/// [`normalize_sandbox`] for macOS or another platform. Outside macOS the
+/// network rules count only as the domains a whole-site deny names.
+fn normalize_sandbox_on(doc: &mut JsonMap, macos: bool) {
+    let Some(Value::Object(sandbox)) = doc.get("sandbox") else {
+        return;
+    };
+    const RULES: [&str; 3] = ["allow", "ask", "deny"];
+    let network = match sandbox.get("network") {
+        Some(Value::Object(network))
+            if !macos && RULES.iter().any(|key| network.contains_key(*key)) =>
+        {
+            network
+        }
+        _ => {
+            let normalized = normalize_rules(sandbox);
+            doc.insert("sandbox".into(), Value::Object(normalized));
+            return;
+        }
+    };
+    let denied: Vec<Value> = match network.get("deny") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items.clone(),
+        Some(other) => vec![other.clone()],
+    }
+    .iter()
+    .flat_map(whole_site_hosts)
+    .flat_map(|host| deny_patterns(&host))
+    .map(Value::String)
+    .collect();
+    let mut rewritten: JsonMap = network
+        .iter()
+        .filter(|(key, _)| !RULES.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    if !denied.is_empty() {
+        rewritten.insert("deny".into(), Value::Array(denied));
+    }
+    let mut sandbox = sandbox.clone();
+    sandbox.insert("network".into(), Value::Object(rewritten));
+    let mut normalized = normalize_rules(&sandbox);
+    if let Some(Value::Object(network)) = normalized.get_mut("network") {
+        network.shift_remove("deny");
+    }
+    doc.insert("sandbox".into(), Value::Object(normalized));
+}
+
+/// TS `Md`.
+fn normalize_rules(sandbox: &JsonMap) -> JsonMap {
+    let mut out = split_rules(sandbox);
+    if let Some(Value::Object(files)) = out.get_mut("filesystem") {
+        let deny = sandbox
+            .get("filesystem")
+            .and_then(|f| f.get("deny"))
+            .cloned();
+        let only_deny: JsonMap = deny
+            .map(|deny| [("deny".to_string(), deny)].into_iter().collect())
+            .unwrap_or_default();
+        let read = split_rules(
+            &[("filesystem".to_string(), Value::Object(only_deny))]
+                .into_iter()
+                .collect(),
+        )
+        .get("filesystem")
+        .and_then(|f| f.get("denyRead"))
+        .cloned();
+        files.shift_remove("allow");
+        if let Some(read) = read {
+            let mut entries = match read {
+                Value::Array(items) => items,
+                other => vec![other],
+            };
+            match files.get("deny") {
+                Some(Value::Array(rest)) => entries.extend(rest.iter().cloned()),
+                Some(Value::Null) | None => {}
+                Some(other) => entries.push(other.clone()),
+            }
+            files.insert("deny".into(), Value::Array(entries));
+        }
+    }
+    if let Some(Value::Object(network)) = out.get_mut("network") {
+        if !network.get("allow").is_some_and(Value::is_array) {
+            network.shift_remove("allow");
+        }
+    }
+    out
+}
+
+/// TS `Ca`: whole-domain network denies move to `deniedDomains`; plain
+/// filesystem rules move to `allowWrite`, `denyRead` and `denyWrite`.
+fn split_rules(sandbox: &JsonMap) -> JsonMap {
+    let mut out = sandbox.clone();
+    if let Some(Value::Object(network)) = out.get_mut("network") {
+        if let Some(Value::Array(deny)) = network.get("deny").cloned() {
+            let domains: Vec<Value> = deny
+                .iter()
+                .filter_map(denied_domains)
+                .flatten()
+                .map(Value::String)
+                .collect();
+            if !domains.is_empty() || deny.is_empty() {
+                add_unique(network, "deniedDomains", domains);
+                let rest = deny
+                    .into_iter()
+                    .filter(|rule| denied_domains(rule).is_none());
+                set_or_remove(network, "deny", rest.collect());
+            }
+        }
+    }
+    if let Some(Value::Object(files)) = out.get_mut("filesystem") {
+        if let Some(Value::Array(allow)) = files.get("allow").cloned() {
+            let mut kept = Vec::new();
+            for rule in allow {
+                match path_rule(&rule) {
+                    Some(rule) if rule.plain && rule.access.is_none() => {
+                        add_unique(files, "allowWrite", rule.paths);
+                    }
+                    _ => kept.push(rule),
+                }
+            }
+            set_or_remove(files, "allow", kept);
+        }
+        if let Some(Value::Array(deny)) = files.get("deny").cloned() {
+            let mut kept = Vec::new();
+            for rule in deny {
+                let Some(parsed) = path_rule(&rule) else {
+                    kept.push(rule);
+                    continue;
+                };
+                if !parsed.plain || parsed.access != Some(&json!("write")) {
+                    add_unique(files, "denyRead", parsed.paths.clone());
+                }
+                add_unique(files, "denyWrite", parsed.paths);
+            }
+            set_or_remove(files, "deny", kept);
+        }
+    }
+    out
+}
+
+/// TS `Ra`: append `items` to the list at `key` (a lone value counts as a
+/// one-item list) without repeating a scalar.
+fn add_unique(map: &mut JsonMap, key: &str, items: Vec<Value>) {
+    let mut list = match map.get(key) {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(old)) => old.clone(),
+        Some(other) => vec![other.clone()],
+    };
+    for item in items {
+        list.push(item);
+    }
+    // JS `new Set`: scalars by value (`SameValueZero`), objects by identity,
+    // so two objects never merge.
+    let mut out: Vec<Value> = Vec::new();
+    for item in list {
+        let seen = out.iter().any(|v| match (v, &item) {
+            (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+            (Value::Object(_) | Value::Array(_), _) => false,
+            (a, b) => a == b,
+        });
+        if !seen {
+            out.push(item);
+        }
+    }
+    map.insert(key.into(), Value::Array(out));
+}
+
+/// TS `Id`.
+fn set_or_remove(map: &mut JsonMap, key: &str, items: Vec<Value>) {
+    if items.is_empty() {
+        map.shift_remove(key);
+    } else {
+        map.insert(key.into(), Value::Array(items));
+    }
+}
+
+/// TS `Of`'s reading of a filesystem rule.
+struct PathRule<'a> {
+    paths: Vec<Value>,
+    access: Option<&'a Value>,
+    /// No key besides `path` and `access`.
+    plain: bool,
+}
+
+/// TS `Of`: a path or `{path, access}`, its paths all strings.
+fn path_rule(rule: &Value) -> Option<PathRule<'_>> {
+    let (path, access, plain) = match rule {
+        Value::Object(map) => (
+            map.get("path"),
+            map.get("access"),
+            map.keys().all(|key| key == "path" || key == "access"),
+        ),
+        other => (Some(other), None, true),
+    };
+    Some(PathRule {
+        paths: string_list(path?)?,
+        access,
+        plain,
+    })
+}
+
+/// TS `Rf`: a string or a non-empty list of strings.
+fn string_list(value: &Value) -> Option<Vec<Value>> {
+    let items = match value {
+        Value::Array(items) => items.clone(),
+        other => vec![other.clone()],
+    };
+    (!items.is_empty() && items.iter().all(Value::is_string)).then_some(items)
+}
+
+/// TS `yf`: the domains a deny names, when it names whole domains only.
+fn denied_domains(rule: &Value) -> Option<Vec<String>> {
+    static DOMAIN: OnceLock<regex::Regex> = OnceLock::new();
+    let domain = DOMAIN.get_or_init(|| {
+        regex::Regex::new(r"^(?:\*|(?:\*[.:])?[A-Za-z0-9_.:\[\]-]*[A-Za-z0-9_.\]-])$")
+            .expect("regex")
+    });
+    let names = match rule {
+        Value::String(name) => vec![Value::String(name.clone())],
+        Value::Object(map) if map.len() == 1 && map.contains_key("domain") => {
+            string_list(&map["domain"])?
+        }
+        _ => return None,
+    };
+    names
+        .iter()
+        .map(|name| {
+            name.as_str()
+                .filter(|n| domain.is_match(n))
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+/// TS `Hd`: the hosts a network deny holds whole: a rule on the whole site,
+/// or every host an unreadable rule names.
+fn whole_site_hosts(rule: &Value) -> Vec<String> {
+    let node = &find(
+        &find(field("sandbox"), "object")["shape"]["network"],
+        "object",
+    )["shape"]["deny"];
+    let node = &find(node, "array")["items"]["out"];
+    let rule = if parse(node, Some(rule.clone())).is_ok() {
+        rule.clone()
+    } else {
+        json!({"domain": rule_hosts(rule)})
+    };
+    let Value::Object(map) = rule else {
+        return vec![js_string(&rule)];
+    };
+    let whole = match map.get("path") {
+        None => true,
+        Some(Value::Array(paths)) => paths.iter().any(|p| p == "/" || p == "/**"),
+        Some(path) => path == "/" || path == "/**",
+    };
+    let unless_empty = map
+        .get("unless")
+        .is_none_or(|u| u.as_array().is_some_and(Vec::is_empty));
+    if map.contains_key("access") || map.contains_key("when") || !unless_empty || !whole {
+        return Vec::new();
+    }
+    match map.get("domain") {
+        Some(Value::Array(hosts)) => hosts.iter().map(js_string).collect(),
+        Some(host) => vec![js_string(host)],
+        None => vec!["undefined".into()],
+    }
+}
+
+/// TS `Ud`: the patterns that deny `host` outside macOS, where a `*`
+/// counts only at the start of a name.
+fn deny_patterns(host: &str) -> Vec<String> {
+    let host = host.strip_suffix(":*").unwrap_or(host);
+    let host = host.trim_end_matches(['.', ':']);
+    let host = match host.rfind('*') {
+        Some(star) => {
+            let rest = &host[star + 1..];
+            let end = rest.find(['.', ':']).unwrap_or(rest.len());
+            format!("*{}", &rest[end..])
+        }
+        None => host.to_string(),
+    };
+    let host = if host.is_empty() {
+        "*".to_string()
+    } else {
+        host
+    };
+    match host.trim_start_matches('.') {
+        rest if rest.len() < host.len() && !rest.is_empty() => {
+            vec![rest.to_string(), format!("*.{rest}")]
+        }
+        _ => vec![host],
+    }
+}
+
+// ---- sanitizers (TS `Ws`) --------------------------------------------------
 
 /// Run the sanitizers in TS order; `false` when one reports a fatal error.
 /// `policy` is TS's `{policySource, skipMcpServerEntryFilter}` for a
 /// managed document: no list rewrites, unknown enum values read as their
 /// restrictive value, MCP entries left to the policy-tolerant schema.
 pub(super) fn sanitize(doc: &mut JsonMap, policy: bool) -> bool {
-    // TS `Yp`: an alias is renamed unless its canonical key is set.
+    // TS `hf`: an alias is renamed unless its canonical key is set.
     for (alias, canonical) in [
         ("additionalMarketplaces", "extraKnownMarketplaces"),
         ("allowedMarketplaces", "strictKnownMarketplaces"),
@@ -1679,7 +1995,9 @@ pub(super) fn sanitize(doc: &mut JsonMap, policy: bool) -> bool {
             doc.insert(canonical.into(), value);
         }
     }
-    // TS `EN`: a restrictive key set to null is left out.
+    // TS `UN` and `FN` only warn.
+    normalize_sandbox(doc);
+    // TS `mN`: a restrictive key set to null is left out.
     if doc.values().any(Value::is_null) {
         for key in &schema().null_dropped {
             if doc.get(key) == Some(&Value::Null) {
@@ -2164,8 +2482,8 @@ mod tests {
             Some(json!({"model": "m"}))
         );
         assert_eq!(
-            parse_doc(json!({"sandbox": {"default": "maybe"}})),
-            Some(json!({"sandbox": {"default": "deny"}}))
+            parse_doc(json!({"desktopMcpServersListScope": 5})),
+            Some(json!({"desktopMcpServersListScope": "all"}))
         );
     }
 
@@ -2291,17 +2609,25 @@ mod tests {
     fn schema_regexes_and_urls_follow_js() {
         assert!(parse_doc(json!({"quietHours": {"start": "22:00"}})).is_some());
         assert!(parse_doc(json!({"quietHours": {"start": "24:00"}})).is_none());
-        let rule = |path: &str| json!({"sandbox": {"network": {"allowRead": [path]}}});
+        let rule = |rule: Value| json!({"sandbox": {"network": {"allow": [rule]}}});
+        let fallback = |host: &str| rule(json!({"domain": [host], "when": "false"}));
+        let ok = json!({"domain": "example.com", "path": "/x"});
+        assert_eq!(parse_doc(rule(ok.clone())), Some(rule(ok)));
+        // A string rule names a domain only; one that is not reads as a rule
+        // that never applies to its host (TS `Ld`).
         assert_eq!(
-            parse_doc(rule("example.com/x")),
-            Some(rule("example.com/x"))
+            parse_doc(rule(json!("*.example.com"))),
+            Some(rule(json!("*.example.com")))
         );
         assert_eq!(
-            parse_doc(rule("https://example.com/x")),
-            Some(
-                json!({"sandbox": {"network": {"allowRead": [{"path": ["example.com"], "when": "false"}]}}})
-            )
+            parse_doc(rule(json!("example.com/x"))),
+            Some(fallback("example.com"))
         );
+        assert_eq!(
+            parse_doc(rule(json!("https://example.com/x"))),
+            Some(fallback("example.com"))
+        );
+        assert_eq!(parse_doc(rule(json!("exa mple.com"))), Some(fallback("*")));
         let hook =
             |url: &str| json!({"hooks": {"Stop": [{"hooks": [{"type": "http", "url": url}]}]}});
         assert_eq!(
@@ -2312,6 +2638,52 @@ mod tests {
         assert_eq!(
             parse_doc(hook("not a url")),
             Some(json!({"hooks": {"Stop": [{"hooks": []}]}}))
+        );
+    }
+
+    #[test]
+    fn sandbox_rules_normalize_to_the_keys_the_engine_reads() {
+        // Expected values from TS 0.3.353 `ka` with "macos" and "linux".
+        let doc = json!({"sandbox": {
+            "network": {
+                "deny": ["a.com", {"domain": "b.com", "path": "/x"}, "*.c.com", {"domain": "d*.e.com"}],
+                "allow": ["x.com"],
+                "deniedDomains": ["z.com"],
+            },
+            "filesystem": {
+                "allow": ["/a", {"path": "/b", "access": "read"}],
+                "deny": ["/r", {"path": "/w", "access": "write"}, {"path": "/v", "when": "x"}],
+            },
+        }});
+        let files = json!({
+            "allowWrite": ["/a"],
+            "denyRead": ["/r", "/v"],
+            "denyWrite": ["/r", "/w", "/v"],
+            "deny": ["/r", "/v"],
+        });
+        let normalized = |macos| {
+            let mut doc = doc.as_object().cloned().unwrap();
+            normalize_sandbox_on(&mut doc, macos);
+            Value::Object(doc)
+        };
+        assert_eq!(
+            normalized(true),
+            json!({"sandbox": {
+                "network": {
+                    "deny": [{"domain": "b.com", "path": "/x"}, {"domain": "d*.e.com"}],
+                    "allow": ["x.com"],
+                    "deniedDomains": ["z.com", "a.com", "*.c.com"],
+                },
+                "filesystem": files,
+            }})
+        );
+        // Elsewhere only whole-site denies hold, as domain patterns.
+        assert_eq!(
+            normalized(false),
+            json!({"sandbox": {
+                "network": {"deniedDomains": ["z.com", "a.com", "*.c.com", "*.e.com"]},
+                "filesystem": files,
+            }})
         );
     }
 

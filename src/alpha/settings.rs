@@ -228,7 +228,7 @@ pub(crate) async fn resolve_with(
         }
         read_paths.push(path.clone());
         if let Some(settings) = read_tier_file(&path, source) {
-            merge(&mut effective, &settings);
+            merge_source(&mut effective, source, &settings);
             found.push(ResolvedSettingsSource {
                 entry: ProvenanceEntry {
                     source,
@@ -261,7 +261,7 @@ pub(crate) async fn resolve_with(
     .await;
     if let Some(raw) = &policy.settings {
         let settings = move_top_level_default_mode(raw.clone());
-        merge(&mut effective, &settings);
+        merge_source(&mut effective, ResolvedSettingSource::Managed, &settings);
         if !settings.is_empty() {
             found.push(ResolvedSettingsSource {
                 entry: ProvenanceEntry {
@@ -302,13 +302,7 @@ pub(crate) async fn resolve_with(
         }
     }
 
-    let provenance = effective
-        .keys()
-        .filter_map(|key| {
-            let source = found.iter().rev().find(|s| s.settings.contains_key(key))?;
-            Some((key.clone(), source.entry.clone()))
-        })
-        .collect();
+    let provenance = provenance(&effective, &found);
     Ok(ResolvedSettings {
         effective,
         provenance,
@@ -357,15 +351,8 @@ fn read_tier_file(path: &Path, source: ResolvedSettingSource) -> Option<JsonMap>
     let FileRead::Loaded(mut settings) = read_settings_file(path) else {
         return None;
     };
-    // TS `SO`: keys honored only from managed settings.
-    for key in [
-        "managedMcpServers",
-        "isolation",
-        "attributionProjectPolicy",
-        "lockedEffortLevel",
-        "deniedModels",
-        "availableModelsMatch",
-    ] {
+    // TS `wR`: keys honored only from managed settings.
+    for key in super::schema::refused_at_parse(false) {
         settings.remove(key);
     }
     // TS `Qi`: the CLI's settings schema; a file that fails it does not load.
@@ -402,14 +389,16 @@ fn move_top_level_default_mode(mut settings: JsonMap) -> JsonMap {
     settings
 }
 
-/// TS `iv`: model allow-lists and the picker come from the policy tier
-/// whole, and `deniedModels` only from it.
+/// TS `Fx`: a key the registry marks `managedStandsAlone` (the model
+/// allow-lists and the picker) comes from the policy tier whole, and
+/// `deniedModels` only from it.
 fn apply_policy_model_keys(effective: &mut JsonMap, policy: Option<&JsonMap>) {
-    if let Some(policy) = policy {
-        for key in ["availableModels", "enforceAvailableModels", "modelPicker"] {
-            if let Some(value) = policy.get(key) {
-                effective.insert(key.into(), value.clone());
-            }
+    for (key, value) in policy.into_iter().flatten() {
+        if registry(key).is_some_and(|entry| {
+            entry.get("from") != Some(&"managed".into())
+                && entry.get("managedStandsAlone") == Some(&Value::Bool(true))
+        }) {
+            effective.insert(key.clone(), value.clone());
         }
     }
     match policy.and_then(|p| p.get("deniedModels")) {
@@ -487,7 +476,7 @@ fn remembered_checkout_local_files(home: &Path, cwd: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// TS `iL`: the deny-side part of a checkout root's local settings.
+/// TS `Hv`: the deny-side part of a checkout root's local settings.
 fn checkout_restrictions(settings: &JsonMap) -> Option<JsonMap> {
     let mut picked: JsonMap = ["permissions", "sandbox"]
         .iter()
@@ -501,6 +490,7 @@ fn checkout_restrictions(settings: &JsonMap) -> Option<JsonMap> {
             .get_mut("sandbox")
             .and_then(|s| s.get_mut("filesystem"))
         {
+            fs.remove("deny");
             fs.remove("denyRead");
         }
     }
@@ -622,10 +612,176 @@ fn checkout_marker(folder: &Path) -> String {
         .collect()
 }
 
+/// For each key of `effective`, the source it came from: TS `BO`, the last
+/// source the merge took the key from.
+fn provenance(
+    effective: &JsonMap,
+    found: &[ResolvedSettingsSource],
+) -> std::collections::HashMap<String, ProvenanceEntry> {
+    effective
+        .keys()
+        .filter_map(|key| {
+            let mut holder: Option<&ResolvedSettingsSource> = None;
+            for candidate in found {
+                let source = candidate.entry.source;
+                let settings = &candidate.settings;
+                let Some(value) = settings.get(key) else {
+                    continue;
+                };
+                if may_set(source, key)
+                    && (key != "sandbox" || sandbox_from(source, value).is_some())
+                    && !holder.is_some_and(|h| loosens(key, &h.settings, source, settings))
+                {
+                    holder = Some(candidate);
+                }
+            }
+            Some((key.clone(), holder?.entry.clone()))
+        })
+        .collect()
+}
+
+/// TS `_s`: a key's entry in the settings-key registry.
+fn registry(key: &str) -> Option<&'static JsonMap> {
+    super::schema::schema().doc["registry"]
+        .get(key)?
+        .as_object()
+}
+
+/// TS `bp` with `BL`: whether `source` may set `key`.
+fn may_set(source: ResolvedSettingSource, key: &str) -> bool {
+    use ResolvedSettingSource::{Flag, Managed, Project, User};
+    let Some(from) = registry(key).and_then(|entry| entry.get("from")?.as_str()) else {
+        return true;
+    };
+    match from {
+        "project" => true,
+        "local" => source != Project,
+        "user" => matches!(source, User | Flag | Managed),
+        "flag" => source == Flag,
+        _ => source == Managed,
+    }
+}
+
+/// TS `FO`: how strict a top-level key's value is (0 when not restrictive).
+fn strictness(key: &str, settings: &JsonMap) -> usize {
+    super::policy::restrictive_keys()
+        .into_iter()
+        .find(|(keys, _)| keys == &[key])
+        .and_then(|(_, values)| {
+            let value = settings.get(key)?;
+            let index = values.iter().position(|v| v == value)?;
+            Some(values.len() - index)
+        })
+        .unwrap_or(0)
+}
+
+/// TS `Tp`: `source` would loosen a key that merges to its strictest value.
+fn loosens(key: &str, held: &JsonMap, source: ResolvedSettingSource, settings: &JsonMap) -> bool {
+    let Some(entry) = registry(key).filter(|e| e.get("from") != Some(&"managed".into())) else {
+        return false;
+    };
+    (entry.get("merge") == Some(&"strictest".into())
+        || (entry.get("projectOnlyTightens") == Some(&Value::Bool(true))
+            && source == ResolvedSettingSource::Project))
+        && strictness(key, held) > strictness(key, settings)
+}
+
+/// TS `Jl` with `HO`: the part of a `sandbox` block `source` may set, or
+/// `None` when nothing is left.
+fn sandbox_from(source: ResolvedSettingSource, sandbox: &Value) -> Option<Value> {
+    // The schema only passes an object here.
+    let Value::Object(sandbox) = sandbox else {
+        return Some(sandbox.clone());
+    };
+    let rank = |from: &str| match from {
+        "project" => 0,
+        "user" => 1,
+        "flag" => 2,
+        _ => 3,
+    };
+    let source_rank = match source {
+        ResolvedSettingSource::Project | ResolvedSettingSource::Local => 0,
+        ResolvedSettingSource::User => 1,
+        ResolvedSettingSource::Flag => 2,
+        _ => 3,
+    };
+    let allowed = |path: &str, value: &Value| {
+        let Some(entry) = super::schema::schema().doc["sandboxRegistry"].get(path) else {
+            return true;
+        };
+        source_rank >= rank(entry["from"].as_str().unwrap_or("managed"))
+            || entry.get("projectMaySet").is_some_and(|v| v == value)
+    };
+    // lodash `pickBy` skips these keys.
+    let unsafe_key = |key: &str| ["__proto__", "constructor", "prototype"].contains(&key);
+    let mut out: JsonMap = sandbox
+        .iter()
+        .filter(|(key, value)| !unsafe_key(key) && allowed(key, value))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    for section in ["network", "filesystem", "credentials"] {
+        let Some(Value::Object(members)) = out.get(section) else {
+            continue;
+        };
+        let kept: JsonMap = members
+            .iter()
+            .filter(|(key, value)| !unsafe_key(key) && allowed(&format!("{section}.{key}"), value))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        if kept.is_empty() {
+            out.shift_remove(section);
+        } else {
+            out.insert(section.into(), Value::Object(kept));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// TS `vp`: merge one source's settings into `effective`, without the keys
+/// that source may not set or would loosen; a key merged whole replaces the
+/// earlier value.
+fn merge_source(effective: &mut JsonMap, source: ResolvedSettingSource, settings: &JsonMap) {
+    let mut taken = JsonMap::new();
+    for (key, value) in settings {
+        if !may_set(source, key)
+            || (effective.contains_key(key) && loosens(key, effective, source, settings))
+        {
+            continue;
+        }
+        if let Some(entry) = registry(key).filter(|e| e.get("from") != Some(&"managed".into())) {
+            if entry.get("merge") == Some(&"whole".into())
+                || (entry.get("managedStandsAlone") == Some(&Value::Bool(true))
+                    && source == ResolvedSettingSource::Managed)
+            {
+                effective.shift_remove(key);
+            }
+        }
+        taken.insert(key.clone(), value.clone());
+    }
+    if let Some(sandbox) = taken.get("sandbox").filter(|v| truthy(v)) {
+        match sandbox_from(source, sandbox) {
+            Some(sandbox) => taken.insert("sandbox".into(), sandbox),
+            None => taken.shift_remove("sandbox"),
+        };
+    }
+    merge(effective, &taken);
+}
+
+/// A truthy JS value.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => false,
+        Value::String(s) => !s.is_empty(),
+        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
+        _ => true,
+    }
+}
+
 /// Deep merge with the CLI's rule (lodash `mergeWith` plus its customizer):
 /// arrays concatenate without repeated scalars (`fallbackModel` is
-/// replaced), `modelPicker` is replaced, `extraKnownMarketplaces` and
-/// `managedMcpServers` merge one level deep, other objects merge
+/// replaced), `modelPicker` is replaced, `extraKnownMarketplaces`,
+/// `additionalMarketplaces` and `managedMcpServers` merge one level deep
+/// (TS `ur`), other objects merge
 /// recursively, anything else is replaced.
 pub(crate) fn merge(target: &mut JsonMap, source: &JsonMap) {
     for (key, value) in source {
@@ -641,7 +797,12 @@ pub(crate) fn merge(target: &mut JsonMap, source: &JsonMap) {
                 Value::Array(items)
             }
             (Some(Value::Object(old)), Value::Object(new))
-                if key == "extraKnownMarketplaces" || key == "managedMcpServers" =>
+                if [
+                    "extraKnownMarketplaces",
+                    "additionalMarketplaces",
+                    "managedMcpServers",
+                ]
+                .contains(&key.as_str()) =>
             {
                 let mut shallow = old.clone();
                 shallow.extend(new.clone());
@@ -796,6 +957,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_key_registry_decides_which_tier_sets_a_key_and_how() {
+        // Expected values from TS 0.3.353 `vp` and `BO` on the same files.
+        let fx = Fixture::new();
+        fx.write(
+            "home/.claude/settings.json",
+            r#"{"model":"user","disableArtifact":true,"fallbackModel":["a"],
+                "sandbox":{"network":{"strictAllowlist":true},"credentials":{"preset":"standard"}}}"#,
+        );
+        fx.write(
+            "repo/.claude/settings.json",
+            r#"{"model":"project","disableArtifact":false,"fallbackModel":["b"],
+                "sandbox":{"network":{"strictAllowlist":false,"allowedDomains":["p.com"]},
+                           "credentials":{"preset":"none"}}}"#,
+        );
+        fx.write(
+            "repo/.claude/settings.local.json",
+            r#"{"disableAllHooks":false,"sandbox":{"credentials":{"preset":"standard"}}}"#,
+        );
+        let resolved = fx.resolve(ResolveSettingsOptions::default()).await;
+        // A strictest key does not loosen, a whole key replaces, and a
+        // project may set a user-only sandbox key only to its strict value.
+        assert_eq!(
+            Value::Object(resolved.effective.clone()),
+            json!({
+                "model": "project",
+                "disableArtifact": true,
+                "sandbox": {
+                    "network": {"strictAllowlist": true, "allowedDomains": ["p.com"]},
+                    "credentials": {"preset": "standard"},
+                },
+                "fallbackModel": ["b"],
+                "disableAllHooks": false,
+            })
+        );
+        let source = |key: &str| resolved.provenance[key].source;
+        assert_eq!(source("model"), ResolvedSettingSource::Project);
+        assert_eq!(source("disableArtifact"), ResolvedSettingSource::User);
+        assert_eq!(source("sandbox"), ResolvedSettingSource::Local);
+        assert_eq!(source("fallbackModel"), ResolvedSettingSource::Project);
+    }
+
+    #[tokio::test]
     async fn a_file_that_is_not_a_json_object_is_skipped() {
         let fx = Fixture::new();
         fx.write("repo/.claude/settings.json", r#"{"model": "#);
@@ -832,7 +1035,8 @@ mod tests {
         fx.write(
             "repo/.claude/settings.local.json",
             r#"{"model":"root","permissions":{"deny":["Bash"],"allow":["Edit"]},
-                "sandbox":{"enabled":true,"network":{"allowedDomains":["a.com"]}}}"#,
+                "sandbox":{"enabled":true,"network":{"allowedDomains":["a.com"]},
+                           "filesystem":{"allowRead":["/r"],"deny":["/r",{"path":"/w","access":"write"}]}}}"#,
         );
         fx.write(
             "repo/sub/.claude/settings.local.json",
@@ -858,7 +1062,9 @@ mod tests {
         );
         assert_eq!(
             resolved.effective["sandbox"],
-            json!({"enabled": true, "autoAllowBashIfSandboxed": false})
+            // TS 0.3.353 `Hv`: beside an allowRead, the read denies stay out.
+            json!({"filesystem": {"denyWrite": ["/r", "/w"]}, "enabled": true,
+                   "autoAllowBashIfSandboxed": false})
         );
         assert!(!resolved.effective.contains_key("model"));
         // The checkout root's file is not a source of its own.
