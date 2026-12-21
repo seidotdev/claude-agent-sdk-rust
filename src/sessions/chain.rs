@@ -2298,6 +2298,8 @@ fn to_message(
         .then(|| file_refusal(row.get("toolResultFileRefusal")))
         .flatten();
     let refused = one.then(|| refused_by(row)).flatten();
+    let hook_lead = prop(prop(row.get("permissionDecision"), "hookFraming"), "lead")
+        .filter(|lead| lead.is_string());
     let fix = clean.then(|| remedy(row.get("toolResultRemedy"))).flatten();
     let write_kind = clean
         .then(|| one_of(row.get("toolResultWriteKind"), &["create", "update"]))
@@ -2340,6 +2342,9 @@ fn to_message(
                 }
                 if let Some(v) = refused {
                     m.insert("refused_by".into(), v.into());
+                }
+                if let (Some("hook"), Some(lead)) = (refused, hook_lead) {
+                    m.insert("hook_framing".into(), serde_json::json!({ "lead": lead }));
                 }
                 if let Some(v) = &fix {
                     m.insert("remedy".into(), v.clone());
@@ -2411,6 +2416,14 @@ fn to_message(
         if blocks.len() == 1 {
             extra.insert("names_plan_file".into(), plan.into());
         }
+    }
+    if is(row, "type", "assistant")
+        && prop(row.get("apiErrorParams"), "context_full") == Some(&Value::from("fully_compacted"))
+    {
+        extra.insert(
+            "api_error_params".into(),
+            serde_json::json!({"context_full": "fully_compacted"}),
+        );
     }
     let mut flag = |key: &str, on: bool| {
         if on {

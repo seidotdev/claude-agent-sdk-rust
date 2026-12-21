@@ -651,6 +651,7 @@ pub(crate) struct ForkSource {
     replacements: Vec<Value>,
     relocated_cwd: Option<String>,
     history_suppressed: bool,
+    ended_sessions: Option<HashSet<Key>>,
     chat_marked: Option<Entry>,
     atis_latch: Option<String>,
     held_to_connectors: bool,
@@ -899,6 +900,13 @@ impl ForkSource {
         match ty {
             "history-suppression" => self.history_suppressed = true,
             "curious-sprout" => self.chat_marked = Some(chat_mark(self.chat_marked.take(), e)),
+            "ended-by-model" => {
+                if let Some(key) = Key::of(e.get("sessionId")) {
+                    self.ended_sessions
+                        .get_or_insert_with(HashSet::new)
+                        .insert(key);
+                }
+            }
             "atis-latch" if own => {
                 if let Some(atis) =
                     s(e, "atis").filter(|a| a.bytes().all(|b| (0x21..=0x7e).contains(&b)))
@@ -1483,9 +1491,13 @@ fn assigned(value: Option<&Value>, key: &str, id: Value) -> Value {
     Value::Object(out)
 }
 
-/// TS `OY`: the session an assistant row's request was made in.
+/// TS `OY`: the session an assistant row's request was made in (also on
+/// a `session_cron_carry` attachment that carries calls).
 fn request_session(row: &Entry) -> Option<Value> {
-    if !is(row, "type", "assistant") {
+    let attachment = row.get("attachment");
+    let carry = prop(attachment, "type") == Some(&Value::from("session_cron_carry"))
+        && prop(attachment, "forCalls") == Some(&Value::Bool(true));
+    if !is(row, "type", "assistant") && !carry {
         return None;
     }
     let forked = row
@@ -1653,6 +1665,19 @@ pub(crate) fn build_fork_entries(
         let mut line = spread(obj(json!({"type": "api-request-route"})), &route);
         line.insert("sessionId".into(), p.clone().into());
         g.push(line);
+    }
+    // TS: the rows from the last root on; with no root, the last row.
+    let root = written
+        .iter()
+        .rposition(|h| !truthy(h.parent()))
+        .unwrap_or(written.len() - 1);
+    if let Some(ended) = &source.ended_sessions {
+        if written[root..]
+            .iter()
+            .any(|h| Key::of(h.e.get("sessionId")).is_some_and(|k| ended.contains(&k)))
+        {
+            g.push(obj(json!({"type": "ended-by-model", "sessionId": p})));
+        }
     }
 
     let last = written.len() - 1;
