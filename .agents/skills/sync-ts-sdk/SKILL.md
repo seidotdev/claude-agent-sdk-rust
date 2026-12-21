@@ -19,6 +19,12 @@ its Rust item, status and test. `DECISIONS.md` holds the binding calls; read it 
 A run is unattended (a daily Paseo schedule on mac-mini-m6). Everything you write is in English:
 code, comments, docs, commit messages, PR text.
 
+Do every step yourself, in this one turn, until the section 6 report. Start no background agents,
+subagents, worktree agents or detached commands, and never end a turn to wait for one: a schedule
+run ends with your final message, and Paseo then archives it and kills whatever is still running.
+On 2026-12-20 and 2026-12-21 runs handed the port to worktree agents and ended; the agents died,
+and a half-done sync was reported as a success. A long port is slow, not a reason to delegate.
+
 ## 1. Detect drift
 
 ```bash
@@ -49,7 +55,9 @@ gh pr list --state open --search "head:sync/"
 - An open PR whose head branch starts with `sync/`: comment on it with the new versions and stop,
   so syncs never stack.
 - `DRIFT`: continue on a branch `sync/ts-<latest>` (or `sync/claude-codes-<latest>` when only
-  `claude-codes` moved).
+  `claude-codes` moved). If that branch already exists locally with no PR, an earlier run stopped
+  partway: check it out, read its commits (`git log main..`), and carry on from there instead of
+  starting over.
 
 Drift is detected by package version, not by a `sdk.d.ts` diff: a new TS version whose `sdk.d.ts`
 is unchanged still runs every step, since the bundle logic that `src/alpha` ports by hand can
@@ -260,6 +268,9 @@ rm -rf "$d" "$a" "$t"   # step 2 package, step 3 acorn, step 4 CLI
 Your final message is the Paseo task report. A schedule run shows as succeeded whenever the agent
 finishes, so the outcome lives in the report's first line, exactly one of:
 
+- `RESULT: FAILED — incomplete: <what is left>`: the run stopped before its PR was opened, or
+  before a PR it should have merged was merged, for any reason (an error, a limit, running out of
+  time). Name the branch and its last commit, so the next run carries on from it.
 - `RESULT: FAILED — main CI <RED …|MISSING|TIMEOUT> on <merged sha>: <run url>`: the merge
   landed but main's CI on that commit is not green. Also `RESULT: FAILED — publish of v<version>:
   <run url>` when the release did not reach crates.io.
