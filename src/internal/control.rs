@@ -879,6 +879,8 @@ async fn answer_can_use_tool(
         ask_only_false_cause: string_field(request, "ask_only_false_cause"),
         turn_in_own_words: flag("server_policy_ask_only") && flag("turn_in_own_words"),
         non_blocking: flag("non_blocking"),
+        prompt_question: string_field(request, "prompt_question"),
+        prompt_detail: string_field(request, "prompt_detail"),
         managed_rules_only: flag("managed_rules_only"),
         no_sandbox: flag("no_sandbox"),
         protected_file: string_field(request, "protected_file"),

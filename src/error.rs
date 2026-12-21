@@ -73,14 +73,16 @@ pub enum ClaudeSDKError {
     },
 
     /// A JS `TypeError` TS throws (a result's malformed `errors`, a
-    /// control item in a prompt stream). `resume_failed` is TS's
-    /// `resumeFailed`, which `setError` puts on the error that ends a
-    /// session after a `result` with `resume_failed: true`.
+    /// control item in a prompt stream). `resume_failed` and
+    /// `session_stopped` are TS's `resumeFailed` and `sessionStopped`, which
+    /// `setError` puts on the error that ends a session after a `result`
+    /// with `resume_failed: true` or `session_stopped: true`.
     #[error("{message}")]
     #[non_exhaustive]
     TypeError {
         message: String,
         resume_failed: bool,
+        session_stopped: bool,
     },
 
     #[error("{0}")]
@@ -137,11 +139,26 @@ impl ClaudeSDKError {
         }
     }
 
+    /// TS `sessionStopped` of the error that ended a session: the last
+    /// `result` before it carried `session_stopped: true`. Carried by
+    /// process, result and `TypeError` errors.
+    pub fn session_stopped(&self) -> bool {
+        match self {
+            ClaudeSDKError::Process(err) => err.session_stopped,
+            ClaudeSDKError::Result(err) => err.session_stopped,
+            ClaudeSDKError::TypeError {
+                session_stopped, ..
+            } => *session_stopped,
+            _ => false,
+        }
+    }
+
     /// TS `TypeError(message)`.
     pub(crate) fn type_error(message: impl Into<String>) -> Self {
         ClaudeSDKError::TypeError {
             message: message.into(),
             resume_failed: false,
+            session_stopped: false,
         }
     }
 
@@ -405,6 +422,9 @@ pub struct ProcessError {
     /// TS `resumeFailed`: the last `result` before the failure carried
     /// `resume_failed: true`.
     pub resume_failed: bool,
+    /// TS `sessionStopped`: the last `result` before the failure carried
+    /// `session_stopped: true`.
+    pub session_stopped: bool,
     /// For the CLI's exit: `telemetry_message` `"Claude Code process exited
     /// with code {n}"` (`error_class` `process_exited_nonzero`) or `"Claude
     /// Code process terminated by signal {signal}"`
@@ -432,6 +452,7 @@ impl ProcessError {
             stderr: stderr.into(),
             signal: None,
             resume_failed: false,
+            session_stopped: false,
             metadata: None,
         }
     }
@@ -588,6 +609,8 @@ pub struct ResultError {
     pub startup_failure_label_length: Option<serde_json::Value>,
     /// TS `resumeFailed`: the last result carried `resume_failed: true`.
     pub resume_failed: bool,
+    /// TS `sessionStopped`: the last result carried `session_stopped: true`.
+    pub session_stopped: bool,
     /// `telemetry_message` `"Claude Code returned an error result"` and
     /// `error_class` `"error_result"` when it ended a session.
     pub metadata: Option<Box<ErrorMetadata>>,
@@ -629,6 +652,7 @@ impl ResultError {
             startup_failure_reason: string("startup_failure_reason").filter(|_| is_error),
             startup_failure_label_length: data.get("startup_failure_label_length").cloned(),
             resume_failed: data.get("resume_failed") == Some(&serde_json::Value::Bool(true)),
+            session_stopped: data.get("session_stopped") == Some(&serde_json::Value::Bool(true)),
             metadata: None,
             data,
         }
@@ -643,7 +667,8 @@ struct RecordedErrorResult {
 }
 
 /// TS `ph.readMessages`' error-result bookkeeping (`lastErrorResult`,
-/// `errorBeforeModelLessTurns`, `modelLessTurnEnded`, `resumeFailed`, the
+/// `errorBeforeModelLessTurns`, `modelLessTurnEnded`, `resumeFailed`,
+/// `sessionStopped`, the
 /// startup-failure fields), so the error that ends the reader can be
 /// replaced by a [`ResultError`].
 ///
@@ -655,6 +680,7 @@ pub(crate) struct ErrorResultTracker {
     startup_failure_reason: Option<String>,
     startup_failure_label_length: Option<serde_json::Value>,
     resume_failed: bool,
+    session_stopped: bool,
     model_less_turn_ended: bool,
     error_before_model_less_turns: Option<RecordedErrorResult>,
 }
@@ -718,6 +744,8 @@ impl ErrorResultTracker {
                 message.get("startup_failure_label_length").cloned();
             self.resume_failed =
                 message.get("resume_failed") == Some(&serde_json::Value::Bool(true));
+            self.session_stopped =
+                message.get("session_stopped") == Some(&serde_json::Value::Bool(true));
             self.model_less_turn_ended = subtype_is("success")
                 && !is_error
                 && message.get("num_turns").and_then(|v| v.as_f64()) == Some(0.0)
@@ -757,7 +785,7 @@ impl ErrorResultTracker {
     /// TS `ph.readMessages`' catch and `setError`: with a recorded error
     /// result (the last one, or the one before model-less turns), any error
     /// becomes a [`ClaudeSDKError::Result`] with TS's `_n` fields; then the
-    /// error gets `resume_failed`.
+    /// error gets `resume_failed` and `session_stopped`.
     pub(crate) fn replace(&self, error: ClaudeSDKError) -> ClaudeSDKError {
         let recorded = self.last_error_result.as_ref().or(self
             .error_before_model_less_turns
@@ -773,6 +801,7 @@ impl ErrorResultTracker {
                 result.startup_failure_reason = self.startup_failure_reason.clone();
                 result.startup_failure_label_length = self.startup_failure_label_length.clone();
                 result.resume_failed = false;
+                result.session_stopped = false;
                 result.metadata =
                     ErrorMetadata::new("Claude Code returned an error result", "error_result")
                         .boxed();
@@ -780,20 +809,25 @@ impl ErrorResultTracker {
             }
             None => error,
         };
-        self.mark_resume_failed(error)
+        self.mark(error)
     }
 
-    /// TS `setError`'s `Object.assign(e, { resumeFailed: true })`, on the
-    /// error shapes that carry it.
-    pub(crate) fn mark_resume_failed(&self, mut error: ClaudeSDKError) -> ClaudeSDKError {
-        if self.resume_failed {
-            match &mut error {
-                ClaudeSDKError::Process(err) => err.resume_failed = true,
-                ClaudeSDKError::Result(err) => err.resume_failed = true,
-                ClaudeSDKError::TypeError { resume_failed, .. } => *resume_failed = true,
-                _ => {}
-            }
-        }
+    /// TS `setError`'s `Object.assign(e, { resumeFailed: true })` and
+    /// `Object.assign(e, { sessionStopped: true })`, on the error shapes
+    /// that carry them.
+    pub(crate) fn mark(&self, mut error: ClaudeSDKError) -> ClaudeSDKError {
+        let (resume_failed, session_stopped) = match &mut error {
+            ClaudeSDKError::Process(err) => (&mut err.resume_failed, &mut err.session_stopped),
+            ClaudeSDKError::Result(err) => (&mut err.resume_failed, &mut err.session_stopped),
+            ClaudeSDKError::TypeError {
+                resume_failed,
+                session_stopped,
+                ..
+            } => (resume_failed, session_stopped),
+            _ => return error,
+        };
+        *resume_failed |= self.resume_failed;
+        *session_stopped |= self.session_stopped;
         error
     }
 }
@@ -992,7 +1026,8 @@ mod tests {
             json!({"type": "result", "subtype": "success", "is_error": true,
             "result": " API Error: 529 ", "api_error": {"type": "overloaded"},
             "api_error_code": null, "startup_failure_reason": "x",
-            "startup_failure_label_length": 3, "resume_failed": true}),
+            "startup_failure_label_length": 3, "resume_failed": true,
+            "session_stopped": true}),
         ];
         let ClaudeSDKError::Result(err) = ended(&frames, exit_1()) else {
             panic!("expected ResultError");
@@ -1005,15 +1040,23 @@ mod tests {
         assert_eq!(err.api_error_code, Some(serde_json::Value::Null));
         assert_eq!(err.startup_failure_reason.as_deref(), Some("x"));
         assert_eq!(err.startup_failure_label_length, Some(json!(3)));
-        assert!(err.resume_failed);
+        assert!(err.resume_failed && err.session_stopped);
 
         // Blank `errors`: no error result, but the exit error is marked.
         let frames = [json!({"type": "result", "subtype": "error_max_turns",
             "is_error": true, "errors": ["  "], "resume_failed": true})];
         match ended(&frames, exit_1()) {
-            ClaudeSDKError::Process(err) => assert!(err.resume_failed),
+            ClaudeSDKError::Process(err) => assert!(err.resume_failed && !err.session_stopped),
             other => panic!("expected ProcessError, got {other:?}"),
         }
+        // Only `true` marks it; the last result decides.
+        let stopped = json!({"type": "result", "subtype": "success",
+            "is_error": false, "num_turns": 1, "result": "ok", "session_stopped": true});
+        let error = ended(std::slice::from_ref(&stopped), exit_1());
+        assert!(error.session_stopped() && !error.resume_failed());
+        let mut not_true = stopped.clone();
+        not_true["session_stopped"] = json!("true");
+        assert!(!ended(&[stopped, not_true], exit_1()).session_stopped());
     }
 
     #[test]

@@ -704,7 +704,8 @@ hook_input! {
         agent_type: String,
     } ? {
         /// Text content of the subagent's last assistant message before
-        /// stopping.
+        /// stopping. If the subagent ended by reporting through a tool, this
+        /// is that report instead, as a JSON string for structured output.
         last_assistant_message: String,
         /// In-flight background work, scoped to the parent session.
         background_tasks: Vec<BackgroundTaskSummary>,

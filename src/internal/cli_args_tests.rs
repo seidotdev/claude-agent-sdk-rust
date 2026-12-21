@@ -275,7 +275,7 @@ fn session_store_keeps_continue_off_argv() {
     assert_eq!(flags, ["--session-mirror"]);
 }
 
-// Expected settings: TS `EO` traced by hand on the same inputs.
+// Expected settings: TS `EO` (0.3.353) run in node on the same inputs.
 #[test]
 fn sandbox_merge_matches_ts() {
     let merged = |settings: &str, sandbox_value: serde_json::Value| {
