@@ -12,7 +12,33 @@ semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 Parity with `@anthropic-ai/claude-agent-sdk` 0.3.353 (`TS_SDK_PARITY_VERSION`).
 
+### Added
+
+- `ClaudeSDKError::session_stopped()` and `session_stopped` on `ProcessError`,
+  `ResultError` and `ClaudeSDKError::TypeError`: set when the last `result` before the
+  error carried `session_stopped: true` (TS `sessionStopped`).
+- `ToolPermissionContext::prompt_question` and `prompt_detail`: the `can_use_tool`
+  request's `prompt_question` and `prompt_detail`, when strings.
+
 ### Changed
+
+- `fork_session` marks the fork `ended-by-model` when the last conversation it copies was
+  ended by the model, and keeps `requestSessionId` on scheduled-task carry attachments
+  that hold calls, as TS 0.3.353.
+- `get_session_messages` returns `tool_result_meta[].hook_framing` for a call a hook
+  refused, and `api_error_params` on an assistant message whose context was fully
+  compacted.
+- `list_subagents` and the subagent readers no longer treat aside chat histories as
+  subagents.
+- `unstable-alpha`: `resolve_settings` merges tiers under the CLI's 0.3.353 settings-key
+  registry. A tier can no longer set keys reserved to a higher source, a strictest key
+  (such as `disableArtifact`) cannot be loosened by a later tier, whole keys (such as
+  `fallbackModel`) replace the earlier value, and a project's `sandbox` keeps only the
+  members a project may set. Provenance follows the same rules.
+- `unstable-alpha`: `resolve_settings` normalizes sandbox network and filesystem
+  `allow`/`ask`/`deny` rules into the keys the engine reads, and an unreadable managed
+  `sandbox` again reads as its `credentials` locks (and as `network.covers` only when the
+  value names it).
 
 - **Breaking:** the sandbox settings follow the 0.3.353 keys. `SandboxSettings::default`
   is now `limits` (`SandboxLimits::All` / `Network`); `SandboxNetworkConfig::applies_to`

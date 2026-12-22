@@ -1,50 +1,50 @@
 {
- "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.352",
+ "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.353",
  "entries": [
   {
    "label": "LL (0.3.350)",
    "rust": "src/alpha/settings.rs::resolve_with",
-   "ts": "uv",
+   "ts": "ux",
    "anchor": [
     ",helper:void 0},!1).find"
    ],
    "fingerprint": "727ec1767b8597a8",
-   "deep": "3ff3160677bfebc4"
+   "deep": "144d853057e5d78a"
   },
   {
    "label": "SO (0.3.350) / $O",
-   "rust": "src/alpha/settings.rs::read_tier_file, src/alpha/schema.rs::refine",
-   "ts": "$O",
+   "rust": "src/alpha/settings.rs::read_tier_file, src/alpha/schema.rs::refine, src/alpha/schema.rs::refused_at_parse",
+   "ts": "wR",
    "anchor": [
     "\" is only honored from managed settings and was ignored here."
    ],
-   "fingerprint": "01293a1088365c9d",
-   "deep": "7085b53c5a23639d"
+   "fingerprint": "b27db66c12b11733",
+   "deep": "3ee9c3749a24fb5d"
   },
   {
    "label": "Qi",
    "rust": "src/alpha/settings.rs::read_tier_file, src/alpha/schema.rs::parse_settings_document",
-   "ts": "Qi",
+   "ts": "ia",
    "anchor": [
     "()===\"\")return{settings:"
    ],
-   "fingerprint": "068c37cfec8e3063",
-   "deep": "0b7f310559c68a92"
+   "fingerprint": "bc47594e062b807e",
+   "deep": "9e2dc49ab32266ac"
   },
   {
    "label": "xi (0.3.350)",
    "rust": "src/alpha/settings.rs::move_top_level_default_mode",
-   "ts": "qi",
+   "ts": "sa",
    "anchor": [
     ".permissions,defaultMode"
    ],
    "fingerprint": "8e0173c921c766c0",
-   "deep": "4aff1af5a93c22ea"
+   "deep": "fcb7ebb596b6ce34"
   },
   {
    "label": "Ay (0.3.350)",
    "rust": "src/alpha/settings.rs::move_top_level_default_mode",
-   "ts": "tO",
+   "ts": "UO",
    "anchor": [
     "?.defaultMode===void 0&&"
    ],
@@ -54,27 +54,27 @@
   {
    "label": "iv (0.3.350)",
    "rust": "src/alpha/settings.rs::apply_policy_model_keys",
-   "ts": "Hv",
+   "ts": "Fx",
    "anchor": [
-    ".availableModels=[..."
+    ".deniedModels=[..."
    ],
-   "fingerprint": "bdc03a93768151b2",
-   "deep": "96c0b50750009379"
+   "fingerprint": "2aaa3fb4a43325de",
+   "deep": "9bde0762493c1524"
   },
   {
    "label": "sL (0.3.350)",
    "rust": "src/alpha/settings.rs::remembered_checkout_local_files",
-   "ts": "Uk",
+   "ts": "Uv",
    "anchor": [
     ");return[...new Map([..."
    ],
    "fingerprint": "2431ee1bace1910e",
-   "deep": "30ced9a5a9748e66"
+   "deep": "1f5f07757ba8e626"
   },
   {
    "label": "Aw (0.3.350)",
    "rust": "src/alpha/settings.rs::remembered_checkout_local_files",
-   "ts": "UL",
+   "ts": "LL",
    "anchor": [
     ".name))}catch("
    ],
@@ -84,17 +84,17 @@
   {
    "label": "iL (0.3.350)",
    "rust": "src/alpha/settings.rs::checkout_restrictions",
-   "ts": "Hk",
+   "ts": "Hv",
    "anchor": [
     "[\"permissions\",\"sandbox\""
    ],
-   "fingerprint": "09fd23caf7a54e07",
-   "deep": "aacce575baeae04d"
+   "fingerprint": "c7c46b88a3db126d",
+   "deep": "d3f8471e9252b034"
   },
   {
    "label": "Qu",
    "rust": "src/alpha/settings.rs::checkout_marker",
-   "ts": "Qu",
+   "ts": "Sp",
    "anchor": [
     "\"settings-checkout\""
    ],
@@ -104,7 +104,7 @@
   {
    "label": "VO / AO (0.3.350)",
    "rust": "src/alpha/policy.rs::restrictive_credentials, src/alpha/policy.rs::suppressor_pairs",
-   "ts": "VO",
+   "ts": "vR",
    "anchor": [
     {
      "ref": "IO"
@@ -116,27 +116,27 @@
   {
    "label": "sd",
    "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::read_plists",
-   "ts": "sd",
+   "ts": "md",
    "anchor": [
     "\"a person writes this plist\""
    ],
    "fingerprint": "6df10f541ef316a6",
-   "deep": "6fe17b68f9b16ec9"
+   "deep": "7cd659e6a8105acd"
   },
   {
    "label": "lu",
    "rust": "src/alpha/managed.rs, src/alpha/managed.rs::parse_managed_document",
-   "ts": "lu",
+   "ts": "Tu",
    "anchor": [
     "\"sandbox.credentials.awsPairs\""
    ],
-   "fingerprint": "9e3abcce34d04478",
-   "deep": "365abdc1d6304cae"
+   "fingerprint": "738cc2f102679878",
+   "deep": "0ec1c5edf1bbe0fe"
   },
   {
    "label": "bl",
    "rust": "src/alpha/policy.rs::read_plists",
-   "ts": "bl",
+   "ts": "Ul",
    "anchor": [
     "\"EACCES: access denied\""
    ],
@@ -146,17 +146,17 @@
   {
    "label": "Bl (0.3.350)",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "od",
+   "ts": "fd",
    "anchor": [
     "\"permissions.disableAutoMode\""
    ],
    "fingerprint": "4f46c67e550c281d",
-   "deep": "9a326fbf9ae831d5"
+   "deep": "a1d1c4bccad1770c"
   },
   {
    "label": "No (0.3.350) / qo",
    "rust": "src/alpha/policy.rs::NOT_CONTENT, src/alpha/managed.rs::NOT_CONTENT",
-   "ts": "qo",
+   "ts": "ar",
    "anchor": [
     "[\"managedSourcesBehavior\",\"wslInheritsWindowsSettings\"]"
    ],
@@ -166,7 +166,7 @@
   {
    "label": "Ur (0.3.350)",
    "rust": "src/alpha/policy.rs::ALLOW_LISTS",
-   "ts": "ps",
+   "ts": "Ss",
    "anchor": [
     "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedProviders\"]"
    ],
@@ -176,7 +176,7 @@
   {
    "label": "_p (0.3.350)",
    "rust": "src/alpha/policy.rs::OFF_WHEN_TRUE",
-   "ts": "Tp",
+   "ts": "Xp",
    "anchor": [
     "[\"disableRemoteControl\",\"disableAgentView\",\"disableWorkflows\",\"disableArtifact\"]"
    ],
@@ -186,7 +186,7 @@
   {
    "label": "Ep (0.3.350)",
    "rust": "src/alpha/policy.rs::OFF_WHEN_TRUE",
-   "ts": "Pp",
+   "ts": "Zp",
    "anchor": [
     "[\"enableWorkflows\",\"enableArtifact\"]"
    ],
@@ -196,7 +196,7 @@
   {
    "label": "Dp",
    "rust": "src/alpha/policy.rs::HELD_LISTS",
-   "ts": "Dp",
+   "ts": "ef",
    "anchor": [
     "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedChannelPlugins\",\"allowedProviders\",\"allowedMarketplaces\",\"allowedHttpHookUrls\",\"httpHookAllowedEnvVars\"]"
    ],
@@ -205,18 +205,18 @@
   },
   {
    "label": "xl (0.3.350)",
-   "rust": "src/alpha/policy.rs::ADMIN_ONLY",
-   "ts": "ql",
+   "rust": "src/alpha/schema.rs::refused_at_parse, src/alpha/policy.rs::strip_user_registry_document",
+   "ts": "Xl",
    "anchor": [
-    "\"attributionProjectPolicy\""
+    "refusedAtParse===\"anyone_else\""
    ],
-   "fingerprint": "378b9bd3c10e0c2e",
-   "deep": "d364ddf9cd23cf00"
+   "fingerprint": "7330492b140382e6",
+   "deep": "c5ec78e169fb947e"
   },
   {
    "label": "Sm (0.3.350)",
    "rust": "src/alpha/policy.rs::OVERRIDE_IGNORED",
-   "ts": "wS",
+   "ts": "_h",
    "anchor": [
     "[\"cleanupPeriodDays\",\"desktopSessionCleanupPeriodDays\",\"enabledPlugins\",\"prependPlugins\",\"appendPlugins\",\"extraKnownMarketplaces\",\"additionalMarketplaces\",\"syncClaudeAiSkills\",\"syncClaudeAiPlugins\"]"
    ],
@@ -226,7 +226,7 @@
   {
    "label": "Fr",
    "rust": "src/alpha/policy.rs::WslRoots",
-   "ts": "Fr",
+   "ts": "zr",
    "anchor": [
     "\"/mnt/c/Windows/System32/reg.exe\""
    ],
@@ -236,7 +236,7 @@
   {
    "label": "co",
    "rust": "src/alpha/policy.rs::WslRoots",
-   "ts": "co",
+   "ts": "Po",
    "anchor": [
     "\"/mnt/c/Program Files/ClaudeCode\""
    ],
@@ -246,7 +246,7 @@
   {
    "label": "Qp (0.3.350)",
    "rust": "src/alpha/policy.rs::system",
-   "ts": "DS",
+   "ts": "mh",
    "anchor": [
     "/[/\\x00-\\x1f\\x7f]/"
    ],
@@ -256,7 +256,7 @@
   {
    "label": "zr",
    "rust": "src/alpha/policy.rs::reads_windows_policy, src/alpha/policy.rs::resolve_policy_with",
-   "ts": "zr",
+   "ts": "$r",
    "anchor": [
     "(\"/proc/version\",\"utf8\")"
    ],
@@ -266,7 +266,7 @@
   {
    "label": "Ou",
    "rust": "src/alpha/policy.rs::reads_windows_policy",
-   "ts": "Ou",
+   "ts": "Bu",
    "anchor": [
     ".isCoworkCloud===void 0)"
    ],
@@ -276,7 +276,7 @@
   {
    "label": "ai",
    "rust": "src/alpha/policy.rs::COWORK_ENTRYPOINTS",
-   "ts": "ai",
+   "ts": "mi",
    "anchor": [
     "[\"remote_cowork\",\"remote_cowork_trigger\"]"
    ],
@@ -286,7 +286,7 @@
   {
    "label": "jr (0.3.350)",
    "rust": "src/alpha/policy.rs::has_content",
-   "ts": "gs",
+   "ts": "ys",
    "anchor": [
     {
      "ref": "No (0.3.350) / qo"
@@ -299,7 +299,7 @@
   {
    "label": "hr (0.3.350) / as",
    "rust": "src/alpha/policy.rs::all_empty, src/alpha/managed.rs::all_empty",
-   "ts": "as",
+   "ts": "cs",
    "anchor": [
     ")&&Object.values(",
     "){return"
@@ -310,7 +310,7 @@
   {
    "label": "Ys",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "Ys",
+   "ts": "ti",
    "anchor": [
     {
      "ref": "FO"
@@ -318,12 +318,12 @@
     "))}"
    ],
    "fingerprint": "adfb59c35e31d934",
-   "deep": "237538cae71d3704"
+   "deep": "459e3666e9fc07ca"
   },
   {
    "label": "ym (0.3.350)",
    "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::split_override",
-   "ts": "kS",
+   "ts": "Sh",
    "anchor": [
     "&&{enabledPlugins:Object"
    ],
@@ -333,17 +333,17 @@
   {
    "label": "hO",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "hO",
+   "ts": "iR",
    "anchor": [
     "mdm?.()?.heldDocuments??"
    ],
    "fingerprint": "154ce07b48923fbc",
-   "deep": "048f56b11760e0a5"
+   "deep": "b1cf20178f10fb54"
   },
   {
    "label": "UO",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "UO",
+   "ts": "CR",
    "anchor": [
     "()===\"wsl\"&&(!"
    ],
@@ -353,7 +353,7 @@
   {
    "label": "HO",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "HO",
+   "ts": "bR",
    "anchor": [
     {
      "ref": "UO"
@@ -366,17 +366,17 @@
   {
    "label": "Hi (0.3.350) / ea",
    "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::scope_sandbox, src/alpha/policy.rs::merge_tiers",
-   "ts": "ea",
+   "ts": "aa",
    "anchor": [
     "return{admin:null,merged"
    ],
    "fingerprint": "baf5349cd4a93aa2",
-   "deep": "7c3a359955757656"
+   "deep": "3c4d31eb0fe506a6"
   },
   {
    "label": "cp",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "cp",
+   "ts": "Lp",
    "anchor": [
     "===null)return-1;if("
    ],
@@ -386,7 +386,7 @@
   {
    "label": "sa",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "sa",
+   "ts": "pa",
    "anchor": [
     ".settings)&&!"
    ],
@@ -396,17 +396,17 @@
   {
    "label": "zk (0.3.350)",
    "rust": "src/alpha/policy.rs::machine_sets",
-   "ts": "Sk",
+   "ts": "Sv",
    "anchor": [
     "\" is only honored from the organization's managed settings sources (server-managed, MDM, managed-settings.json), not from settings a host passes in, and was ignored here."
    ],
-   "fingerprint": "cbc025a6cbbe994f",
-   "deep": "dc7d757f5b26fd94"
+   "fingerprint": "e5ced213cd2eb5ee",
+   "deep": "2ad469531d251901"
   },
   {
    "label": "wO",
    "rust": "src/alpha/policy.rs::machine_sets",
-   "ts": "wO",
+   "ts": "SR",
    "anchor": [
     "]===void 0).map((["
    ],
@@ -416,17 +416,17 @@
   {
    "label": "jl",
    "rust": "src/alpha/policy.rs::machine_sets",
-   "ts": "jl",
+   "ts": "nd",
    "anchor": [
     "\" from the parent process's managed settings: a rule starting with \"!\" removes paths from the rules listed before it instead of restricting anything, so it is not merged into the policy rules. Spell the deny without the exception instead."
    ],
-   "fingerprint": "a9fbf718759136eb",
-   "deep": "56c2fc677f258abe"
+   "fingerprint": "02576e762cd0637c",
+   "deep": "debf22ded21ab2c8"
   },
   {
    "label": "us",
    "rust": "src/alpha/policy.rs::mdm_origin",
-   "ts": "us",
+   "ts": "Es",
    "anchor": [
     "\"macos\"?\"plist\":\"hklm\"}"
    ],
@@ -436,7 +436,7 @@
   {
    "label": "TO (0.3.350)",
    "rust": "src/alpha/policy.rs::only_disables_local_mcp",
-   "ts": "JO",
+   "ts": "MR",
    "anchor": [
     "?.disableLocalMcpServers"
    ],
@@ -446,7 +446,7 @@
   {
    "label": "tp",
    "rust": "src/alpha/policy.rs::admin_locks",
-   "ts": "tp",
+   "ts": "Ap",
    "anchor": [
     "0)?.allowedMcpServers}"
    ],
@@ -456,7 +456,7 @@
   {
    "label": "Lo (0.3.350)",
    "rust": "src/alpha/policy.rs::restrictive_subset",
-   "ts": "lr",
+   "ts": "Ko",
    "anchor": [
     "/^(?:Read|Edit)\\((?:\\.\\/)?!/"
    ],
@@ -466,7 +466,7 @@
   {
    "label": "fo (0.3.350)",
    "rust": "src/alpha/policy.rs::plugin_policy_options",
-   "ts": "Go",
+   "ts": "Yo",
    "anchor": [
     "]);return Object.entries"
    ],
@@ -476,7 +476,7 @@
   {
    "label": "wr",
    "rust": "src/alpha/policy.rs::AWS_NAMES, src/alpha/policy.rs::held_part, src/alpha/managed.rs::AWS_NAMES",
-   "ts": "wr",
+   "ts": "Tr",
    "anchor": [
     "[\"AWS_ACCESS_KEY_ID\",\"AWS_SECRET_ACCESS_KEY\",\"AWS_SESSION_TOKEN\"]"
    ],
@@ -486,7 +486,7 @@
   {
    "label": "IO",
    "rust": "src/alpha/policy.rs::pair_names",
-   "ts": "IO",
+   "ts": "mR",
    "anchor": [
     ".sessionTokenVar].filter"
    ],
@@ -496,27 +496,27 @@
   {
    "label": "Ro",
    "rust": "src/alpha/policy.rs::restrictive_keys, src/alpha/managed.rs::restrictive",
-   "ts": "Ro",
+   "ts": "Mn",
    "anchor": [
     "\"disableDeepLinkRegistration\""
    ],
-   "fingerprint": "fd2e9024870a8ff1",
-   "deep": "89370b11c0cf54ab"
+   "fingerprint": "461954cb16fb3f6d",
+   "deep": "d38cab93e515aa59"
   },
   {
    "label": "fL (0.3.350)",
    "rust": "src/alpha/policy.rs::restrictive_sandbox_values",
-   "ts": "jk",
+   "ts": "Wv",
    "anchor": [
     "={};for(let{path:"
    ],
    "fingerprint": "9958f3d80d47e431",
-   "deep": "ca5ece0d992db9c1"
+   "deep": "3c0fa0ae8ae8af2c"
   },
   {
    "label": "yR",
    "rust": "src/alpha/policy.rs::TOP_TIER_ONLY",
-   "ts": "yR",
+   "ts": "aA",
    "anchor": [
     "\"modelCatalogPublicKey\""
    ],
@@ -526,7 +526,7 @@
   {
    "label": "Wk",
    "rust": "src/alpha/policy.rs::TOP_TIER_ONLY_PATHS",
-   "ts": "Wk",
+   "ts": "Gv",
    "anchor": [
     "\"onlyWhereNeeded\""
    ],
@@ -536,7 +536,7 @@
   {
    "label": "QO",
    "rust": "src/alpha/policy.rs::REPLACED_LISTS",
-   "ts": "QO",
+   "ts": "zR",
    "anchor": [
     "[\"allowedMcpServers\",\"availableModels\",\"strictKnownMarketplaces\",\"allowedChannelPlugins\",\"allowedProviders\"]"
    ],
@@ -546,7 +546,7 @@
   {
    "label": "nv",
    "rust": "src/alpha/policy.rs::REPLACED_LISTS",
-   "ts": "nv",
+   "ts": "tx",
    "anchor": [
     "[\"awsPairs\",\"ripgrep\"]"
    ],
@@ -556,7 +556,7 @@
   {
    "label": "ev",
    "rust": "src/alpha/policy.rs::merge_tiers",
-   "ts": "ev",
+   "ts": "ex",
    "anchor": [
     "modelOverrides!==void 0)"
    ],
@@ -566,19 +566,19 @@
   {
    "label": "mp",
    "rust": "src/alpha/policy.rs::merge_admin",
-   "ts": "mp",
+   "ts": "Fp",
    "anchor": [
     {
      "ref": "nv"
     }
    ],
    "fingerprint": "81fcca895032088b",
-   "deep": "42b7838a994d486e"
+   "deep": "41e34bc9a1d282a8"
   },
   {
    "label": "eR",
    "rust": "src/alpha/policy.rs::merge_admin",
-   "ts": "eR",
+   "ts": "BR",
    "anchor": [
     "\"awsPairs\"&&Array.isArray"
    ],
@@ -588,17 +588,17 @@
   {
    "label": "LO",
    "rust": "src/alpha/policy.rs::bind_tiers",
-   "ts": "LO",
+   "ts": "hR",
    "anchor": [
     "-1));if(Number.isFinite("
    ],
    "fingerprint": "f2f41069fcc0e31e",
-   "deep": "3b848fe119c8b7ac"
+   "deep": "5bd7c01df6e1b63e"
   },
   {
    "label": "ev (0.3.350)",
    "rust": "src/alpha/policy.rs::env_union",
-   "ts": "Lv",
+   "ts": "kx",
    "anchor": [
     ".trim()===\"\")continue;if"
    ],
@@ -608,47 +608,47 @@
   {
    "label": "Zi",
    "rust": "src/alpha/policy.rs::read_managed_files",
-   "ts": "Zi",
+   "ts": "ra",
    "anchor": [
     "managed-settings.d read failed: "
    ],
    "fingerprint": "a9fc89402da34a94",
-   "deep": "bcdc6ab53473095c"
+   "deep": "d44893d214247dc4"
   },
   {
    "label": "Jl",
    "rust": "src/alpha/policy.rs::read_managed_files",
-   "ts": "Jl",
+   "ts": "id",
    "anchor": [
     "\" was ignored in "
    ],
    "fingerprint": "0531e42e4585352a",
-   "deep": "dd43ff2104105e99"
+   "deep": "540df087f1e393e4"
   },
   {
    "label": "ky",
    "rust": "src/alpha/policy.rs::read_managed_files, src/alpha/policy.rs::held_part",
-   "ts": "ky",
+   "ts": "fO",
    "anchor": [
     ".lastIndexOf(\"@\")+1))==="
    ],
    "fingerprint": "2ab41df8771474f4",
-   "deep": "46137e7bf890a825"
+   "deep": "59c1e7fe9bb23f99"
   },
   {
    "label": "pk",
    "rust": "src/alpha/policy.rs::read_managed_files",
-   "ts": "pk",
+   "ts": "fv",
    "anchor": [
     "That substitute is not applied: \""
    ],
    "fingerprint": "c7548da0f974d359",
-   "deep": "e80216a9d58e3e0a"
+   "deep": "0d07bf30b7b240d6"
   },
   {
    "label": "tf",
    "rust": "src/alpha/policy.rs::asks_organization",
-   "ts": "tf",
+   "ts": "Kf",
    "anchor": [
     ".CLAUDE_CODE_ENTRYPOINT;return",
     "!==void 0&&"
@@ -659,7 +659,7 @@
   {
    "label": "Xl",
    "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::Link",
-   "ts": "Xl",
+   "ts": "ad",
    "anchor": [
     "===\"unverified\")return!0"
    ],
@@ -669,7 +669,7 @@
   {
    "label": "xu",
    "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::can_write",
-   "ts": "xu",
+   "ts": "tp",
    "anchor": [
     ",posix:!0,euid:"
    ],
@@ -679,7 +679,7 @@
   {
    "label": "ah",
    "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::Link, src/alpha/policy.rs::link_of",
-   "ts": "ah",
+   "ts": "$h",
    "anchor": [
     "\"outside\""
    ],
@@ -689,7 +689,7 @@
   {
    "label": "up",
    "rust": "src/alpha/policy.rs::could_change",
-   "ts": "up",
+   "ts": "xp",
    "anchor": [
     "policy.writableNow??=new"
    ],
@@ -699,7 +699,7 @@
   {
    "label": "uh",
    "rust": "src/alpha/policy.rs::could_change, src/alpha/policy.rs::walk_could_change",
-   "ts": "uh",
+   "ts": "Kh",
    "anchor": [
     "?.isSymbolicLink()){let"
    ],
@@ -709,7 +709,7 @@
   {
    "label": "yO",
    "rust": "src/alpha/policy.rs::could_change",
-   "ts": "yO",
+   "ts": "aR",
    "anchor": [
     ".managedFileProtections,"
    ],
@@ -719,7 +719,7 @@
   {
    "label": "ch",
    "rust": "src/alpha/policy.rs::Ids",
-   "ts": "ch",
+   "ts": "Wh",
    "anchor": [
     "],groups:()=>[...process"
    ],
@@ -729,7 +729,7 @@
   {
    "label": "mo",
    "rust": "src/alpha/policy.rs::can_write",
-   "ts": "mo",
+   "ts": "ho",
    "anchor": [
     ".mode&2)!==0)return!0;if"
    ],
@@ -739,7 +739,7 @@
   {
    "label": "Mu",
    "rust": "src/alpha/policy.rs::Answer",
-   "ts": "Mu",
+   "ts": "ep",
    "anchor": [
     ".W_OK),\"yes\"}catch("
    ],
@@ -749,7 +749,7 @@
   {
    "label": "dh",
    "rust": "src/alpha/policy.rs::Answer",
-   "ts": "dh",
+   "ts": "Gh",
    "anchor": [
     ":case\"EPERM\":case\"EROFS\""
    ],
@@ -759,7 +759,7 @@
   {
    "label": "wu",
    "rust": "src/alpha/netpath.rs::place, src/alpha/policy.rs::link_of",
-   "ts": "wu",
+   "ts": "Xu",
    "anchor": [
     ":\"networkJunction\",path:"
    ],
@@ -769,7 +769,7 @@
   {
    "label": "po",
    "rust": "src/alpha/netpath.rs::is_network",
-   "ts": "po",
+   "ts": "fo",
    "anchor": [
     {
      "ref": "ir (darwin)"
@@ -782,7 +782,7 @@
   {
    "label": "fn",
    "rust": "src/alpha/netpath.rs::junction",
-   "ts": "fn",
+   "ts": "gn",
    "anchor": [
     ".kind===\"lstat\")return"
    ],
@@ -792,27 +792,27 @@
   {
    "label": "Ku",
    "rust": "src/alpha/policy.rs::held_part",
-   "ts": "Ku",
+   "ts": "up",
    "anchor": [
     "\"enable\""
    ],
-   "fingerprint": "8b8f63814f14d904",
-   "deep": "361428d9e688c1b2"
+   "fingerprint": "58c2f2b320ef6a06",
+   "deep": "5f1bb4884b8843cf"
   },
   {
    "label": "Ly",
    "rust": "src/alpha/policy.rs::held_part",
-   "ts": "Ly",
+   "ts": "pO",
    "anchor": [
     ",void 0);for(let{path:"
    ],
    "fingerprint": "56cae1620c3f2375",
-   "deep": "9baf09aa04193a66"
+   "deep": "916ca8d4a878a65c"
   },
   {
    "label": "uy",
    "rust": "src/alpha/policy.rs::SKIPPED",
-   "ts": "uy",
+   "ts": "Wy",
    "anchor": [
     "\"disableReplyCheck\""
    ],
@@ -822,7 +822,7 @@
   {
    "label": "rL",
    "rust": "src/alpha/policy.rs::LISTS",
-   "ts": "rL",
+   "ts": "eL",
    "anchor": [
     "[\"allowedMcpServers\",\"deniedMcpServers\",\"allowManagedMcpServersOnly\",\"disabledMcpjsonServers\",\"allowManagedHooksOnly\",\"allowedHttpHookUrls\",\"strictKnownMarketplaces\",\"allowedMarketplaces\",\"blockedMarketplaces\",\"strictPluginOnlyCustomization\",\"availableModels\",\"enforceAvailableModels\",\"availableModelsMatch\",\"deniedModels\",\"allowedProviders\"]"
    ],
@@ -832,7 +832,7 @@
   {
    "label": "py",
    "rust": "src/alpha/policy.rs::held_part",
-   "ts": "py",
+   "ts": "Ky",
    "anchor": [
     "[\"accessKeyIdVar\",\"secretAccessKeyVar\",\"sessionTokenVar\"]"
    ],
@@ -842,7 +842,7 @@
   {
    "label": "Mr",
    "rust": "src/alpha/policy.rs::held_part, src/alpha/policy.rs::wsl_flag, src/alpha/managed.rs::js_bool",
-   "ts": "Mr",
+   "ts": "Ur",
    "anchor": [
     "===\"false\"?!1:"
    ],
@@ -852,7 +852,7 @@
   {
    "label": "ks (0.3.350)",
    "rust": "src/alpha/policy.rs::has_any_key",
-   "ts": "Xs",
+   "ts": "oi",
    "anchor": [
     {
      "ref": "No (0.3.350) / qo"
@@ -865,27 +865,27 @@
   {
    "label": "LR",
    "rust": "src/alpha/policy.rs::read_plists, src/alpha/policy.rs::MdmCache, src/alpha/policy.rs::cached_mdm",
-   "ts": "LR",
+   "ts": "SA",
    "anchor": [
     "MDM re-read for resolveSettings failed ("
    ],
    "fingerprint": "f09cd1c21d08c4f9",
-   "deep": "3a8c796275220313"
+   "deep": "d838ef75965c4422"
   },
   {
    "label": "la / Ki (0.3.350)",
    "rust": "src/alpha/policy.rs::read_plists, src/alpha/policy.rs::parse_policy_document",
-   "ts": "la",
+   "ts": "ma",
    "anchor": [
     ", which the user account can write."
    ],
-   "fingerprint": "ccb8d0237c22cbb8",
-   "deep": "4b2a77937d93721c"
+   "fingerprint": "d014e65ac2cb5841",
+   "deep": "e10c941d1b8618c5"
   },
   {
    "label": "lD",
    "rust": "src/alpha/policy.rs::first_byte",
-   "ts": "lD",
+   "ts": "hD",
    "anchor": [
     ",Buffer.alloc(1),0,1,0),"
    ],
@@ -895,7 +895,7 @@
   {
    "label": "Al",
    "rust": "src/alpha/policy.rs::Run",
-   "ts": "Al",
+   "ts": "xl",
    "anchor": [
     "now();return new Promise"
    ],
@@ -905,7 +905,7 @@
   {
    "label": "MS",
    "rust": "src/alpha/policy.rs::Run",
-   "ts": "MS",
+   "ts": "yh",
    "anchor": [
     ".exitCode!==null}"
    ],
@@ -915,7 +915,7 @@
   {
    "label": "PR",
    "rust": "src/alpha/policy.rs::parse_policy_document",
-   "ts": "PR",
+   "ts": "fA",
    "anchor": [
     "?.status===\"exited\"&&"
    ],
@@ -925,7 +925,7 @@
   {
    "label": "ou",
    "rust": "src/alpha/policy.rs::WslFlag",
-   "ts": "ou",
+   "ts": "Ou",
    "anchor": [
     "===null)return\"disarmed\""
    ],
@@ -935,17 +935,17 @@
   {
    "label": "gM",
    "rust": "src/alpha/policy.rs::windows_folder_flag",
-   "ts": "gM",
+   "ts": "mM",
    "anchor": [
     "void 0)return\"disarmed\";"
    ],
    "fingerprint": "d869648de0b50cca",
-   "deep": "a52ea6f4a8d54728"
+   "deep": "e0a866d657b1229c"
   },
   {
    "label": "fM",
    "rust": "src/alpha/policy.rs::read_wsl",
-   "ts": "fM",
+   "ts": "gM",
    "anchor": [
     {
      "ref": "co"
@@ -953,12 +953,12 @@
     "&&await"
    ],
    "fingerprint": "b61fbb8adbd8d279",
-   "deep": "66f7fa1677d496ce"
+   "deep": "e0732265ef9e6925"
   },
   {
    "label": "wR",
    "rust": "src/alpha/policy.rs::MdmCache",
-   "ts": "wR",
+   "ts": "EA",
    "anchor": [
     "MDM settings load completed in "
    ],
@@ -968,12 +968,12 @@
   {
    "label": "eM",
    "rust": "src/alpha/policy.rs::cached_mdm",
-   "ts": "eM",
+   "ts": "tM",
    "anchor": [
     "readOutcomes?.hkcu??null"
    ],
    "fingerprint": "1a2bc18aa881d14c",
-   "deep": "2bc85b09a383eaf8"
+   "deep": "65a8d69cf6162090"
   },
   {
    "label": "nM",
@@ -983,12 +983,12 @@
     "\"the per-user plist\""
    ],
    "fingerprint": "315956e70ca92a57",
-   "deep": "52297c4efa386ac6"
+   "deep": "950d838790778432"
   },
   {
    "label": "$l (0.3.350)",
    "rust": "src/alpha/policy.rs::reg_query_value",
-   "ts": "rd",
+   "ts": "gd",
    "anchor": [
     "[ \\\\t]+REG_(?:EXPAND_)?SZ[ \\\\t]+([\\\\s\\\\S]*)"
    ],
@@ -998,17 +998,17 @@
   {
    "label": "_k",
    "rust": "src/alpha/managed.rs, src/alpha/managed.rs::parse_managed_document",
-   "ts": "_k",
+   "ts": "Ev",
    "anchor": [
     ":\"didNotLoad\",removed:[]"
    ],
    "fingerprint": "cb7fb719d1eb70ee",
-   "deep": "4beafde34bf490b5"
+   "deep": "4bb3f0d2e2d6e82a"
   },
   {
    "label": "hE",
    "rust": "src/alpha/managed.rs::NEVER_SYNTHESIZED",
-   "ts": "hE",
+   "ts": "QE",
    "anchor": [
     "new Set([\"remoteTools\",\"remoteControl\"])"
    ],
@@ -1018,47 +1018,47 @@
   {
    "label": "Vc",
    "rust": "src/alpha/managed.rs::Member, src/alpha/managed.rs::lock_object",
-   "ts": "Vc",
+   "ts": "uu",
    "anchor": [
     "\" was present but not an object; treating its locks as their restrictive values ("
    ],
-   "fingerprint": "9c01f423a2c54780",
-   "deep": "94a5c971353f5fac"
+   "fingerprint": "81259a9b75996df0",
+   "deep": "4d7425bf7e78b4af"
   },
   {
    "label": "ks",
    "rust": "src/alpha/managed.rs::nested_lock",
-   "ts": "ks",
+   "ts": "Fs",
    "anchor": [
     "(()=>new Map("
    ],
    "fingerprint": "9d9ce9bc034df1c3",
-   "deep": "80ac5ce03fdb3505"
+   "deep": "f4436c7d205346e6"
   },
   {
    "label": "tu",
    "rust": "src/alpha/managed.rs::top_lock",
-   "ts": "tu",
+   "ts": "yu",
    "anchor": [
     "0]===\"disableAllHooks\"||"
    ],
    "fingerprint": "d6ce817b2ffadf76",
-   "deep": "dcb6c563ff8e52dc"
+   "deep": "bbecece103cf0b81"
   },
   {
    "label": "il",
    "rust": "src/alpha/managed.rs::holds_locks",
-   "ts": "il",
+   "ts": "El",
    "anchor": [
     "}.`))return!0;return!1}"
    ],
    "fingerprint": "a3f3e7d316fbe2fb",
-   "deep": "652e1835de0ec694"
+   "deep": "80749aafeb5c612f"
   },
   {
    "label": "iu",
    "rust": "src/alpha/managed.rs::object_of",
-   "ts": "iu",
+   "ts": "Cu",
    "anchor": [
     ".unwrap();return"
    ],
@@ -1068,7 +1068,7 @@
   {
    "label": "wI",
    "rust": "src/alpha/managed.rs::withheld_grants",
-   "ts": "wI",
+   "ts": "Iw",
    "anchor": [
     "\"sandbox.filesystem\""
    ],
@@ -1078,7 +1078,7 @@
   {
    "label": "tI",
    "rust": "src/alpha/managed.rs::top_field",
-   "ts": "tI",
+   "ts": "QI",
    "anchor": [
     "(\"@\");return{marketplace"
    ],
@@ -1088,17 +1088,17 @@
   {
    "label": "LI",
    "rust": "src/alpha/managed.rs::lock_object, src/alpha/managed.rs::lock_member",
-   "ts": "LI",
+   "ts": "ww",
    "anchor": [
     "Invalid entry was ignored ("
    ],
    "fingerprint": "e76f2fbe427a771b",
-   "deep": "4900f425334b70b7"
+   "deep": "ec99134796e5b044"
   },
   {
    "label": "su",
    "rust": "src/alpha/managed.rs::lock_object",
-   "ts": "su",
+   "ts": "Au",
    "anchor": [
     "\" was withheld because "
    ],
@@ -1108,7 +1108,7 @@
   {
    "label": "Kc",
    "rust": "src/alpha/managed.rs::read_lock",
-   "ts": "Kc",
+   "ts": "cu",
    "anchor": [
     "\" was set to false; reading it as absent (the key's only value is \"disable\"). Remove the key instead."
    ],
@@ -1118,7 +1118,7 @@
   {
    "label": "UE",
    "rust": "src/alpha/managed.rs::lock_skeleton",
-   "ts": "UE",
+   "ts": "ES",
    "anchor": [
     {
      "ref": "ks"
@@ -1126,12 +1126,12 @@
     "else"
    ],
    "fingerprint": "5ab870a314c8c812",
-   "deep": "15a4eb5626eabcc3"
+   "deep": "5cad29954ca93c26"
   },
   {
    "label": "ol",
    "rust": "src/alpha/managed.rs::allow_list",
-   "ts": "ol",
+   "ts": "gl",
    "anchor": [
     "\" was invalid; enforcing an empty allowlist ("
    ],
@@ -1141,7 +1141,7 @@
   {
    "label": "Fa",
    "rust": "src/alpha/managed.rs::plugin_id",
-   "ts": "Fa",
+   "ts": "ol",
    "anchor": [
     "\"Plugin ID must be in format: plugin@marketplace\""
    ],
@@ -1151,7 +1151,7 @@
   {
    "label": "ru",
    "rust": "src/alpha/managed.rs::enforceable",
-   "ts": "ru",
+   "ts": "Ru",
    "anchor": [
     ": regex does not compile; the entry cannot be enforced"
    ],
@@ -1161,7 +1161,7 @@
   {
    "label": "E_",
    "rust": "src/alpha/managed.rs::enforceable, src/alpha/managed.rs::git_url_wildcard, src/alpha/managed.rs::canonical_url_text",
-   "ts": "E_",
+   "ts": "aE",
    "anchor": [
     "0}).includes(\"*\"))return"
    ],
@@ -1181,7 +1181,7 @@
   {
    "label": "mn",
    "rust": "src/alpha/managed.rs::decode_escapes",
-   "ts": "mn",
+   "ts": "hn",
    "anchor": [
     "return decodeURIComponent"
    ],
@@ -1191,7 +1191,7 @@
   {
    "label": "ns",
    "rust": "src/alpha/managed.rs::unsafe_backslash, src/alpha/managed.rs::rewrite_url",
-   "ts": "ns",
+   "ts": "rs",
    "anchor": [
     "/^[\\x00-\\x20]+/"
    ],
@@ -1211,7 +1211,7 @@
   {
    "label": "dm",
    "rust": "src/alpha/managed.rs::trim_dots",
-   "ts": "dm",
+   "ts": "Qm",
    "anchor": [
     ".length;while(",
     "-1]===\".\")"
@@ -1222,7 +1222,7 @@
   {
    "label": "_i",
    "rust": "src/alpha/managed.rs::host_name, src/alpha/managed.rs::bare_host, src/alpha/managed.rs::github_canonical",
-   "ts": "_i",
+   "ts": "Ci",
    "anchor": [
     "replace(/[\\t\\n\\r]/g,\"\")."
    ],
@@ -1232,7 +1232,7 @@
   {
    "label": "oc",
    "rust": "src/alpha/managed.rs::bare_host",
-   "ts": "oc",
+   "ts": "Cc",
    "anchor": [
     "\"www.\""
    ],
@@ -1242,7 +1242,7 @@
   {
    "label": "Cc",
    "rust": "src/alpha/managed.rs::github_host",
-   "ts": "Cc",
+   "ts": "Wc",
    "anchor": [
     {
      "ref": "nP"
@@ -1254,7 +1254,7 @@
   {
    "label": "ir",
    "rust": "src/alpha/managed.rs::github_host",
-   "ts": "ir",
+   "ts": "fr",
    "anchor": [
     {
      "ref": "cm"
@@ -1266,7 +1266,7 @@
   {
    "label": "Da",
    "rust": "src/alpha/managed.rs::forge",
-   "ts": "Da",
+   "ts": "Ya",
    "anchor": [
     "return\"bitbucket\";return"
    ],
@@ -1276,7 +1276,7 @@
   {
    "label": "sc",
    "rust": "src/alpha/managed.rs::github_canonical",
-   "ts": "sc",
+   "ts": "Tc",
    "anchor": [
     {
      "ref": "ir"
@@ -1289,7 +1289,7 @@
   {
    "label": "__",
    "rust": "src/alpha/managed.rs::normalize_segments",
-   "ts": "__",
+   "ts": "iE",
    "anchor": [
     "!==\"\").join(\"/\")}"
    ],
@@ -1299,7 +1299,7 @@
   {
    "label": "bc",
    "rust": "src/alpha/managed.rs::strip_dot_git",
-   "ts": "bc",
+   "ts": "Kc",
    "anchor": [
     ".length;for(;;){let"
    ],
@@ -1309,7 +1309,7 @@
   {
    "label": "um",
    "rust": "src/alpha/managed.rs::parse_git_url",
-   "ts": "um",
+   "ts": "t_",
    "anchor": [
     "/^https?$/i"
    ],
@@ -1319,7 +1319,7 @@
   {
    "label": "aP",
    "rust": "src/alpha/managed.rs::rewrite_url",
-   "ts": "aP",
+   "ts": "fI",
    "anchor": [
     "/\\.+$/"
    ],
@@ -1329,7 +1329,7 @@
   {
    "label": "rc",
    "rust": "src/alpha/managed.rs::rewrite_url",
-   "ts": "rc",
+   "ts": "bc",
    "anchor": [
     "/^(?:[^@]+@)?([^:]+):/"
    ],
@@ -1339,7 +1339,7 @@
   {
    "label": "IE",
    "rust": "src/alpha/managed.rs::policy_helpers",
-   "ts": "IE",
+   "ts": "lS",
    "anchor": [
     ").omit({path:!0}).extend"
    ],
@@ -1349,17 +1349,17 @@
   {
    "label": "Fs",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "Fs",
+   "ts": "Ws",
    "anchor": [
     ",{keepWholeFieldInvalid:"
    ],
-   "fingerprint": "f64c5899f51ed7ce",
-   "deep": "76a8dfeaf7e718cd"
+   "fingerprint": "135a181028341aec",
+   "deep": "fca58cdeddd5fe18"
   },
   {
    "label": "Si",
    "rust": "src/alpha/schema.rs::GUARD_EVENTS",
-   "ts": "Si",
+   "ts": "Ti",
    "anchor": [
     "new Set([\"PreToolUse\",\"PermissionRequest\",\"PreSkillShellCommand\"])"
    ],
@@ -1369,7 +1369,7 @@
   {
    "label": "Zm",
    "rust": "src/alpha/schema.rs::UNSCANNED",
-   "ts": "Zm",
+   "ts": "B_",
    "anchor": [
     "\"modelSettings\""
    ],
@@ -1379,7 +1379,7 @@
   {
    "label": "De",
    "rust": "src/alpha/schema.rs::Schema",
-   "ts": "De",
+   "ts": "ke",
    "anchor": [
     "\"UserPromptExpansion\""
    ],
@@ -1389,17 +1389,17 @@
   {
    "label": "cl",
    "rust": "src/alpha/schema.rs::Schema",
-   "ts": "cl",
+   "ts": "Ol",
    "anchor": [
     "=>[\"strictKnownMarketplaces\""
    ],
    "fingerprint": "78b97e05f3028e62",
-   "deep": "3778692384c9456e"
+   "deep": "1060cd6e68a9ac96"
   },
   {
    "label": "Hs",
    "rust": "src/alpha/schema.rs::parse_settings_document",
-   "ts": "Hs",
+   "ts": "Gs",
    "anchor": [
     ". Reduce the nesting under \""
    ],
@@ -1409,7 +1409,7 @@
   {
    "label": "ts",
    "rust": "src/alpha/schema.rs::depth_cut",
-   "ts": "ts",
+   "ts": "ss",
    "anchor": [
     "\"settings document has too many objects to copy\""
    ],
@@ -1419,7 +1419,7 @@
   {
    "label": "vT",
    "rust": "src/alpha/schema.rs::depth_cut, src/alpha/schema.rs::all_empty_objects",
-   "ts": "vT",
+   "ts": "zP",
    "anchor": [
     ".pop()){if(Array.isArray"
    ],
@@ -1429,7 +1429,7 @@
   {
    "label": "gE",
    "rust": "src/alpha/schema.rs::CAUGHT",
-   "ts": "gE",
+   "ts": "YE",
    "anchor": [
     "Object.freeze({type:"
    ],
@@ -1439,7 +1439,7 @@
   {
    "label": "Gm",
    "rust": "src/alpha/schema.rs::deeper_than",
-   "ts": "Gm",
+   "ts": "L_",
    "anchor": [
     ".container:Object.values"
    ],
@@ -1449,7 +1449,7 @@
   {
    "label": "bE",
    "rust": "src/alpha/schema.rs::unset_helper_entry",
-   "ts": "bE",
+   "ts": "sS",
    "anchor": [
     "!==\"object\"||Array.isArray(",
     "]===void 0)}"
@@ -1460,7 +1460,7 @@
   {
    "label": "Ns",
    "rust": "src/alpha/schema.rs::PROVIDERS",
-   "ts": "Ns",
+   "ts": "xs",
    "anchor": [
     "\"customEndpoint\""
    ],
@@ -1470,17 +1470,17 @@
   {
    "label": "x_",
    "rust": "src/alpha/schema.rs::rule_hosts",
-   "ts": "x_",
+   "ts": "Ld",
    "anchor": [
     "/^(?:[\\w+]+:\\/\\/)?([\\w.*:[\\]-]*[\\w.*\\]-])(?:[/?#]|$)/"
    ],
-   "fingerprint": "c4077913d5a01732",
-   "deep": "7d81efc2db92f64e"
+   "fingerprint": "a35ba2cca6dd567e",
+   "deep": "b0d58587d2cf0090"
   },
   {
    "label": "F_",
    "rust": "src/alpha/schema.rs::clean_deny_entry",
-   "ts": "F_",
+   "ts": "xf",
    "anchor": [
     "\"maskDuplicates\""
    ],
@@ -1490,7 +1490,7 @@
   {
    "label": "U_",
    "rust": "src/alpha/schema.rs::credential_mask_ok",
-   "ts": "U_",
+   "ts": "Lf",
    "anchor": [
     "\"maskClaims must name at least one non-empty claim — omit maskClaims for whole-token masking.\""
    ],
@@ -1500,7 +1500,7 @@
   {
    "label": "H_",
    "rust": "src/alpha/schema.rs::credential_mask_ok, src/alpha/schema.rs::js_capture_groups",
-   "ts": "H_",
+   "ts": "vf",
    "anchor": [
     "extract is not a valid regular expression: "
    ],
@@ -1510,7 +1510,7 @@
   {
    "label": "Za",
    "rust": "src/alpha/schema.rs::mcp_server_name",
-   "ts": "Za",
+   "ts": "ll",
    "anchor": [
     "return/^[A-Za-z0-9_-]+$/"
    ],
@@ -1520,7 +1520,7 @@
   {
    "label": "Z_",
    "rust": "src/alpha/schema.rs::mcp_server_name",
-   "ts": "Z_",
+   "ts": "DE",
    "anchor": [
     "in Object.prototype&&"
    ],
@@ -1530,7 +1530,7 @@
   {
    "label": "Rm",
    "rust": "src/alpha/schema.rs::http_url",
-   "ts": "Rm",
+   "ts": "p_",
    "anchor": [
     "/^https?:\\/\\/[^/\\\\]/i"
    ],
@@ -1540,7 +1540,7 @@
   {
    "label": "ka",
    "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
-   "ts": "ka",
+   "ts": "Za",
    "anchor": [
     {
      "ref": "uc"
@@ -1552,7 +1552,7 @@
   {
    "label": "wm",
    "rust": "src/alpha/schema.rs::RESERVED_PLUGIN_SOURCES",
-   "ts": "wm",
+   "ts": "O_",
    "anchor": [
     "\"--plugin-dir session plugins\""
    ],
@@ -1562,7 +1562,7 @@
   {
    "label": "Nm",
    "rust": "src/alpha/schema.rs::impersonates_official",
-   "ts": "Nm",
+   "ts": "h_",
    "anchor": [
     ".toLowerCase()))return!1"
    ],
@@ -1572,7 +1572,7 @@
   {
    "label": "ym",
    "rust": "src/alpha/schema.rs::blocked_host",
-   "ts": "ym",
+   "ts": "c_",
    "anchor": [
     "\".compute.internal\""
    ],
@@ -1582,7 +1582,7 @@
   {
    "label": "fT",
    "rust": "src/alpha/schema.rs::blocked_host",
-   "ts": "fT",
+   "ts": "hP",
    "anchor": [
     ".slice(12,16));return"
    ],
@@ -1592,7 +1592,7 @@
   {
    "label": "aI",
    "rust": "src/alpha/schema.rs::normalized_helper_path",
-   "ts": "aI",
+   "ts": "rw",
    "anchor": [
     "/^([A-Za-z]:)?\\\\$/"
    ],
@@ -1602,7 +1602,7 @@
   {
    "label": "sI",
    "rust": "src/alpha/schema.rs::network_root",
-   "ts": "sI",
+   "ts": "nw",
    "anchor": [
     "/^\\/network\\/servers(\\/|$)/i"
    ],
@@ -1612,7 +1612,7 @@
   {
    "label": "$c",
    "rust": "src/alpha/schema.rs::permission_rule_is_valid",
-   "ts": "$c",
+   "ts": "iu",
    "anchor": [
     "\"Malformed Tool(content) rule\""
    ],
@@ -1622,7 +1622,7 @@
   {
    "label": "ii",
    "rust": "src/alpha/schema.rs::RuleShape",
-   "ts": "ii",
+   "ts": "fi",
    "anchor": [
     "\"bare\""
    ],
@@ -1630,11 +1630,36 @@
    "deep": "610bc5a2904e4492"
   },
   {
+   "label": "Qn (tool aliases)",
+   "rust": "src/alpha/schema.rs::canonical_tool",
+   "ts": "Qn",
+   "anchor": [
+    "ReadMcpResourceDir:\"ReadMcpResourceDirTool\""
+   ],
+   "fingerprint": "283668faea963114",
+   "deep": "b0f4a57185bc836e"
+  },
+  {
+   "label": "FA",
+   "rust": "src/alpha/schema.rs::canonical_tool",
+   "ts": "FA",
+   "anchor": [
+    {
+     "ref": "Qn (tool aliases)"
+    }
+   ],
+   "fingerprint": "5ab4b3c43c11dc66",
+   "deep": "94847dd37e9b36ad"
+  },
+  {
    "label": "si",
    "rust": "src/alpha/schema.rs::canonical_tool",
-   "ts": "si",
+   "ts": "pi",
    "anchor": [
-    "();return Object.hasOwn("
+    "();return Object.hasOwn(",
+    {
+     "ref": "FA"
+    }
    ],
    "fingerprint": "4bdeccff73aeb415",
    "deep": "7d53a4c650c73a83"
@@ -1642,7 +1667,7 @@
   {
    "label": "Ni",
    "rust": "src/alpha/schema.rs::mcp_name",
-   "ts": "Ni",
+   "ts": "Mi",
    "anchor": [
     "toolName:void 0}:null}if"
    ],
@@ -1652,7 +1677,7 @@
   {
    "label": "ga",
    "rust": "src/alpha/schema.rs::permission_rule_is_valid",
-   "ts": "ga",
+   "ts": "Oa",
    "anchor": [
     "toolName)return{toolName"
    ],
@@ -1662,7 +1687,7 @@
   {
    "label": "jP",
    "rust": "src/alpha/schema.rs::permission_rule_is_valid",
-   "ts": "jP",
+   "ts": "$I",
    "anchor": [
     "function",
     ",\"(\")!=="
@@ -1673,7 +1698,7 @@
   {
    "label": "WP",
    "rust": "src/alpha/schema.rs::mcp_param_content",
-   "ts": "WP",
+   "ts": "BI",
    "anchor": [
     "/^\\s*(?!https?:\\/\\/|[a-z]:\\\\)[\\w.-]+\\s*:\\s*\\S/i"
    ],
@@ -1683,7 +1708,7 @@
   {
    "label": "Yp",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "Yp",
+   "ts": "hf",
    "anchor": [
     "\" value was ignored. Use only \""
    ],
@@ -1693,17 +1718,17 @@
   {
    "label": "EN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "EN",
+   "ts": "mN",
    "anchor": [
     ").includes(null))return;"
    ],
    "fingerprint": "cc4874db86337d45",
-   "deep": "36184d561ec9f14a"
+   "deep": "8b65fc410fa35fa1"
   },
   {
    "label": "zN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "zN",
+   "ts": "$N",
    "anchor": [
     "))return;for(let",
     "===\"string\"&&"
@@ -1714,7 +1739,7 @@
   {
    "label": "BN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "BN",
+   "ts": "jN",
    "anchor": [
     ".disableDeepLinkRegistration"
    ],
@@ -1724,7 +1749,7 @@
   {
    "label": "pN",
    "rust": "src/alpha/schema.rs::sanitize, src/alpha/schema.rs::sanitize_hooks",
-   "ts": "pN",
+   "ts": "cN",
    "anchor": [
     "PreToolUse/PermissionRequest hooks are declared outside \"hooks\" (at the top level or under another key) — "
    ],
@@ -1734,7 +1759,7 @@
   {
    "label": "PN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "PN",
+   "ts": "bN",
    "anchor": [
     ".crossSessionInbound;if("
    ],
@@ -1744,7 +1769,7 @@
   {
    "label": "UN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "UN",
+   "ts": "xN",
    "anchor": [
     " (its only key is \"shareHostProfile\")"
    ],
@@ -1754,7 +1779,7 @@
   {
    "label": "xN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "xN",
+   "ts": "vN",
    "anchor": [
     "\"teammateMode\" must be one of "
    ],
@@ -1764,7 +1789,7 @@
   {
    "label": "mN",
    "rust": "src/alpha/schema.rs::sanitize",
-   "ts": "mN",
+   "ts": "fN",
    "anchor": [
     "\" must be an array; received "
    ],
@@ -1774,7 +1799,7 @@
   {
    "label": "lN",
    "rust": "src/alpha/schema.rs::sanitize_permissions",
-   "ts": "lN",
+   "ts": "iN",
    "anchor": [
     "Invalid permission rule \""
    ],
@@ -1784,7 +1809,7 @@
   {
    "label": "AN",
    "rust": "src/alpha/schema.rs::sanitize_marketplaces",
-   "ts": "AN",
+   "ts": "ON",
    "anchor": [
     "\" must match the settings source name \""
    ],
@@ -1794,7 +1819,7 @@
   {
    "label": "CN",
    "rust": "src/alpha/schema.rs::sanitize_model_picker",
-   "ts": "CN",
+   "ts": "RN",
    "anchor": [
     ".replaceBuiltInOptions"
    ],
@@ -1804,7 +1829,7 @@
   {
    "label": "bN",
    "rust": "src/alpha/schema.rs::sanitize_model_pricing",
-   "ts": "bN",
+   "ts": "AN",
    "anchor": [
     "Invalid pricing row was ignored ("
    ],
@@ -1814,7 +1839,7 @@
   {
    "label": "fN",
    "rust": "src/alpha/schema.rs::sanitize_hooks",
-   "ts": "fN",
+   "ts": "uN",
    "anchor": [
     "; entry ignored. Valid types: "
    ],
@@ -1824,7 +1849,7 @@
   {
    "label": "qm",
    "rust": "src/alpha/schema.rs::names_guard_hooks",
-   "ts": "qm",
+   "ts": "$_",
    "anchor": [
     "))return!1;return Object"
    ],
@@ -1834,7 +1859,7 @@
   {
    "label": "Ma",
    "rust": "src/alpha/schema.rs::looks_like_matcher",
-   "ts": "Ma",
+   "ts": "Qa",
    "anchor": [
     ")return!1;if(!(\"matcher\""
    ],
@@ -1844,7 +1869,7 @@
   {
    "label": "rs",
    "rust": "src/alpha/schema.rs::holds_guard_hooks",
-   "ts": "rs",
+   "ts": "as",
    "anchor": [
     "!==\"object\")return!1;if("
    ],
@@ -1854,7 +1879,7 @@
   {
    "label": "yc",
    "rust": "src/alpha/schema.rs::matcher_or_guard",
-   "ts": "yc",
+   "ts": "Bc",
    "anchor": [
     "return!0;if(Array.isArray"
    ],
@@ -1864,7 +1889,7 @@
   {
    "label": "uN",
    "rust": "src/alpha/schema.rs::deep_null",
-   "ts": "uN",
+   "ts": "dN",
    "anchor": [
     ".array)if(Array.isArray("
    ],
@@ -1874,7 +1899,7 @@
   {
    "label": "Qm",
    "rust": "src/alpha/schema.rs::sanitize_hooks",
-   "ts": "Qm",
+   "ts": "j_",
    "anchor": [
     "Invalid hook matcher ("
    ],
@@ -1884,27 +1909,27 @@
   {
    "label": "zo (0.3.350) / Gn / wn / Jo / Es / kt / rn / Bp / $p / dd / Wp / ni",
    "rust": "src/alpha/policy.rs::resolve_policy_with, src/alpha/policy.rs::machine_sets, src/alpha/policy.rs::admin_locks",
-   "ts": "_r",
+   "ts": "Rr",
    "anchor": [
     "\"unconfirmed\""
    ],
-   "fingerprint": "70fa13241d99071e",
-   "deep": "9a326fbf9ae831d5"
+   "fingerprint": "379c4d8a99148708",
+   "deep": "a1d1c4bccad1770c"
   },
   {
    "label": "gq (0.3.350)",
    "rust": "src/alpha/policy.rs::resolve_policy",
-   "ts": "n5",
+   "ts": "X8",
    "anchor": [
     "\"registry\""
    ],
    "fingerprint": "2bea368df962da42",
-   "deep": "77f24dac1e52c039"
+   "deep": "338944eeafb3cba4"
   },
   {
    "label": "gd",
    "rust": "src/alpha/managed.rs::strip_port",
-   "ts": "gd",
+   "ts": "Ku",
    "anchor": [
     "/^[ \\t\\n\\v\\f\\r]*[+-]?\\d+$/"
    ],
@@ -1914,7 +1939,7 @@
   {
    "label": "pd",
    "rust": "src/alpha/managed.rs::split_host_path",
-   "ts": "pd",
+   "ts": "Wu",
    "anchor": [
     "ssh://["
    ],
@@ -1924,7 +1949,7 @@
   {
    "label": "fd",
    "rust": "src/alpha/managed.rs::split_host_path",
-   "ts": "fd",
+   "ts": "ju",
    "anchor": [
     "+1);return{open:"
    ],
@@ -1934,7 +1959,7 @@
   {
    "label": "SE",
    "rust": "src/alpha/managed.rs::allow_list",
-   "ts": "SE",
+   "ts": "qE",
    "anchor": [
     "\"failed validation\"}`}),"
    ],
@@ -1944,7 +1969,7 @@
   {
    "label": "EE",
    "rust": "src/alpha/managed.rs::allow_list",
-   "ts": "EE",
+   "ts": "ZE",
    "anchor": [
     "'Every entry of \"blockedMarketplaces\" was invalid; none of them can be enforced until it is fixed.'"
    ],
@@ -1954,7 +1979,7 @@
   {
    "label": "ml",
    "rust": "src/alpha/schema.rs::depth_cut",
-   "ts": "ml",
+   "ts": "Tl",
    "anchor": [
     ".dropped.filter(({key:"
    ],
@@ -1964,7 +1989,7 @@
   {
    "label": "g_",
    "rust": "src/alpha/schema.rs::credential_mask_ok",
-   "ts": "g_",
+   "ts": "rE",
    "anchor": [
     "){try{return new RegExp("
    ],
@@ -1974,7 +1999,7 @@
   {
    "label": "Hu",
    "rust": "src/alpha/netpath.rs::junction",
-   "ts": "Hu",
+   "ts": "hu",
    "anchor": [
     "\"opaque-except-devices\""
    ],
@@ -1984,7 +2009,7 @@
   {
    "label": "Sb (0.3.350)",
    "rust": "src/alpha/policy.rs::OVERRIDE_REFUSED",
-   "ts": "Np",
+   "ts": "Qp",
    "anchor": [
     "[\"policyHelper\",\"policyHelpers\"]"
    ],
@@ -1994,7 +2019,7 @@
   {
    "label": "uc",
    "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
-   "ts": "uc",
+   "ts": "kc",
    "anchor": [
     "\"claude-for-financial-services\""
    ],
@@ -2004,7 +2029,7 @@
   {
    "label": "bm",
    "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
-   "ts": "bm",
+   "ts": "m_",
    "anchor": [
     "\"claude-plugins-community\""
    ],
@@ -2014,7 +2039,7 @@
   {
    "label": "_T",
    "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
-   "ts": "_T",
+   "ts": "RP",
    "anchor": [
     "\"claude-plugin-directory\""
    ],
@@ -2024,7 +2049,7 @@
   {
    "label": "Cm",
    "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
-   "ts": "Cm",
+   "ts": "g_",
    "anchor": [
     "\"healthcare\""
    ],
@@ -2034,7 +2059,7 @@
   {
    "label": "mT",
    "rust": "src/alpha/schema.rs::OFFICIAL_MARKETPLACES",
-   "ts": "mT",
+   "ts": "OP",
    "anchor": [
     "\"anthropic-plugin-directory\""
    ],
@@ -2044,7 +2069,7 @@
   {
    "label": "Yl",
    "rust": "src/alpha/policy.rs::TOP_TIER_ONLY",
-   "ts": "Yl",
+   "ts": "sd",
    "anchor": [
     ",\"proxyAuthHelper\"]"
    ],
@@ -2054,7 +2079,7 @@
   {
    "label": "Vl",
    "rust": "src/alpha/policy.rs::TOP_TIER_ONLY",
-   "ts": "Vl",
+   "ts": "rd",
    "anchor": [
     "[\"apiKeyHelper\",\"awsAuthRefresh\",\"awsCredentialExport\",\"gcpAuthRefresh\"]"
    ],
@@ -2064,7 +2089,7 @@
   {
    "label": "lo",
    "rust": "src/alpha/managed.rs::github_host",
-   "ts": "lo",
+   "ts": "To",
    "anchor": [
     "\"github.com\""
    ],
@@ -2074,7 +2099,7 @@
   {
    "label": "nP",
    "rust": "src/alpha/managed.rs::github_host",
-   "ts": "nP",
+   "ts": "aI",
    "anchor": [
     "\"ssh.github.com\""
    ],
@@ -2084,7 +2109,7 @@
   {
    "label": "cm",
    "rust": "src/alpha/managed.rs::github_host",
-   "ts": "cm",
+   "ts": "e_",
    "anchor": [
     {
      "ref": "oc"
@@ -2097,14 +2122,14 @@
   {
    "label": "FO",
    "rust": "src/alpha/policy.rs::resolve_policy_with",
-   "ts": "FO",
+   "ts": "TR",
    "anchor": [
     {
      "ref": "_k"
     }
    ],
    "fingerprint": "40853337287b9103",
-   "deep": "3b9b1359d06e8bf3"
+   "deep": "811a2d96d127f364"
   },
   {
    "label": "B",
@@ -2129,7 +2154,7 @@
   {
    "label": "ir (darwin)",
    "rust": "src/alpha/netpath.rs::is_network",
-   "ts": "ir",
+   "ts": "fr",
    "anchor": [
     "\"darwin\")return!1;return"
    ],
@@ -2149,7 +2174,7 @@
   {
    "label": "zr (URL escapes)",
    "rust": "src/alpha/managed.rs::decode_latin1",
-   "ts": "zr",
+   "ts": "eo",
    "anchor": [
     "/%([0-9A-Fa-f]{2})/g"
    ],
@@ -2159,7 +2184,7 @@
   {
    "label": "qo (netpath)",
    "rust": "src/alpha/netpath.rs::nt_object",
-   "ts": "qo",
+   "ts": "ns",
    "anchor": [
     ".includes(\"??\")&&",
     "){return"
@@ -2170,7 +2195,7 @@
   {
    "label": "Ee",
    "rust": "src/alpha/netpath.rs::wsl_share",
-   "ts": "Ee",
+   "ts": "ye",
    "anchor": [
     "0&&!(process.platform==="
    ],
@@ -2180,7 +2205,7 @@
   {
    "label": "up (netpath)",
    "rust": "src/alpha/netpath.rs::wsl_share",
-   "ts": "up",
+   "ts": "Wp",
    "anchor": [
     "/^\\.{0,2}[. ]*$/"
    ],
@@ -2190,7 +2215,7 @@
   {
    "label": "yl",
    "rust": "src/alpha/netpath.rs::fold",
-   "ts": "yl",
+   "ts": "Ml",
    "anchor": [
     "/[\\u200c-\\u200f\\u202a-\\u202e\\u206a-\\u206f\\ufeff]/g"
    ],
@@ -2200,7 +2225,7 @@
   {
    "label": "_l",
    "rust": "src/alpha/netpath.rs::is_share",
-   "ts": "_l",
+   "ts": "Ll",
    "anchor": [
     "\"servers\""
    ],
@@ -2210,7 +2235,7 @@
   {
    "label": "zo (netpath)",
    "rust": "src/alpha/netpath.rs::share_root",
-   "ts": "zo",
+   "ts": "ts",
    "anchor": [
     "(\"/\"))return null;if("
    ],
@@ -2220,7 +2245,7 @@
   {
    "label": "se",
    "rust": "src/alpha/netpath.rs::share_root",
-   "ts": "se",
+   "ts": "ie",
    "anchor": [
     {
      "ref": "zo (netpath)"
@@ -2233,7 +2258,7 @@
   {
    "label": "sr",
    "rust": "src/alpha/netpath.rs::share_host",
-   "ts": "sr",
+   "ts": "gr",
    "anchor": [
     "(\"/\"))return null;let"
    ],
@@ -2253,7 +2278,7 @@
   {
    "label": "vn",
    "rust": "src/alpha/netpath.rs::net_folder",
-   "ts": "vn",
+   "ts": "Rn",
    "anchor": [
     "0].toLowerCase()===\"net\""
    ],
@@ -2263,7 +2288,7 @@
   {
    "label": "wt",
    "rust": "src/alpha/netpath.rs::dotted",
-   "ts": "wt",
+   "ts": "At",
    "anchor": [
     "/(^|[\\\\/])\\.{1,2}[. ]*([\\\\/]|$)/"
    ],
@@ -2273,7 +2298,7 @@
   {
    "label": "nf",
    "rust": "src/alpha/netpath.rs::opaque",
-   "ts": "nf",
+   "ts": "zf",
    "anchor": [
     "/^(?:[A-Za-z]:(?![\\\\/])|[\\\\/](?![\\\\/]))/"
    ],
@@ -2283,7 +2308,7 @@
   {
    "label": "sa (netpath)",
    "rust": "src/alpha/netpath.rs::within",
-   "ts": "sa",
+   "ts": "ba",
    "anchor": [
     "/\\/+$/"
    ],
@@ -2293,7 +2318,7 @@
   {
    "label": "Mu (netpath)",
    "rust": "src/alpha/netpath.rs::share_landing",
-   "ts": "Mu",
+   "ts": "cu",
    "anchor": [
     {
      "ref": "Bt"
@@ -2306,7 +2331,7 @@
   {
    "label": "ss",
    "rust": "src/alpha/netpath.rs::collapse",
-   "ts": "ss",
+   "ts": "ms",
    "anchor": [
     "===\"..\")){if("
    ],
@@ -2316,7 +2341,7 @@
   {
    "label": "Fu",
    "rust": "src/alpha/netpath.rs::cut",
-   "ts": "Fu",
+   "ts": "pu",
    "anchor": [
     {
      "ref": "ef"
@@ -2328,7 +2353,7 @@
   {
    "label": "ef",
    "rust": "src/alpha/netpath.rs::cut",
-   "ts": "ef",
+   "ts": "$f",
    "anchor": [
     "/^\\/+/"
    ],
@@ -2338,7 +2363,7 @@
   {
    "label": "ra",
    "rust": "src/alpha/netpath.rs::before_dots",
-   "ts": "ra",
+   "ts": "_a",
    "anchor": [
     "/([\\\\/]+)/"
    ],
@@ -2348,7 +2373,7 @@
   {
    "label": "Iu",
    "rust": "src/alpha/netpath.rs::unreadable",
-   "ts": "Iu",
+   "ts": "lu",
    "anchor": [
     "?.unreadableAncestry!=="
    ],
@@ -2358,7 +2383,7 @@
   {
    "label": "Ce",
    "rust": "src/alpha/netpath.rs::Junction",
-   "ts": "Ce",
+   "ts": "be",
    "anchor": [
     "\"\\x00unverified-ancestry\""
    ],
@@ -2388,7 +2413,7 @@
   {
    "label": "ih",
    "rust": "src/alpha/netpath.rs::junction",
-   "ts": "ih",
+   "ts": "Bh",
    "anchor": [
     "literalLinkText:\"opaque\""
    ],
@@ -2398,7 +2423,7 @@
   {
    "label": "ol (netpath)",
    "rust": "src/alpha/netpath.rs::share_root",
-   "ts": "ol",
+   "ts": "bl",
    "anchor": [
     ".join(\"/\")}return null}"
    ],
@@ -2408,7 +2433,7 @@
   {
    "label": "sl",
    "rust": "src/alpha/netpath.rs::under_network",
-   "ts": "sl",
+   "ts": "kl",
    "anchor": [
     "()===\"network\")return!0}"
    ],
@@ -2428,7 +2453,7 @@
   {
    "label": "tf (netpath)",
    "rust": "src/alpha/netpath.rs::opaque",
-   "ts": "tf",
+   "ts": "Vf",
    "anchor": [
     "/^(?:\\.\\.?(?:[\\\\/]+|$))+/"
    ],
@@ -2438,7 +2463,7 @@
   {
    "label": "sf",
    "rust": "src/alpha/netpath.rs::junction",
-   "ts": "sf",
+   "ts": "Yf",
    "anchor": [
     ".errno}:void 0)}}"
    ],
@@ -2448,7 +2473,7 @@
   {
    "label": "MD",
    "rust": "src/alpha/netpath.rs::place",
-   "ts": "MD",
+   "ts": "UD",
    "anchor": [
     "()}case\"networkJunction\""
    ],
@@ -2459,7 +2484,7 @@
    "label": "Vs",
    "rust": "src/sessions/prompt.rs::prompt_text",
    "module": "sdk.mjs",
-   "ts": "Vs",
+   "ts": "Xs",
    "anchor": [
     "\"claude-vscode\"&&typeof"
    ],
@@ -2470,7 +2495,7 @@
    "label": "Uz",
    "rust": "src/sessions/prompt.rs::unwrap_pasted",
    "module": "sdk.mjs",
-   "ts": "Uz",
+   "ts": "Fj",
    "anchor": [
     ".body).join(\"\")"
    ],
@@ -2481,7 +2506,7 @@
    "label": "PBe",
    "rust": "src/sessions/prompt.rs::unwrap_pasted",
    "module": "sdk.mjs",
-   "ts": "PBe",
+   "ts": "wje",
    "anchor": [
     "<pasted_content id=\""
    ],
@@ -2492,7 +2517,7 @@
    "label": "Fz",
    "rust": "src/sessions/prompt.rs::truncate_prompt",
    "module": "sdk.mjs",
-   "ts": "Fz",
+   "ts": "Hj",
    "anchor": [
     ".trim()+\"…\""
    ],
@@ -2503,7 +2528,7 @@
    "label": "Ks",
    "rust": "src/sessions/prompt.rs::truncate_prompt",
    "module": "sdk.mjs",
-   "ts": "Ks",
+   "ts": "Ys",
    "anchor": [
     ".slice(0,-1):",
     "<=56319?"
@@ -2515,7 +2540,7 @@
    "label": "xBe",
    "rust": "src/sessions/prompt.rs::plugin_prompt_shown",
    "module": "sdk.mjs",
-   "ts": "xBe",
+   "ts": "Oje",
    "anchor": [
     ".slice(4,-24)"
    ],
@@ -2526,7 +2551,7 @@
    "label": "yK",
    "rust": "src/sessions/prompt.rs::first_prompt_in_entries",
    "module": "sdk.mjs",
-   "ts": "yK",
+   "ts": "EK",
    "anchor": [
     {
      "ref": "Vs"
@@ -2540,7 +2565,7 @@
    "label": "tS",
    "rust": "src/sessions/lite.rs::first_prompt_from_head",
    "module": "sdk.mjs",
-   "ts": "tS",
+   "ts": "SS",
    "anchor": [
     {
      "ref": "Vs"
@@ -2554,18 +2579,18 @@
    "label": "Bl",
    "rust": "src/sessions/lite.rs::parse_session_info_from_lite",
    "module": "sdk.mjs",
-   "ts": "Bl",
+   "ts": "Gl",
    "anchor": [
     "\"Untitled\""
    ],
    "fingerprint": "4fc41a72db3d3329",
-   "deep": "f3873dba2562483b"
+   "deep": "b0bbe9e08b71172d"
   },
   {
    "label": "YT",
    "rust": "src/sessions/lite.rs::unescape_json_string",
    "module": "sdk.mjs",
-   "ts": "YT",
+   "ts": "Ew",
    "anchor": [
     ".includes(\"\\\\\"))return ",
     "catch{return "
@@ -2577,7 +2602,7 @@
    "label": "xl",
    "rust": "src/sessions/lite.rs::first_string_field",
    "module": "sdk.mjs",
-   "ts": "xl",
+   "ts": "Ll",
    "anchor": [
     "\"\\\\\"){",
     "]==='\"')return"
@@ -2589,7 +2614,7 @@
    "label": "X_",
    "rust": "src/sessions/lite.rs::last_string_field",
    "module": "sdk.mjs",
-   "ts": "X_",
+   "ts": "mS",
    "anchor": [
     "]!==\"\\\\\"&&!"
    ],
@@ -2600,7 +2625,7 @@
    "label": "qT",
    "rust": "src/sessions/lite.rs::last_line_value",
    "module": "sdk.mjs",
-   "ts": "qT",
+   "ts": "bw",
    "anchor": [
     "\":,[\""
    ],
@@ -2611,7 +2636,7 @@
    "label": "Er",
    "rust": "src/sessions/lite.rs::last_entry_value",
    "module": "sdk.mjs",
-   "ts": "Er",
+   "ts": "Or",
    "anchor": [
     "\"older\""
    ],
@@ -2633,7 +2658,7 @@
    "label": "bze",
    "rust": "src/sessions/lite.rs::cross_session_text",
    "module": "sdk.mjs",
-   "ts": "bze",
+   "ts": "mKe",
    "anchor": [
     "<cross-session-message\\b"
    ],
@@ -2644,20 +2669,20 @@
    "label": "EK",
    "rust": "src/sessions/lite.rs::cross_session_summary",
    "module": "sdk.mjs",
-   "ts": "EK",
+   "ts": "yK",
    "anchor": [
     {
      "ref": "bze"
     }
    ],
    "fingerprint": "7dbec5edbc053319",
-   "deep": "a37c121287a1ceda"
+   "deep": "2835b94888305c15"
   },
   {
    "label": "VBe",
    "rust": "src/sessions/lite.rs::sanitize_title",
    "module": "sdk.mjs",
-   "ts": "VBe",
+   "ts": "Bje",
    "anchor": [
     "([\\u200C\\u200D])"
    ],
@@ -2668,31 +2693,31 @@
    "label": "z_",
    "rust": "src/sessions/lite.rs::sanitize_title",
    "module": "sdk.mjs",
-   "ts": "z_",
+   "ts": "sS",
    "anchor": [
     {
      "ref": "VBe"
     }
    ],
-   "fingerprint": "eabc20a705429634",
-   "deep": "abe60a8e9b378295"
+   "fingerprint": "02ceab33ed5e07df",
+   "deep": "7eb1990ba59f04eb"
   },
   {
    "label": "i2e",
    "rust": "src/sessions/lite.rs::sidecar_title",
    "module": "sdk.mjs",
-   "ts": "i2e",
+   "ts": "tqe",
    "anchor": [
     ".data.customTitle);return "
    ],
    "fingerprint": "62af99cf49b40ef5",
-   "deep": "452a7f1f298917ee"
+   "deep": "4bb0c9862ba4ef42"
   },
   {
    "label": "pft",
    "rust": "src/sessions/lite.rs::mtime_from_jsonl_tail",
    "module": "sdk.mjs",
-   "ts": "pft",
+   "ts": "Tmt",
    "anchor": [
     "\"object\"",
     "\"timestamp\"",
@@ -2716,7 +2741,7 @@
    "label": "QVe",
    "rust": "src/sessions/archive.rs::human_prompt_ms",
    "module": "sdk.mjs",
-   "ts": "QVe",
+   "ts": "YYe",
    "anchor": [
     {
      "ref": "Vs"
@@ -2730,7 +2755,7 @@
    "label": "yE",
    "rust": "src/session_summary.rs::fold_session_summary",
    "module": "sdk.mjs",
-   "ts": "yE",
+   "ts": "Uy",
    "anchor": [
     ".relocatedCwd;if(typeof"
    ],
@@ -2741,7 +2766,7 @@
    "label": "AYe",
    "rust": "src/session_summary.rs::fold_first_prompt",
    "module": "sdk.mjs",
-   "ts": "AYe",
+   "ts": "EZe",
    "anchor": [
     ".firstPromptLocked)return;"
    ],
@@ -2752,7 +2777,7 @@
    "label": "WY",
    "rust": "src/session_summary.rs::summary_entry_to_sdk_info",
    "module": "sdk.mjs",
-   "ts": "WY",
+   "ts": "Gq",
    "anchor": [
     ".firstPromptLocked===!0?"
    ],
@@ -2763,51 +2788,51 @@
    "label": "Vgn",
    "rust": "src/sessions/import.rs::import_session_to_store",
    "module": "sdk.mjs",
-   "ts": "Vgn",
+   "ts": "SSn",
    "anchor": [
     "importSessionToStore: invalid sessionId (must be a UUID)"
    ],
    "fingerprint": "19b0d1cabed13834",
-   "deep": "947cfb710f1dfacf"
+   "deep": "0376b4f3d62966a5"
   },
   {
    "label": "sae",
    "rust": "src/sessions/import.rs::append_jsonl_file_in_batches",
    "module": "sdk.mjs",
-   "ts": "sae",
+   "ts": "ble",
    "anchor": [
     "importSessionToStore: skipping unparseable line in "
    ],
    "fingerprint": "9dbea56eb0b5a356",
-   "deep": "75bacf76c5df8f0c"
+   "deep": "ef21a90400dcc2f0"
   },
   {
    "label": "Zft",
    "rust": "src/sessions/store.rs::list_sessions_from_store",
    "module": "sdk.mjs",
-   "ts": "Zft",
+   "ts": "cht",
    "anchor": [
     "listSessionSummaries without listSessions: gap-fill skipped"
    ],
    "fingerprint": "a7ec7497c3fc5c78",
-   "deep": "d7400019d177dbd1"
+   "deep": "37717c44bf4d475c"
   },
   {
    "label": "qft",
    "rust": "src/sessions/store.rs::list_sessions_from_store",
    "module": "sdk.mjs",
-   "ts": "qft",
+   "ts": "uht",
    "anchor": [
     "sessionStore.listSessions is not implemented"
    ],
    "fingerprint": "0524c762c8bfe905",
-   "deep": "002534579f68033d"
+   "deep": "1471d33e69f49ec8"
   },
   {
    "label": "fft",
    "rust": "src/sessions/store.rs::get_session_info_from_store",
    "module": "sdk.mjs",
-   "ts": "fft",
+   "ts": "wmt",
    "anchor": [
     {
      "ref": "Bl"
@@ -2817,25 +2842,25 @@
     }
    ],
    "fingerprint": "e0d0cfc097af4205",
-   "deep": "011bd10c12338017"
+   "deep": "5f98eb8162bce7d8"
   },
   {
    "label": "sYe",
    "rust": "src/sessions/fork_core.rs::derive_title_from_bytes",
    "module": "sdk.mjs",
-   "ts": "sYe",
+   "ts": "eZe",
    "anchor": [
     "\"custom-title\"",
     "\"utf-8\""
    ],
    "fingerprint": "53b10ccbe00bb3c6",
-   "deep": "74d8b4be69ea99b0"
+   "deep": "ff0ed049306e6abe"
   },
   {
    "label": "iYe",
    "rust": "src/sessions/fork_core.rs::derive_title_from_entries",
    "module": "sdk.mjs",
-   "ts": "iYe",
+   "ts": "tZe",
    "anchor": [
     "\"shown\")||void 0"
    ],
@@ -2846,7 +2871,7 @@
    "label": "OU",
    "rust": "src/sessions/paths.rs::canonicalize_path",
    "module": "sdk.mjs",
-   "ts": "OU",
+   "ts": "c0",
    "anchor": [
     "??\".\"),n;try{"
    ],
@@ -2857,7 +2882,7 @@
    "label": "Rl",
    "rust": "src/sessions/paths.rs::sanitize_path",
    "module": "sdk.mjs",
-   "ts": "Rl",
+   "ts": "kl",
    "anchor": [
     "/[^a-zA-Z0-9]/g,\"-\""
    ],
@@ -2868,7 +2893,7 @@
    "label": "ET",
    "rust": "src/sessions/paths.rs::simple_hash",
    "module": "sdk.mjs",
-   "ts": "ET",
+   "ts": "KT",
    "anchor": [
     "<<5)-"
    ],
@@ -2879,7 +2904,7 @@
    "label": "Ol",
    "rust": "src/sessions/paths.rs::sanitize_path, src/sessions/paths.rs::simple_hash",
    "module": "sdk.mjs",
-   "ts": "Ol",
+   "ts": "xl",
    "anchor": [
     {
      "ref": "Rl"
@@ -2893,7 +2918,7 @@
    "label": "qs",
    "rust": "src/sessions/paths.rs::get_worktree_paths",
    "module": "sdk.mjs",
-   "ts": "qs",
+   "ts": "Qs",
    "anchor": [
     "core.fsmonitor=",
     "\"worktree\",\"list\",\"--porcelain\""
@@ -2905,51 +2930,51 @@
    "label": "O2e",
    "rust": "src/internal/sessions_fs.rs::apply_sort_limit_offset",
    "module": "sdk.mjs",
-   "ts": "O2e",
+   "ts": "yqe",
    "anchor": [
     ".unnamed&&!"
    ],
    "fingerprint": "bc894102bc624f44",
-   "deep": "67cfe0718dcbe6d3"
+   "deep": "4e9ffc10bc5d8081"
   },
   {
    "label": "F2",
    "rust": "src/sessions/chain.rs::read_transcript, src/internal/sessions_fs.rs::non_empty, src/internal/sessions_fs.rs::get_session_messages",
    "module": "sdk.mjs",
-   "ts": "F2",
+   "ts": "FY",
    "anchor": [
     "CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP?"
    ],
    "fingerprint": "6bf135ad42bc75e7",
-   "deep": "14e7ef61c67d3fa6"
+   "deep": "2ac06b1dca959f44"
   },
   {
    "label": "BY",
    "rust": "src/internal/sessions_fs.rs::get_subagent_messages",
    "module": "sdk.mjs",
-   "ts": "BY",
+   "ts": "Bq",
    "anchor": [
     "\"utf-8\");"
    ],
    "fingerprint": "71ac5e61ada4d6e9",
-   "deep": "5234ce9569bf308f"
+   "deep": "2bf15939e3d0072a"
   },
   {
    "label": "aD",
    "rust": "src/sessions/chain.rs::session_messages, src/sessions/chain.rs::parse_subagent_rows, src/sessions/chain.rs::subagent_messages",
    "module": "sdk.mjs",
-   "ts": "aD",
+   "ts": "PD",
    "anchor": [
     "\"assistant\"))"
    ],
    "fingerprint": "b4c8553c0eb5c414",
-   "deep": "f4ed1b4235b7de5a"
+   "deep": "7b735a6072f48ef6"
   },
   {
    "label": "Rc",
    "rust": "src/sessions/chain.rs::Found, src/sessions/chain.rs::build_chain",
    "module": "sdk.mjs",
-   "ts": "Rc",
+   "ts": "Lc",
    "anchor": [
     "\"\")??-"
    ],
@@ -2960,7 +2985,7 @@
    "label": "Uv",
    "rust": "src/sessions/chain.rs::recover_orphans",
    "module": "sdk.mjs",
-   "ts": "Uv",
+   "ts": "uD",
    "anchor": [
     "\"id\"))"
    ],
@@ -2971,18 +2996,18 @@
    "label": "lE",
    "rust": "src/sessions/chain.rs::DENIAL_KINDS, src/sessions/chain.rs::to_message",
    "module": "sdk.mjs",
-   "ts": "lE",
+   "ts": "Ay",
    "anchor": [
     "\"in_project\""
    ],
-   "fingerprint": "d7843b6dc7c1fbc9",
-   "deep": "308f9b6306e75d92"
+   "fingerprint": "4a90d4ea5c0e227e",
+   "deep": "99b597be251b130a"
   },
   {
    "label": "$Ve",
    "rust": "src/sessions/chain.rs::Parsed, src/sessions/chain.rs::read_tail",
    "module": "sdk.mjs",
-   "ts": "$Ve",
+   "ts": "NYe",
    "anchor": [
     ",0)+1;"
    ],
@@ -3004,7 +3029,7 @@
    "label": "iE",
    "rust": "src/sessions/chain.rs::message_id",
    "module": "sdk.mjs",
-   "ts": "iE",
+   "ts": "Oy",
    "anchor": [
     "\"string\"",
     "id;return"
@@ -3016,7 +3041,7 @@
    "label": "Mv",
    "rust": "src/sessions/chain.rs::is_tool_result_row",
    "module": "sdk.mjs",
-   "ts": "Mv",
+   "ts": "lD",
    "anchor": [
     "\"tool_result\")}"
    ],
@@ -3027,7 +3052,7 @@
    "label": "ra (sessions)",
    "rust": "src/sessions/chain.rs::block_ids",
    "module": "sdk.mjs",
-   "ts": "ra",
+   "ts": "la",
    "anchor": [
     "[];for",
     ".content;"
@@ -3039,7 +3064,7 @@
    "label": "uc (sessions)",
    "rust": "src/sessions/chain.rs::preserved_count",
    "module": "sdk.mjs",
-   "ts": "uc",
+   "ts": "bc",
    "anchor": [
     "\"uuids\"in"
    ],
@@ -3050,9 +3075,9 @@
    "label": "KK",
    "rust": "src/sessions/chain.rs::is_plain_boundary",
    "module": "sdk.mjs",
-   "ts": "KK",
+   "ts": "jK",
    "anchor": [
-    ").length===0}"
+    "e).length===0}"
    ],
    "fingerprint": "86f8018bcdf870f4",
    "deep": "d8014d09b0dc57a1"
@@ -3061,7 +3086,7 @@
    "label": "N2",
    "rust": "src/sessions/chain.rs::is_queued_command",
    "module": "sdk.mjs",
-   "ts": "N2",
+   "ts": "NY",
    "anchor": [
     "\"queued_command\"}"
    ],
@@ -3072,7 +3097,7 @@
    "label": "M2",
    "rust": "src/sessions/chain.rs::is_local_command",
    "module": "sdk.mjs",
-   "ts": "M2",
+   "ts": "MY",
    "anchor": [
     "\"local_command\""
    ],
@@ -3083,7 +3108,7 @@
    "label": "Ec",
    "rust": "src/sessions/chain.rs::is_host_assistant",
    "module": "sdk.mjs",
-   "ts": "Ec",
+   "ts": "vc",
    "anchor": [
     "\"assistant\"&&(Array"
    ],
@@ -3094,7 +3119,7 @@
    "label": "cc",
    "rust": "src/sessions/chain.rs::relink_late_results",
    "module": "sdk.mjs",
-   "ts": "cc",
+   "ts": "Cc",
    "anchor": [
     "uuid})"
    ],
@@ -3105,7 +3130,7 @@
    "label": "oE",
    "rust": "src/sessions/chain.rs::relink",
    "module": "sdk.mjs",
-   "ts": "oE",
+   "ts": "by",
    "anchor": [
     ")?.delete"
    ],
@@ -3116,7 +3141,7 @@
    "label": "jK",
    "rust": "src/sessions/chain.rs::recover_orphans",
    "module": "sdk.mjs",
-   "ts": "jK",
+   "ts": "KK",
    "anchor": [
     "uuid)??0"
    ],
@@ -3127,7 +3152,7 @@
    "label": "LVe",
    "rust": "src/sessions/chain.rs::trailing_rows",
    "module": "sdk.mjs",
-   "ts": "LVe",
+   "ts": "xYe",
    "anchor": [
     "\"\")?-1"
    ],
@@ -3138,7 +3163,7 @@
    "label": "GS",
    "rust": "src/sessions/chain.rs::trailing_rows, src/sessions/chain.rs::add_host_rows",
    "module": "sdk.mjs",
-   "ts": "GS",
+   "ts": "ly",
    "anchor": [
     "\"user\")]"
    ],
@@ -3149,7 +3174,7 @@
    "label": "jS",
    "rust": "src/sessions/chain.rs::trailing_rows, src/sessions/chain.rs::add_hosted_runs",
    "module": "sdk.mjs",
-   "ts": "jS",
+   "ts": "ay",
    "anchor": [
     "\"attachment\"&&("
    ],
@@ -3160,7 +3185,7 @@
    "label": "Fv",
    "rust": "src/sessions/chain.rs::command_tag, src/sessions/chain.rs::mark_rows",
    "module": "sdk.mjs",
-   "ts": "Fv",
+   "ts": "cD",
    "anchor": [
     ")??!1)"
    ],
@@ -3171,7 +3196,7 @@
    "label": "pv",
    "rust": "src/sessions/chain.rs::command_tag",
    "module": "sdk.mjs",
-   "ts": "pv",
+   "ts": "Fv",
    "anchor": [
     "\"text\")?."
    ],
@@ -3182,7 +3207,7 @@
    "label": "DVe",
    "rust": "src/sessions/chain.rs::completed_commands",
    "module": "sdk.mjs",
-   "ts": "DVe",
+   "ts": "TYe",
    "anchor": [
     "\"caveat\")"
    ],
@@ -3204,7 +3229,7 @@
    "label": "vVe",
    "rust": "src/sessions/chain.rs::replied",
    "module": "sdk.mjs",
-   "ts": "vVe",
+   "ts": "AYe",
    "anchor": [
     "\"reply\""
    ],
@@ -3215,7 +3240,7 @@
    "label": "v2",
    "rust": "src/sessions/chain.rs::Delivered, src/sessions/chain.rs::DeliveryLog, src/sessions/chain.rs::record",
    "module": "sdk.mjs",
-   "ts": "v2",
+   "ts": "vY",
    "anchor": [
     "\"remove\""
    ],
@@ -3226,7 +3251,7 @@
    "label": "D2",
    "rust": "src/sessions/chain.rs::Delivered, src/sessions/chain.rs::DeliveryLog, src/sessions/chain.rs::finish",
    "module": "sdk.mjs",
-   "ts": "D2",
+   "ts": "DY",
    "anchor": [
     "mixed)"
    ],
@@ -3259,7 +3284,7 @@
    "label": "k2",
    "rust": "src/sessions/chain.rs::DeliveryLog",
    "module": "sdk.mjs",
-   "ts": "k2",
+   "ts": "kY",
    "anchor": [
     ",mixed"
    ],
@@ -3270,7 +3295,7 @@
    "label": "IVe",
    "rust": "src/sessions/chain.rs::delivered_rows",
    "module": "sdk.mjs",
-   "ts": "IVe",
+   "ts": "wYe",
    "anchor": [
     "\"delivery:\""
    ],
@@ -3281,7 +3306,7 @@
    "label": "RGe",
    "rust": "src/sessions/chain.rs::shown_origin",
    "module": "sdk.mjs",
-   "ts": "RGe",
+   "ts": "_1e",
    "anchor": [
     "\"peer\")"
    ],
@@ -3292,7 +3317,7 @@
    "label": "lv",
    "rust": "src/sessions/chain.rs::shown_origin",
    "module": "sdk.mjs",
-   "ts": "lv",
+   "ts": "Lv",
    "anchor": [
     "udsInboxEnabled:!"
    ],
@@ -3303,7 +3328,7 @@
    "label": "LT",
    "rust": "src/sessions/chain.rs::normalize_origin",
    "module": "sdk.mjs",
-   "ts": "LT",
+   "ts": "sw",
    "anchor": [
     "\"mcp-task\""
    ],
@@ -3314,7 +3339,7 @@
    "label": "hGe",
    "rust": "src/sessions/chain.rs::is_forwarded_intent",
    "module": "sdk.mjs",
-   "ts": "hGe",
+   "ts": "c1e",
    "anchor": [
     "\"typed\""
    ],
@@ -3325,7 +3350,7 @@
    "label": "PVe",
    "rust": "src/sessions/chain.rs::queued_prompt_row",
    "module": "sdk.mjs",
-   "ts": "PVe",
+   "ts": "kYe",
    "anchor": [
     "\"user\",uuid"
    ],
@@ -3336,7 +3361,7 @@
    "label": "y1",
    "rust": "src/sessions/chain.rs::mark_rows",
    "module": "sdk.mjs",
-   "ts": "y1",
+   "ts": "EV",
    "anchor": [
     "{uuid:"
    ],
@@ -3347,7 +3372,7 @@
    "label": "E1",
    "rust": "src/sessions/chain.rs::mark_rows",
    "module": "sdk.mjs",
-   "ts": "E1",
+   "ts": "yV",
    "anchor": [
     "\"plugin\"&&"
    ],
@@ -3358,7 +3383,7 @@
    "label": "Pz",
    "rust": "src/sessions/chain.rs::mark_rows",
    "module": "sdk.mjs",
-   "ts": "Pz",
+   "ts": "Lj",
    "anchor": [
     "\"task-notification\"?"
    ],
@@ -3369,7 +3394,7 @@
    "label": "aE",
    "rust": "src/sessions/chain.rs::is_visible",
    "module": "sdk.mjs",
-   "ts": "aE",
+   "ts": "Ry",
    "anchor": [
     "\"assistant\");else"
    ],
@@ -3380,7 +3405,7 @@
    "label": "NVe",
    "rust": "src/sessions/chain.rs::is_visible, src/sessions/chain.rs::command_rows",
    "module": "sdk.mjs",
-   "ts": "NVe",
+   "ts": "vYe",
    "anchor": [
     "\"all\"||("
    ],
@@ -3391,7 +3416,7 @@
    "label": "WS",
    "rust": "src/sessions/chain.rs::is_visible, src/sessions/chain.rs::show_hosted_calls",
    "module": "sdk.mjs",
-   "ts": "WS",
+   "ts": "uy",
    "anchor": [
     "\"id\")??"
    ],
@@ -3402,7 +3427,7 @@
    "label": "k1",
    "rust": "src/sessions/chain.rs::closes_quiet_turn",
    "module": "sdk.mjs",
-   "ts": "k1",
+   "ts": "kV",
    "anchor": [
     "content))"
    ],
@@ -3413,7 +3438,7 @@
    "label": "uv",
    "rust": "src/sessions/chain.rs::is_slash_command",
    "module": "sdk.mjs",
-   "ts": "uv",
+   "ts": "Nv",
    "anchor": [
     "\"/\");if(!Array"
    ],
@@ -3424,7 +3449,7 @@
    "label": "C1",
    "rust": "src/sessions/chain.rs::host_content",
    "module": "sdk.mjs",
-   "ts": "C1",
+   "ts": "CV",
    "anchor": [
     "type)));"
    ],
@@ -3435,7 +3460,7 @@
    "label": "y2",
    "rust": "src/sessions/chain.rs::file_refusal",
    "module": "sdk.mjs",
-   "ts": "y2",
+   "ts": "EY",
    "anchor": [
     "\"too_large\":"
    ],
@@ -3457,7 +3482,7 @@
    "label": "kz",
    "rust": "src/sessions/chain.rs::remedy",
    "module": "sdk.mjs",
-   "ts": "kz",
+   "ts": "xj",
    "anchor": [
     "\"allow_rule\""
    ],
@@ -3468,7 +3493,7 @@
    "label": "R2",
    "rust": "src/sessions/chain.rs::for_claude",
    "module": "sdk.mjs",
-   "ts": "R2",
+   "ts": "OY",
    "anchor": [
     ".every",
     "!==\"\"&&"
@@ -3480,7 +3505,7 @@
    "label": "O2",
    "rust": "src/sessions/chain.rs::denial_words",
    "module": "sdk.mjs",
-   "ts": "O2",
+   "ts": "RY",
    "anchor": [
     "\"\"&&{lead"
    ],
@@ -3491,7 +3516,7 @@
    "label": "C2",
    "rust": "src/sessions/chain.rs::result_parts",
    "module": "sdk.mjs",
-   "ts": "C2",
+   "ts": "CY",
    "anchor": [
     "?.kind)"
    ],
@@ -3502,7 +3527,7 @@
    "label": "GK",
    "rust": "src/sessions/chain.rs::input_changed",
    "module": "sdk.mjs",
-   "ts": "GK",
+   "ts": "WK",
    "anchor": [
     "\"sources\""
    ],
@@ -3513,7 +3538,7 @@
    "label": "x1",
    "rust": "src/sessions/chain.rs::artifact_link",
    "module": "sdk.mjs",
-   "ts": "x1",
+   "ts": "xV",
    "anchor": [
     "\"boolean\"?"
    ],
@@ -3524,7 +3549,7 @@
    "label": "bGe",
    "rust": "src/sessions/chain.rs::to_message",
    "module": "sdk.mjs",
-   "ts": "bGe",
+   "ts": "m1e",
    "anchor": [
     ",updated"
    ],
@@ -3535,7 +3560,7 @@
    "label": "T1",
    "rust": "src/sessions/chain.rs::strip_firing_banner",
    "module": "sdk.mjs",
-   "ts": "T1",
+   "ts": "TV",
    "anchor": [
     "/^ {2}/gm"
    ],
@@ -3546,7 +3571,7 @@
    "label": "w1",
    "rust": "src/sessions/chain.rs::fired_prompt_fields",
    "module": "sdk.mjs",
-   "ts": "w1",
+   "ts": "wV",
    "anchor": [
     "`))}:{"
    ],
@@ -3557,41 +3582,41 @@
    "label": "YS",
    "rust": "src/sessions/chain.rs::fired_prompt_fields",
    "module": "sdk.mjs",
-   "ts": "YS",
+   "ts": "dy",
    "anchor": [
-    ".text]"
+    "[];if(Array"
    ],
-   "fingerprint": "b895efb835e00795",
-   "deep": "acfa4e7ee55dceec"
+   "fingerprint": "340f98d1502e5f52",
+   "deep": "eb9df3931db2df63"
   },
   {
    "label": "U2",
    "rust": "src/sessions/chain.rs::session_messages",
    "module": "sdk.mjs",
-   "ts": "U2",
+   "ts": "UY",
    "anchor": [
     ".leaf,"
    ],
    "fingerprint": "7a43e605dd9c2e2c",
-   "deep": "cd9fbb5ed1b41547"
+   "deep": "d0b720c8a022cecf"
   },
   {
    "label": "L2",
    "rust": "src/sessions/chain.rs::store_session_messages",
    "module": "sdk.mjs",
-   "ts": "L2",
+   "ts": "LY",
    "anchor": [
     "\"user\"",
     "();for"
    ],
    "fingerprint": "51e85d202821f0f2",
-   "deep": "4ba8641dfc2a8a49"
+   "deep": "b09dacf9794d247b"
   },
   {
    "label": "Vf",
    "rust": "src/sessions/chain.rs::is_host_row",
    "module": "sdk.mjs",
-   "ts": "Vf",
+   "ts": "ig",
    "anchor": [
     "\"host-row\""
    ],
@@ -3602,7 +3627,7 @@
    "label": "af",
    "rust": "src/sessions/chain.rs::fold_voice_call",
    "module": "sdk.mjs",
-   "ts": "af",
+   "ts": "Ef",
    "anchor": [
     "\"user\",message:{role"
    ],
@@ -3613,7 +3638,7 @@
    "label": "P2",
    "rust": "src/sessions/chain.rs::Parsed, src/sessions/chain.rs::parse_transcript",
    "module": "sdk.mjs",
-   "ts": "P2",
+   "ts": "PY",
    "anchor": [
     "\"compact_boundary\"){"
    ],
@@ -3624,7 +3649,7 @@
    "label": "ow",
    "rust": "src/sessions/chain.rs::SKIP_PRECOMPACT_ABOVE",
    "module": "sdk.mjs",
-   "ts": "ow",
+   "ts": "vw",
    "anchor": [
     "5242880"
    ],
@@ -3635,7 +3660,7 @@
    "label": "sE",
    "rust": "src/sessions/chain.rs::CHUNK",
    "module": "sdk.mjs",
-   "ts": "sE",
+   "ts": "Cy",
    "anchor": [
     "4194304"
    ],
@@ -3646,7 +3671,7 @@
    "label": "q_",
    "rust": "src/sessions/chain.rs::starts_with_at",
    "module": "sdk.mjs",
-   "ts": "q_",
+   "ts": "pS",
    "anchor": [
     "length)==="
    ],
@@ -3690,7 +3715,7 @@
    "label": "KT",
    "rust": "src/sessions/chain.rs::scan",
    "module": "sdk.mjs",
-   "ts": "KT",
+   "ts": "mw",
    "anchor": [
     ",trailStart"
    ],
@@ -3701,7 +3726,7 @@
    "label": "jT",
    "rust": "src/sessions/chain.rs::keep_snapshot",
    "module": "sdk.mjs",
-   "ts": "jT",
+   "ts": "hw",
    "anchor": [
     ".lastSnapBuf"
    ],
@@ -3712,7 +3737,7 @@
    "label": "GT",
    "rust": "src/sessions/chain.rs::keep_tail",
    "module": "sdk.mjs",
-   "ts": "GT",
+   "ts": "_w",
    "anchor": [
     "carryBuf="
    ],
@@ -3723,7 +3748,7 @@
    "label": "WT",
    "rust": "src/sessions/chain.rs::finish",
    "module": "sdk.mjs",
-   "ts": "WT",
+   "ts": "Sw",
    "anchor": [
     ".len>0"
    ],
@@ -3745,9 +3770,9 @@
    "label": "HVe",
    "rust": "src/sessions/chain.rs::tail_is_complete",
    "module": "sdk.mjs",
-   "ts": "HVe",
+   "ts": "LYe",
    "anchor": [
-    "\"assistant\"&&!"
+    "?.uuids;"
    ],
    "fingerprint": "87aa11cd4ded7be1",
    "deep": "9fddbb9a8a56dcdc"
@@ -3767,7 +3792,7 @@
    "label": "hYe",
    "rust": "src/sessions/chain.rs::parse_subagent_rows",
    "module": "sdk.mjs",
-   "ts": "hYe",
+   "ts": "dZe",
    "anchor": [
     "\"compact_boundary\")&&"
    ],
@@ -3778,18 +3803,18 @@
    "label": "egt",
    "rust": "src/sessions/chain.rs::subagent_rows_from_entries",
    "module": "sdk.mjs",
-   "ts": "egt",
+   "ts": "ght",
    "anchor": [
     "\"/\").at(-1)==="
    ],
    "fingerprint": "e43335a10d530846",
-   "deep": "f9a3f6c98c0cc7bd"
+   "deep": "44748fb6b6399760"
   },
   {
    "label": "_Ye",
    "rust": "src/sessions/chain.rs::subagent_chain",
    "module": "sdk.mjs",
-   "ts": "_Ye",
+   "ts": "pZe",
    "anchor": [
     "\"cancelled\"||"
    ],
@@ -3800,7 +3825,7 @@
    "label": "Ye",
    "rust": "src/sessions/js.rs::is_object_like",
    "module": "sdk.mjs",
-   "ts": "Tl",
+   "ts": "Dl",
    "anchor": [
     "\"object\"",
     "!==null}"
@@ -3812,7 +3837,7 @@
    "label": "at",
    "rust": "src/sessions/paths.rs::is_valid_uuid",
    "module": "sdk.mjs",
-   "ts": "at",
+   "ts": "ut",
    "anchor": [
     ":null}",
     "!==\"string\")return"
@@ -3824,7 +3849,7 @@
    "label": "st",
    "rust": "src/sessions/paths.rs::canonicalize_path, src/sessions/paths.rs::darwin_nfc, src/sessions/paths.rs::resolve",
    "module": "sdk.mjs",
-   "ts": "st",
+   "ts": "at",
    "anchor": [
     "valueOf())"
    ],
@@ -3835,7 +3860,7 @@
    "label": "NT",
    "rust": "src/sessions/paths.rs::SHORT_NAME_LIMIT",
    "module": "sdk.mjs",
-   "ts": "NT",
+   "ts": "iw",
    "anchor": [
     "143"
    ],
@@ -3846,7 +3871,7 @@
    "label": "QT",
    "rust": "src/sessions/paths.rs::paths_ignore_case",
    "module": "sdk.mjs",
-   "ts": "QT",
+   "ts": "Aw",
    "anchor": [
     "\"darwin\"}"
    ],
@@ -3857,7 +3882,7 @@
    "label": "ji",
    "rust": "src/sessions/paths.rs::dir_name",
    "module": "sdk.mjs",
-   "ts": "ji",
+   "ts": "Yi",
    "anchor": [
     "\"hex\").slice"
    ],
@@ -3868,7 +3893,7 @@
    "label": "Hr",
    "rust": "src/sessions/paths.rs::candidate_dirs, src/internal/sessions_fs.rs::session_files, src/internal/sessions_fs.rs::first_in_dirs",
    "module": "sdk.mjs",
-   "ts": "Hr",
+   "ts": "$r",
    "anchor": [
     ")+\"-\")"
    ],
@@ -3879,7 +3904,7 @@
    "label": "ic",
    "rust": "src/sessions/paths.rs::candidate_dirs",
    "module": "sdk.mjs",
-   "ts": "ic",
+   "ts": "Sc",
    "anchor": [
     {
      "ref": "ji"
@@ -3894,7 +3919,7 @@
    "label": "ew",
    "rust": "src/sessions/paths.rs::candidate_dirs",
    "module": "sdk.mjs",
-   "ts": "ew",
+   "ts": "Tw",
    "anchor": [
     {
      "ref": "Ol"
@@ -3910,7 +3935,7 @@
    "label": "ac",
    "rust": "src/sessions/paths.rs::candidate_dirs, src/sessions/paths.rs::records_path, src/internal/sessions_fs.rs::project_candidates",
    "module": "sdk.mjs",
-   "ts": "ac",
+   "ts": "yc",
    "anchor": [
     "\".jsonl\"))continue"
    ],
@@ -3932,7 +3957,7 @@
    "label": "Zs",
    "rust": "src/sessions/paths.rs::resolve, src/internal/sessions_fs.rs::first_in_dirs",
    "module": "sdk.mjs",
-   "ts": "Zs",
+   "ts": "ei",
    "anchor": [
     "value.path:"
    ],
@@ -3943,7 +3968,7 @@
    "label": "tw",
    "rust": "src/sessions/paths.rs::aliases, src/internal/sessions_fs.rs::session_files",
    "module": "sdk.mjs",
-   "ts": "tw",
+   "ts": "ww",
    "anchor": [
     "\"\"?[]:"
    ],
@@ -3954,18 +3979,18 @@
    "label": "Dze",
    "rust": "src/sessions/paths.rs::worktree_dirs, src/internal/sessions_fs.rs::session_files",
    "module": "sdk.mjs",
-   "ts": "Dze",
+   "ts": "AKe",
    "anchor": [
     "());for"
    ],
    "fingerprint": "7dc63bb240d4552b",
-   "deep": "ac2ab2e477a3bd8f"
+   "deep": "51862e87e8a80364"
   },
   {
    "label": "GBe",
    "rust": "src/sessions/paths.rs::rejects_long_names",
    "module": "sdk.mjs",
-   "ts": "GBe",
+   "ts": "Hje",
    "anchor": [
     "\"x\""
    ],
@@ -3976,18 +4001,18 @@
    "label": "rw",
    "rust": "src/internal/sessions_fs.rs::SessionFile, src/internal/sessions_fs.rs::session_files, src/internal/sessions_fs.rs::first_in_dirs, src/internal/sessions_fs.rs::set_session_archived_in",
    "module": "sdk.mjs",
-   "ts": "rw",
+   "ts": "xw",
    "anchor": [
     "\"error\")return}"
    ],
    "fingerprint": "149576af48ffe60b",
-   "deep": "ffc943c72e606589"
+   "deep": "40d988514146b12d"
   },
   {
    "label": "Wi",
    "rust": "src/internal/sessions_fs.rs::session_files, src/internal/sessions_fs.rs::find_session_file, src/internal/sessions_fs.rs::get_session_info_in, src/internal/sessions_fs.rs::subagents_dir",
    "module": "sdk.mjs",
-   "ts": "Wi",
+   "ts": "Zi",
    "anchor": [
     {
      "ref": "rw"
@@ -3995,13 +4020,13 @@
     ")return"
    ],
    "fingerprint": "f85014c9bdaadb0d",
-   "deep": "f867aedc15796e26"
+   "deep": "1809fd87717b255f"
   },
   {
    "label": "nae",
    "rust": "src/internal/sessions_fs.rs::first_in_dirs, src/internal/sessions_fs.rs::append_to_session",
    "module": "sdk.mjs",
-   "ts": "nae",
+   "ts": "Sle",
    "anchor": [
     "`))}for"
    ],
@@ -4012,7 +4037,7 @@
    "label": "dE",
    "rust": "src/internal/sessions_fs.rs::Candidate, src/internal/sessions_fs.rs::dir_candidates",
    "module": "sdk.mjs",
-   "ts": "dE",
+   "ts": "ky",
    "anchor": [
     "`),mtime"
    ],
@@ -4023,7 +4048,7 @@
    "label": "J2",
    "rust": "src/internal/sessions_fs.rs::own_candidates",
    "module": "sdk.mjs",
-   "ts": "J2",
+   "ts": "JY",
    "anchor": [
     "1?{..."
    ],
@@ -4034,9 +4059,9 @@
    "label": "A2e",
    "rust": "src/internal/sessions_fs.rs::project_candidates",
    "module": "sdk.mjs",
-   "ts": "A2e",
+   "ts": "Eqe",
    "anchor": [
-    "))}}for"
+    "=[]}else"
    ],
    "fingerprint": "cc81e62bb0a66c69",
    "deep": "6b4c952eed1e44c3"
@@ -4045,18 +4070,18 @@
    "label": "b2e",
    "rust": "src/internal/sessions_fs.rs::listing_row",
    "module": "sdk.mjs",
-   "ts": "b2e",
+   "ts": "hqe",
    "anchor": [
     "\"cwd\"):"
    ],
    "fingerprint": "1dbbd81c41452e4e",
-   "deep": "aff3e40600e38531"
+   "deep": "45630d0e8e5845fd"
   },
   {
    "label": "Y2",
    "rust": "src/internal/sessions_fs.rs::listing_row, src/sessions/lite.rs::continued_in",
    "module": "sdk.mjs",
-   "ts": "Y2",
+   "ts": "YY",
    "anchor": [
     "'\"type\":\"user\"')||"
    ],
@@ -4067,19 +4092,19 @@
    "label": "q2",
    "rust": "src/internal/sessions_fs.rs::listing_row, src/internal/sessions_fs.rs::continuation_started",
    "module": "sdk.mjs",
-   "ts": "q2",
+   "ts": "qY",
    "anchor": [
     ".jsonl",
     "null&&"
    ],
    "fingerprint": "b4acf83443f26b02",
-   "deep": "52fadeee89c2cada"
+   "deep": "8080c29818404b6f"
   },
   {
    "label": "OK",
    "rust": "src/internal/sessions_fs.rs::listing_row, src/internal/sessions_fs.rs::in_worktrees",
    "module": "sdk.mjs",
-   "ts": "OK",
+   "ts": "RK",
    "anchor": [
     "\"/\")})}"
    ],
@@ -4090,7 +4115,7 @@
    "label": "RK",
    "rust": "src/internal/sessions_fs.rs::listing_row, src/internal/sessions_fs.rs::foreign_cwd",
    "module": "sdk.mjs",
-   "ts": "RK",
+   "ts": "OK",
    "anchor": [
     "path)}else"
    ],
@@ -4101,18 +4126,18 @@
    "label": "Z2",
    "rust": "src/internal/sessions_fs.rs::continuation_started",
    "module": "sdk.mjs",
-   "ts": "Z2",
+   "ts": "ZY",
    "anchor": [
     "\"win32\";if"
    ],
    "fingerprint": "22a33992ab8eb6f3",
-   "deep": "f7ba4c016f5cf9b4"
+   "deep": "efe26283515dd146"
   },
   {
    "label": "Y_",
    "rust": "src/internal/sessions_fs.rs::slashed",
    "module": "sdk.mjs",
-   "ts": "Y_",
+   "ts": "dS",
    "anchor": [
     "\"\\\\\",\"/\""
    ],
@@ -4134,29 +4159,29 @@
    "label": "Q2",
    "rust": "src/internal/sessions_fs.rs::list_sessions_in",
    "module": "sdk.mjs",
-   "ts": "Q2",
+   "ts": "QY",
    "anchor": [
     "0,{dir"
    ],
    "fingerprint": "c79424d6f67e9ca7",
-   "deep": "682f0c57e8fef131"
+   "deep": "80feb1197a97b80c"
   },
   {
    "label": "R2e",
    "rust": "src/internal/sessions_fs.rs::list_sessions_in",
    "module": "sdk.mjs",
-   "ts": "R2e",
+   "ts": "Sqe",
    "anchor": [
     "unnamed)"
    ],
    "fingerprint": "5a921c04868d420c",
-   "deep": "5d315b0fd63eabdb"
+   "deep": "fbd195c7853b3f82"
   },
   {
    "label": "C2e",
    "rust": "src/internal/sessions_fs.rs::list_sessions_in",
    "module": "sdk.mjs",
-   "ts": "C2e",
+   "ts": "_qe",
    "anchor": [
     "mtime!=="
    ],
@@ -4167,62 +4192,62 @@
    "label": "Die",
    "rust": "src/internal/sessions_fs.rs::get_session_info_in",
    "module": "sdk.mjs",
-   "ts": "Die",
+   "ts": "Vae",
    "anchor": [
     "\"custom-title\")==="
    ],
    "fingerprint": "aed7c1b842ab31f9",
-   "deep": "6dade20e1f9a686b"
+   "deep": "d75e8830586240ac"
   },
   {
    "label": "HY",
    "rust": "src/internal/sessions_fs.rs::collect_agent_files",
    "module": "sdk.mjs",
-   "ts": "HY",
+   "ts": "Hq",
    "anchor": [
     "\"agent-\")&&"
    ],
-   "fingerprint": "4e56c9e27b8f2b71",
-   "deep": "08499f69c34fdc84"
+   "fingerprint": "a042b4a602042b1b",
+   "deep": "27fa63b9a8d15993"
   },
   {
    "label": "UY",
    "rust": "src/internal/sessions_fs.rs::subagents_dir",
    "module": "sdk.mjs",
-   "ts": "UY",
+   "ts": "Uq",
    "anchor": [
     "\"subagents\")}"
    ],
    "fingerprint": "ab94664bbf30d423",
-   "deep": "815e14dafbb74f37"
+   "deep": "e279c9fb4e2bc786"
   },
   {
    "label": "eYe",
    "rust": "src/internal/sessions_fs.rs::find_fork_source",
    "module": "sdk.mjs",
-   "ts": "eYe",
+   "ts": "qqe",
    "anchor": [
     ".key);"
    ],
    "fingerprint": "6226b038de7292b4",
-   "deep": "25ef3835fea6452d"
+   "deep": "5b15496cb2e97811"
   },
   {
    "label": "Jie",
    "rust": "src/internal/sessions_fs.rs::set_session_archived_in",
    "module": "sdk.mjs",
-   "ts": "Jie",
+   "ts": "fle",
    "anchor": [
     "\"sdk\"}"
    ],
    "fingerprint": "bebfb9bf29e3abed",
-   "deep": "d5004a19578e0ef0"
+   "deep": "8a665e5eebae3398"
   },
   {
    "label": "Pft",
    "rust": "src/internal/sessions_fs.rs::delete_dirs",
    "module": "sdk.mjs",
-   "ts": "Pft",
+   "ts": "Vmt",
    "anchor": [
     "\"Session delete: project listing incomplete via storage\""
    ],
@@ -4233,7 +4258,7 @@
    "label": "Xie",
    "rust": "src/internal/sessions_fs.rs::delete_session_in",
    "module": "sdk.mjs",
-   "ts": "Xie",
+   "ts": "gle",
    "anchor": [
     "\"ENOTDIR\"?["
    ],
@@ -4244,7 +4269,7 @@
    "label": "vl",
    "rust": "src/sessions/lite.rs::read_session_lite",
    "module": "sdk.mjs",
-   "ts": "vl",
+   "ts": "Nl",
    "anchor": [
     ",1,0);"
    ],
@@ -4255,7 +4280,7 @@
    "label": "Oze",
    "rust": "src/sessions/lite.rs::last_string_field",
    "module": "sdk.mjs",
-   "ts": "zit",
+   "ts": "Glt",
    "anchor": [
     "8192"
    ],
@@ -4288,7 +4313,7 @@
    "label": "ZT",
    "rust": "src/sessions/lite.rs::first_line_value",
    "module": "sdk.mjs",
-   "ts": "ZT",
+   "ts": "Cw",
    "anchor": [
     "}}}return}"
    ],
@@ -4299,7 +4324,7 @@
    "label": "g2e",
    "rust": "src/sessions/lite.rs::carries_on",
    "module": "sdk.mjs",
-   "ts": "g2e",
+   "ts": "uqe",
    "anchor": [
     "data.message"
    ],
@@ -4310,7 +4335,7 @@
    "label": "f2e",
    "rust": "src/sessions/lite.rs::carries_on",
    "module": "sdk.mjs",
-   "ts": "f2e",
+   "ts": "lqe",
    "anchor": [
     "\"assistant\"),isApiErrorMessage"
    ],
@@ -4321,18 +4346,18 @@
    "label": "Tc",
    "rust": "src/sessions/lite.rs::sidecar_title, src/sessions/lite.rs::parse_session_info_from_lite",
    "module": "sdk.mjs",
-   "ts": "Tc",
+   "ts": "Uc",
    "anchor": [
     "customTitle}"
    ],
    "fingerprint": "fb05a0d37184188b",
-   "deep": "8f1c302bd72eda6b"
+   "deep": "c31f9d84c5d7b27a"
   },
   {
    "label": "PU",
    "rust": "src/sessions/lite.rs::jsonl_to_lite",
    "module": "sdk.mjs",
-   "ts": "PU",
+   "ts": "y0",
    "anchor": [
     "\"utf-8\"),"
    ],
@@ -4343,7 +4368,7 @@
    "label": "Yft",
    "rust": "src/sessions/import.rs::subpath_for_file",
    "module": "sdk.mjs",
-   "ts": "Yft",
+   "ts": "lht",
    "anchor": [
     "})}catch{return}for"
    ],
@@ -4354,7 +4379,7 @@
    "label": "ri",
    "rust": "src/sessions/chain.rs::is_block",
    "module": "sdk.mjs",
-   "ts": "ri",
+   "ts": "ai",
    "anchor": [
     ".type===t}"
    ],
@@ -4365,7 +4390,7 @@
    "label": "sf (sessions)",
    "rust": "src/sessions/chain.rs::run_id, src/error.rs::cli_code",
    "module": "sdk.mjs",
-   "ts": "cU",
+   "ts": "ZU",
    "anchor": [
     "===\"string\"&&",
     ".test(e)?e:void 0}"
@@ -4377,7 +4402,7 @@
    "label": "B (sessions)",
    "rust": "src/sessions/js.rs::is_plain_object",
    "module": "sdk.mjs",
-   "ts": "Ect",
+   "ts": "xpt",
    "anchor": [
     "){return typeof",
     "!==null&&!Array.isArray("
@@ -4389,7 +4414,7 @@
    "label": "fO",
    "rust": "src/sessions/paths.rs::Projects, src/sessions/paths.rs::valid_dir_name",
    "module": "sdk.mjs",
-   "ts": "fO",
+   "ts": "PR",
    "anchor": [
     "))return;return",
     ".test(",
@@ -4402,54 +4427,54 @@
    "label": "kie",
    "rust": "src/internal/session_resume.rs::materialize, copy_auth_files",
    "module": "sdk.mjs",
-   "ts": "kie",
+   "ts": "Kae",
    "anchor": [
     "cowork_settings.json",
     "hybrid-settings"
    ],
    "fingerprint": "3c98e73952dcab99",
-   "deep": "2a799d466e3cea1b"
+   "deep": "ae30544f3e99ebb3"
   },
   {
    "label": "Zpt",
    "rust": "src/internal/session_resume.rs::materialize_subkeys, is_safe_subpath",
    "module": "sdk.mjs",
-   "ts": "Zpt",
+   "ts": "cmt",
    "anchor": [
     "[SessionStore] skipping unsafe subpath from listSubkeys: "
    ],
    "fingerprint": "c5123e6779c4ba85",
-   "deep": "51595d312c958246"
+   "deep": "3cf4c61cd0c74e83"
   },
   {
    "label": "lft",
    "rust": "src/internal/session_resume.rs::materialize_resume_session, apply_materialized_options",
    "module": "sdk.mjs",
-   "ts": "lft",
+   "ts": "Cmt",
    "anchor": [
     ".updateResume(",
     "CLAUDE_SECURESTORAGE_CONFIG_DIR"
    ],
    "fingerprint": "aa3482096762f297",
-   "deep": "7d2fbbb07b56f2e5"
+   "deep": "b9397e153345d703"
   },
   {
    "label": "vie",
    "rust": "src/internal/session_resume.rs::materialize_resume_session, src/alpha/warm.rs::{warm, startup_clock}",
    "module": "sdk.mjs",
-   "ts": "vie",
+   "ts": "Gae",
    "anchor": [
     "Options.continue with sessionStore requires store.listSessions to be implemented",
     "WarmQuery.query() can only be called once"
    ],
    "fingerprint": "3af6f28856e60ba4",
-   "deep": "7dee8475f9c57776"
+   "deep": "68807147dd898dec"
   },
   {
    "label": "Vpt",
    "rust": "src/internal/session_resume.rs::RESUME_SETTINGS_STRIPPED_KEYS",
    "module": "sdk.mjs",
-   "ts": "Vpt",
+   "ts": "amt",
    "anchor": [
     "[\"enabledPlugins\",\"extraKnownMarketplaces\",\"additionalMarketplaces\"]"
    ],
@@ -4460,7 +4485,7 @@
    "label": "bie",
    "rust": "src/internal/session_resume.rs::strip_settings_for_resume",
    "module": "sdk.mjs",
-   "ts": "bie",
+   "ts": "Uae",
    "anchor": [
     {
      "ref": "Vpt"
@@ -4474,7 +4499,7 @@
    "label": "Ypt",
    "rust": "src/internal/session_resume.rs::redact_credentials",
    "module": "sdk.mjs",
-   "ts": "Ypt",
+   "ts": "lmt",
    "anchor": [
     "chatHistoryOauth",
     ".binding.cloud"
@@ -4486,19 +4511,19 @@
    "label": "Cu",
    "rust": "src/internal/session_resume.rs::copy_if_present",
    "module": "sdk.mjs",
-   "ts": "Cu",
+   "ts": "Du",
    "anchor": [
     "sessionStore resume: skipping ",
     "{mode:384});else await "
    ],
    "fingerprint": "d98d3c3ec7d7d8c2",
-   "deep": "1907960c2b7e37fc"
+   "deep": "502727e5a3663e08"
   },
   {
    "label": "sft",
    "rust": "src/internal/session_resume.rs::RETRIED_REMOVE_ERRORS",
    "module": "sdk.mjs",
-   "ts": "sft",
+   "ts": "ymt",
    "anchor": [
     "\"EBUSY\",\"EMFILE\",\"ENFILE\",\"ENOTEMPTY\",\"EPERM\""
    ],
@@ -4509,7 +4534,7 @@
    "label": "cR",
    "rust": "src/internal/session_resume.rs::MaterializedResume::cleanup",
    "module": "sdk.mjs",
-   "ts": "cR",
+   "ts": "vO",
    "anchor": [
     {
      "ref": "sft"
@@ -4523,7 +4548,7 @@
    "label": "qpt",
    "rust": "src/internal/keychain.rs::read_credentials",
    "module": "sdk.mjs",
-   "ts": "qpt",
+   "ts": "umt",
    "anchor": [
     {
      "ref": "hie"
@@ -4533,13 +4558,13 @@
     }
    ],
    "fingerprint": "8c014b5198a9bdc6",
-   "deep": "518a878605a3cb73"
+   "deep": "efdebaad52c7eaab"
   },
   {
    "label": "Cie",
    "rust": "src/internal/keychain.rs::security",
    "module": "sdk.mjs",
-   "ts": "Cie",
+   "ts": "Fae",
    "anchor": [
     "find-generic-password"
    ],
@@ -4550,19 +4575,19 @@
    "label": "gie",
    "rust": "src/internal/keychain.rs::service_name",
    "module": "sdk.mjs",
-   "ts": "gie",
+   "ts": "vae",
    "anchor": [
-    "Claude Code",
-    "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+    "`Claude Code${",
+    ".OAUTH_FILE_SUFFIX}"
    ],
-   "fingerprint": "611b99806f1f1e9f",
-   "deep": "a00409e0b6e17eda"
+   "fingerprint": "4d0c0512353e42ed",
+   "deep": "169731deb76441d9"
   },
   {
    "label": "mie",
    "rust": "src/internal/keychain.rs::keychain_account",
    "module": "sdk.mjs",
-   "ts": "mie",
+   "ts": "Dae",
    "anchor": [
     "claude-code-user"
    ],
@@ -4573,7 +4598,7 @@
    "label": "hie",
    "rust": "src/internal/keychain.rs::merge_item",
    "module": "sdk.mjs",
-   "ts": "hie",
+   "ts": "Iae",
    "anchor": [
     "isPartial",
     ".slotInUse.key"
@@ -4585,7 +4610,7 @@
    "label": "pie",
    "rust": "src/internal/keychain.rs::merge_sections",
    "module": "sdk.mjs",
-   "ts": "pie",
+   "ts": "kae",
    "anchor": [
     "===\"pluginSecrets\""
    ],
@@ -4596,7 +4621,7 @@
    "label": "cie",
    "rust": "src/internal/keychain.rs::decrypt",
    "module": "sdk.mjs",
-   "ts": "cie",
+   "ts": "Tae",
    "anchor": [
     "setAuthTag"
    ],
@@ -4607,7 +4632,7 @@
    "label": "bU",
    "rust": "src/internal/keychain.rs::section_kind",
    "module": "sdk.mjs",
-   "ts": "bU",
+   "ts": "a0",
    "anchor": [
     "startsWith(\"trusted\")"
    ],
@@ -4618,7 +4643,7 @@
    "label": "Cpt",
    "rust": "src/internal/keychain.rs::section_kind",
    "module": "sdk.mjs",
-   "ts": "Cpt",
+   "ts": "Igt",
    "anchor": [
     "organizationMoves"
    ],
@@ -4629,7 +4654,7 @@
    "label": "iie",
    "rust": "src/internal/keychain.rs::member_digest",
    "module": "sdk.mjs",
-   "ts": "iie",
+   "ts": "Cae",
    "anchor": [
     "\"organizationStays\").map("
    ],
@@ -4640,7 +4665,7 @@
    "label": "aR",
    "rust": "src/internal/keychain.rs::overflow_pointer",
    "module": "sdk.mjs",
-   "ts": "aR",
+   "ts": "wO",
    "anchor": [
     "?.keychainOverflow;return "
    ],
@@ -4651,7 +4676,7 @@
    "label": "lR",
    "rust": "src/internal/keychain.rs::without_pointer",
    "module": "sdk.mjs",
-   "ts": "lR",
+   "ts": "kO",
    "anchor": [
     "keychainOlderVersionAt:"
    ],
@@ -4662,7 +4687,7 @@
    "label": "zn",
    "rust": "src/session_store.rs::store_project_key",
    "module": "sdk.mjs",
-   "ts": "zn",
+   "ts": "jn",
    "anchor": [
     ".CLAUDE_CONFIG_DIR?",
     ".CLAUDE_CODE_PROJECT_DIR_NAME):void 0)??"
@@ -4674,7 +4699,7 @@
    "label": "dT",
    "rust": "src/internal/transcript_mirror.rs::TranscriptMirrorBatcher",
    "module": "sdk.mjs",
-   "ts": "dT",
+   "ts": "MT",
    "anchor": [
     "[TranscriptMirrorBatcher] onError callback threw"
    ],
@@ -4685,7 +4710,7 @@
    "label": "AU",
    "rust": "src/session_store.rs::file_path_to_session_key",
    "module": "sdk.mjs",
-   "ts": "AU",
+   "ts": "d0",
    "anchor": [
     "===\"..\"",
     "length>=4",
@@ -4698,7 +4723,7 @@
    "label": "fP",
    "rust": "src/session_store.rs::InMemorySessionStore",
    "module": "sdk.mjs",
-   "ts": "fP",
+   "ts": "HP",
    "anchor": [
     "Math.max(Date.now(),this.lastMtime+1)"
    ],
@@ -4709,7 +4734,7 @@
    "label": "pse",
    "rust": "src/internal/session_store_validation.rs::validate_session_store_options",
    "module": "sdk.mjs",
-   "ts": "pse",
+   "ts": "xie",
    "anchor": [
     "supportedDialogKinds requires an onUserDialog callback"
    ],
@@ -4720,7 +4745,7 @@
    "label": "kpt",
    "rust": "src/types/config.rs::shadowed_warning_message",
    "module": "sdk.mjs",
-   "ts": "kpt",
+   "ts": "zgt",
    "anchor": [
     "Bare allowedTools entries auto-approve the whole tool"
    ],
@@ -4731,7 +4756,7 @@
    "label": "_ie",
    "rust": "src/types/config.rs::can_use_tool_shadowed_warning",
    "module": "sdk.mjs",
-   "ts": "_ie",
+   "ts": "Pae",
    "anchor": [
     "\"CLAUDE_SDK_CAN_USE_TOOL_SHADOWED\""
    ],
@@ -4742,18 +4767,18 @@
    "label": "ph (Query)",
    "rust": "src/internal/control.rs::{control_request_response, answer_can_use_tool, initialize_request, new_request_id, initialize_deadline}, src/internal/runtime.rs::{spawn_control_handler, route_control_response, REPLAY_DROPPED_PERMISSION_FIELDS, InflightRequest::cancel, inflight_key}, src/types.rs::{ToolPermissionContext, PermissionUpdate, PermissionRuleValue, ElicitationRequest, ElicitationResult, UserDialogRequest}, src/internal/sdk_mcp.rs::McpRouting, src/types/hooks.rs::{hook_matcher_wire_config, check_initialize_response_hook_on_failure, HookContext}, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::Delivered::check, src/error.rs::{ErrorResultTracker, ts_error_result_text}, src/internal/control.rs::parse_control_response, src/internal/runtime.rs::{Shared::refuse, Shared::check_open_for_initialize, Shared::stream_input, Shared::stream_prompt, Runtime::finish_initialize}, src/client.rs::ClaudeAgentClient, src/internal/transport.rs::CLEANUP_EXIT_WAIT, src/internal/runtime.rs::{route_frame, keep_alive_startup_mark}, src/internal/control.rs::{answer_oauth_token, answer_host_auth_token, initialize_holds_prompt}, src/internal/sdk_mcp.rs::{capture_manifests, capture_manifest}",
    "module": "sdk.mjs",
-   "ts": "ph",
+   "ts": "Th",
    "anchor": [
     "[Query.processControlRequest]"
    ],
-   "fingerprint": "d869b1f997161ba1",
-   "deep": "99a04bd872c51806"
+   "fingerprint": "694581b1be9fb59c",
+   "deep": "65311f5cddb82ad3"
   },
   {
    "label": "wse",
    "rust": "src/internal/control.rs::control_request_response",
    "module": "sdk.mjs",
-   "ts": "wse",
+   "ts": "Kie",
    "anchor": [
     "remote_plumbing_call"
    ],
@@ -4764,7 +4789,7 @@
    "label": "aU",
    "rust": "src/internal/control.rs::initialize_request, src/mcp.rs::SimpleMCPServer::wire_settings",
    "module": "sdk.mjs",
-   "ts": "aU",
+   "ts": "VU",
    "anchor": [
     "remoteControlMetaKeys"
    ],
@@ -4775,7 +4800,7 @@
    "label": "Dse",
    "rust": "src/mcp.rs::normalize_tool_policies",
    "module": "sdk.mjs",
-   "ts": "Dse",
+   "ts": "Yie",
    "anchor": [
     "always_ask",
     "{policy:"
@@ -4787,7 +4812,7 @@
    "label": "Kdt",
    "rust": "src/mcp.rs::normalize_tool_policies",
    "module": "sdk.mjs",
-   "ts": "Kdt",
+   "ts": "egt",
    "anchor": [
     {
      "ref": "Dse"
@@ -4801,7 +4826,7 @@
    "label": "Pse",
    "rust": "src/mcp.rs::SimpleMCPServer::with_tool_policies",
    "module": "sdk.mjs",
-   "ts": "Pse",
+   "ts": "Zie",
    "anchor": [
     "tools[] is not a list; no per-tool policy taken"
    ],
@@ -4812,7 +4837,7 @@
    "label": "k8e (createSdkMcpServer)",
    "rust": "src/internal/sdk_mcp.rs::dispatch_builtin",
    "module": "sdk.mjs",
-   "ts": "k8e",
+   "ts": "OQe",
    "anchor": [
     "\"anthropic/alwaysLoad\":!0,..."
    ],
@@ -4823,7 +4848,7 @@
    "label": "McpServer",
    "rust": "src/internal/sdk_mcp.rs::{dispatch_builtin, run_tool, convert_tool_content}",
    "module": "sdk.mjs",
-   "ts": "pP",
+   "ts": "FP",
    "anchor": [
     "Input validation error: Invalid arguments for tool"
    ],
@@ -4834,18 +4859,18 @@
    "label": "Server (MCP)",
    "rust": "src/internal/sdk_mcp.rs::dispatch_builtin",
    "module": "sdk.mjs",
-   "ts": "CX",
+   "ts": "C6",
    "anchor": [
     "_oninitialize"
    ],
    "fingerprint": "59ef307f0ba9f8a3",
-   "deep": "8833e7a373012066"
+   "deep": "991e13589b99f80a"
   },
   {
    "label": "Protocol (MCP)",
    "rust": "src/internal/sdk_mcp.rs::{handle_request, handle_notification, kind}",
    "module": "sdk.mjs",
-   "ts": "pI",
+   "ts": "FI",
    "anchor": [
     "Failed to send an error response"
    ],
@@ -4856,18 +4881,18 @@
    "label": "fq / yD / be (MCP types)",
    "rust": "src/internal/sdk_mcp.rs::{SUPPORTED_PROTOCOL_VERSIONS, LATEST_PROTOCOL_VERSION, run_tool}",
    "module": "sdk.mjs",
-   "ts": "Bg",
+   "ts": "em",
    "anchor": [
     "\"2024-10-07\""
    ],
    "fingerprint": "3128ccac3efd7d5c",
-   "deep": "89deae6157982bba"
+   "deep": "c084f609907c7180"
   },
   {
    "label": "nU",
    "rust": "src/internal/transport.rs::SubprocessCLITransport, src/internal/cli_args.rs::build_cli_args, src/internal/transport.rs::{SubprocessCLITransport::shutdown, end_child}, src/internal/transport.rs::{spawn_error, errno_name}, src/internal/transport.rs::notify_exit",
    "module": "sdk.mjs",
-   "ts": "nU",
+   "ts": "zU",
    "anchor": [
     "[ProcessTransport] Dropping write to ended stdin stream"
    ],
@@ -4878,18 +4903,18 @@
    "label": "vU",
    "rust": "src/internal/transport.rs::build_process_env, src/internal/cli_args.rs::build_cli_args, src/internal/control.rs::initialize_fields, src/internal/delivery.rs::inline_settings, src/internal/transcript_mirror.rs::projects_dir_for_options, src/internal/session_store_validation.rs::validate_session_store_options, src/internal/runtime.rs::RuntimeConfig::from_options, src/internal/control.rs::desktop_sdk_version, src/internal/delivery.rs::init_deliveries, src/internal/delivery.rs::settings_argv_deprecated",
    "module": "sdk.mjs",
-   "ts": "vU",
+   "ts": "h0",
    "anchor": [
     "CLAUDE_CODE_SDK_READS_STARTUP_MARKS"
    ],
-   "fingerprint": "7b210ded3e25b539",
-   "deep": "6bcba4ed15c5f17f"
+   "fingerprint": "b947bdfc9c92205e",
+   "deep": "ceaa6b53a5686231"
   },
   {
    "label": "Eie",
    "rust": "src/internal/delivery.rs::{warn_if_settings_on_argv, SETTINGS_ARGV_DEPRECATED}",
    "module": "sdk.mjs",
-   "ts": "Eie",
+   "ts": "Nae",
    "anchor": [
     "{type:\"DeprecationWarning\",code:"
    ],
@@ -4900,7 +4925,7 @@
    "label": "ydt",
    "rust": "src/internal/cli_args.rs::validate_skill_name",
    "module": "sdk.mjs",
-   "ts": "ydt",
+   "ts": "Dft",
    "anchor": [
     "Skill names must be non-empty strings."
    ],
@@ -4911,7 +4936,7 @@
    "label": "tR",
    "rust": "src/internal/cli_args.rs::flag_value",
    "module": "sdk.mjs",
-   "ts": "tR",
+   "ts": "bO",
    "anchor": [
     ".length>1&&",
     ".startsWith(\"-\"))return["
@@ -4923,23 +4948,23 @@
    "label": "EO (sandbox)",
    "rust": "src/internal/cli_args.rs::sandbox_settings",
    "module": "sdk.mjs",
-   "ts": "eR",
+   "ts": "EO",
    "anchor": [
     "Cannot use both a settings file path and the sandbox option"
    ],
-   "fingerprint": "ed4e842a407cfd2d",
-   "deep": "2f74a98563bb9e60"
+   "fingerprint": "62843d352993fa47",
+   "deep": "c2cafebfc92f63b8"
   },
   {
    "label": "hft",
    "rust": "src/internal/cli_args.rs::SANDBOX_CONCAT_PATHS",
    "module": "sdk.mjs",
-   "ts": "idt",
+   "ts": "hft",
    "anchor": [
     "\"filesystem.denyRead\",\"filesystem.denyWrite\""
    ],
-   "fingerprint": "876038f304098fb7",
-   "deep": "9acb9a878d3c447d"
+   "fingerprint": "d0908977336bb95d",
+   "deep": "be8d3f8862354f9f"
   },
   {
    "label": "Eft",
@@ -4947,26 +4972,29 @@
    "module": "sdk.mjs",
    "anchor": [
     "[[\"network\",\"allow\",\"allowedDomains\"],[\"filesystem\",\"allow\",\"allowWrite\"]]"
-   ]
+   ],
+   "ts": "Eft",
+   "fingerprint": "cd64b7852b60a003",
+   "deep": "08cb48eca5e3dc2b"
   },
   {
    "label": "ese",
    "rust": "src/internal/cli_args.rs::overlay_sandbox",
    "module": "sdk.mjs",
-   "ts": "ese",
+   "ts": "_ie",
    "anchor": [
     {
      "ref": "hft"
     }
    ],
    "fingerprint": "5343f7dbbdf506f3",
-   "deep": "b9ebf806ba9a9b77"
+   "deep": "c4f7b609ad8c7301"
   },
   {
    "label": "Xoe",
    "rust": "src/internal/cli_args.rs::NodePaths::forms",
    "module": "sdk.mjs",
-   "ts": "Xoe",
+   "ts": "mie",
    "anchor": [
     "/^~(?=$|[\\\\/])/"
    ],
@@ -4977,7 +5005,7 @@
    "label": "Joe",
    "rust": "src/internal/cli_args.rs::NodePaths::within",
    "module": "sdk.mjs",
-   "ts": "Joe",
+   "ts": "gie",
    "anchor": [
     "!==\"..\"&&!",
     ".startsWith(`..${",
@@ -4990,7 +5018,7 @@
    "label": "JM",
    "rust": "src/internal/stdout_decoder.rs::StdoutDecoder",
    "module": "sdk.mjs",
-   "ts": "JM",
+   "ts": "UU",
    "anchor": [
     "because they didn't end with a newline"
    ],
@@ -5001,7 +5029,7 @@
    "label": "Cdt",
    "rust": "src/internal/transport.rs::spawn_error",
    "module": "sdk.mjs",
-   "ts": "Cdt",
+   "ts": "Pft",
    "anchor": [
     "because its working directory does not exist: "
    ],
@@ -5012,7 +5040,7 @@
    "label": "sse",
    "rust": "src/internal/transport.rs::SubprocessCLITransport::process_exit_error",
    "module": "sdk.mjs",
-   "ts": "sse",
+   "ts": "Cie",
    "anchor": [
     ". stderr: "
    ],
@@ -5023,7 +5051,7 @@
    "label": "i_",
    "rust": "src/internal/transport.rs::js_tail",
    "module": "sdk.mjs",
-   "ts": "i_",
+   "ts": "O_",
    "anchor": [
     "<=57343?"
    ],
@@ -5034,7 +5062,7 @@
    "label": "qu",
    "rust": "src/internal/redact.rs::redact_secrets",
    "module": "sdk.mjs",
-   "ts": "qu",
+   "ts": "ic",
    "anchor": [
     ".bearer,",
     ".reduce("
@@ -5046,7 +5074,7 @@
    "label": "$A",
    "rust": "src/internal/redact.rs::PATTERNS",
    "module": "sdk.mjs",
-   "ts": "$A",
+   "ts": "uT",
    "anchor": [
     "hooks.slack.com/<redacted>"
    ],
@@ -5060,9 +5088,9 @@
    "anchor": [
     "\"forkSession: upToMessageId not found in session\""
    ],
-   "ts": "DY",
-   "fingerprint": "94af3e7226a76b37",
-   "deep": "56e4bbb0c2a6d045"
+   "ts": "Dq",
+   "fingerprint": "6ce0833172d14242",
+   "deep": "6a171204025f3e6a"
   },
   {
    "label": "kY",
@@ -5071,9 +5099,9 @@
    "anchor": [
     "\"forkSession: invalid sessionId (not a UUID)\""
    ],
-   "ts": "kY",
+   "ts": "kq",
    "fingerprint": "98b54e113ed5ead0",
-   "deep": "7702862544b1b6b2"
+   "deep": "b3270b5dc1578c22"
   },
   {
    "label": "Xft",
@@ -5082,9 +5110,9 @@
    "anchor": [
     "\"forkSession: invalid sessionId (must be a UUID)\""
    ],
-   "ts": "Xft",
+   "ts": "pht",
    "fingerprint": "9d6d759d761476f7",
-   "deep": "a2a58bfdd8ecae07"
+   "deep": "96867ca84f6b97f9"
   },
   {
    "label": "nYe",
@@ -5094,9 +5122,9 @@
     ".hybridOrganizations",
     ".subarray"
    ],
-   "ts": "nYe",
-   "fingerprint": "9da9174bb5f845c1",
-   "deep": "639c3681afb9159a"
+   "ts": "Jqe",
+   "fingerprint": "50422bdfbb6e0be9",
+   "deep": "03a4d6b60fad8e78"
   },
   {
    "label": "rYe",
@@ -5106,9 +5134,9 @@
     "for(let a of e){if(!",
     "dataFlowBoundaryUncovered"
    ],
-   "ts": "rYe",
-   "fingerprint": "7d8e4a409deb8ad8",
-   "deep": "40e63711e4e90480"
+   "ts": "Xqe",
+   "fingerprint": "2c8f6d87ba0d4ace",
+   "deep": "32418021aaa60a72"
   },
   {
    "label": "wY",
@@ -5117,9 +5145,9 @@
    "anchor": [
     "/^[\\x21-\\x7e]*$/"
    ],
-   "ts": "wY",
-   "fingerprint": "5c5ce46db4ba2982",
-   "deep": "117fa9da1c3c1acc"
+   "ts": "wq",
+   "fingerprint": "920b40262b5d5328",
+   "deep": "19cc97cd782e28a2"
   },
   {
    "label": "TY",
@@ -5128,9 +5156,9 @@
    "anchor": [
     "[...e.dataFlow.keys()]"
    ],
-   "ts": "TY",
+   "ts": "Tq",
    "fingerprint": "93c8038d04836381",
-   "deep": "72f396d4d9b7f3b3"
+   "deep": "d66d36c80921c8a3"
   },
   {
    "label": "hY",
@@ -5140,21 +5168,20 @@
     ".incomplete",
     ".flatMap"
    ],
-   "ts": "hY",
+   "ts": "hq",
    "fingerprint": "a1e78e5fa0b8b63b",
-   "deep": "6136b895786f8de9"
+   "deep": "ead568c7a2ad438d"
   },
   {
    "label": "nD",
    "rust": "src/sessions/fork_core.rs::ingest",
    "module": "sdk.mjs",
    "anchor": [
-    "\"data-flow-incomplete\"",
-    ".findLastIndex"
+    "=[]){if("
    ],
-   "ts": "nD",
+   "ts": "kD",
    "fingerprint": "68b83eb043e7cce3",
-   "deep": "6d13e965f2650cc6"
+   "deep": "54ac62069f528395"
   },
   {
    "label": "dY",
@@ -5163,9 +5190,9 @@
    "anchor": [
     ".mcp_tool_name"
    ],
-   "ts": "dY",
+   "ts": "dq",
    "fingerprint": "67f5282bb5ddceb6",
-   "deep": "aaddab021f988846"
+   "deep": "9363f2f700293282"
   },
   {
    "label": "np",
@@ -5174,7 +5201,7 @@
    "anchor": [
     ".previous_version"
    ],
-   "ts": "np",
+   "ts": "gp",
    "fingerprint": "096599e5b18b1020",
    "deep": "217e841b90d0cff3"
   },
@@ -5186,7 +5213,7 @@
     "t.set(o,n)}",
     "=void 0){t=new Map;for(let["
    ],
-   "ts": "fY",
+   "ts": "fq",
    "fingerprint": "7bd32ab82e8afdfb",
    "deep": "9502016f35eeacbb"
   },
@@ -5197,7 +5224,7 @@
    "anchor": [
     "t?.carried===!0&&e.carried!==!0"
    ],
-   "ts": "o0",
+   "ts": "K0",
    "fingerprint": "e6ccd6fc64fbb46a",
    "deep": "3e2b8ebb91ce898e"
   },
@@ -5209,7 +5236,7 @@
     ".incomplete",
     ".includes"
    ],
-   "ts": "ls",
+   "ts": "cs",
    "fingerprint": "7cc8601aa144ca96",
    "deep": "d35ee9ccd96f472f"
   },
@@ -5220,7 +5247,7 @@
    "anchor": [
     "n>=1&&n<=255?n:1"
    ],
-   "ts": "ZU",
+   "ts": "M0",
    "fingerprint": "a04797b83d0b0296",
    "deep": "8e73096118dae1e9"
   },
@@ -5231,7 +5258,7 @@
    "anchor": [
     "/^msg_(?:staging_|local_)?[A-Za-z0-9]{1,64}$/"
    ],
-   "ts": "cY",
+   "ts": "cq",
    "fingerprint": "c993081b08d3bb71",
    "deep": "3a8f9fb70d9154f1"
   },
@@ -5242,7 +5269,7 @@
    "anchor": [
     "/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/"
    ],
-   "ts": "uY",
+   "ts": "uq",
    "fingerprint": "13895252c71019a7",
    "deep": "4738e1f863e46576"
   },
@@ -5253,7 +5280,7 @@
    "anchor": [
     "/^[\\w.-]{1,128}@[\\w.-]{1,64}$/"
    ],
-   "ts": "Xv",
+   "ts": "RD",
    "fingerprint": "76326698f4ffec8a",
    "deep": "ace00e09cb963933"
   },
@@ -5264,7 +5291,7 @@
    "anchor": [
     "\"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz\""
    ],
-   "ts": "M2e",
+   "ts": "Dqe",
    "fingerprint": "961fd89d9108e923",
    "deep": "af602d0b54203b47"
   },
@@ -5275,7 +5302,7 @@
    "anchor": [
     "\"01\""
    ],
-   "ts": "aY",
+   "ts": "aq",
    "fingerprint": "b78eebbdd564ac9c",
    "deep": "963781b6bcbb0e23"
   },
@@ -5286,7 +5313,7 @@
    "anchor": [
     "case\"claude_ai_connector\":"
    ],
-   "ts": "gE",
+   "ts": "Dy",
    "fingerprint": "769abb11e77a2d58",
    "deep": "6463729c1ba693c6"
   },
@@ -5297,7 +5324,7 @@
    "anchor": [
     ".plugin_id_hash"
    ],
-   "ts": "B2e",
+   "ts": "Mqe",
    "fingerprint": "0947a7e537757636",
    "deep": "f25c9bdc600f6e2c"
   },
@@ -5308,7 +5335,7 @@
    "anchor": [
     "e.length===3&&["
    ],
-   "ts": "Mae",
+   "ts": "rue",
    "fingerprint": "3a931640470fa010",
    "deep": "e90549911356212a"
   },
@@ -5319,7 +5346,7 @@
    "anchor": [
     "/[\\x00-\\x1f\\x7f]/"
    ],
-   "ts": "Xn",
+   "ts": "Qn",
    "fingerprint": "ef4a07fb5e1e7363",
    "deep": "7f8ede4b60b8bbec"
   },
@@ -5330,7 +5357,7 @@
    "anchor": [
     ".isMixed"
    ],
-   "ts": "CY",
+   "ts": "Cq",
    "fingerprint": "bbfb2b688ea7596c",
    "deep": "b2408758d7034a75"
   },
@@ -5341,7 +5368,7 @@
    "anchor": [
     ".profileAccountUuid"
    ],
-   "ts": "SY",
+   "ts": "Sq",
    "fingerprint": "686ad77a24e41bd2",
    "deep": "5047b8fffd9c52ba"
   },
@@ -5353,7 +5380,7 @@
     ".credential",
     "\"other\""
    ],
-   "ts": "yY",
+   "ts": "Eq",
    "fingerprint": "c4fa27480ff84c15",
    "deep": "8bd418a34929ba3c"
   },
@@ -5365,7 +5392,7 @@
     "\"unknown\"",
     ".started"
    ],
-   "ts": "G2e",
+   "ts": "$qe",
    "fingerprint": "eb68e13decbb828f",
    "deep": "4ea6b48bc0ee35ef"
   },
@@ -5376,7 +5403,7 @@
    "anchor": [
     ".sessions"
    ],
-   "ts": "gY",
+   "ts": "gq",
    "fingerprint": "aa7d28c57f22d94f",
    "deep": "680a882c0fbad464"
   },
@@ -5387,7 +5414,7 @@
    "anchor": [
     "{let t=new Set;return e.filter((n)=>{let r="
    ],
-   "ts": "ug",
+   "ts": "Cg",
    "fingerprint": "7ca62fdfeb69e8f3",
    "deep": "3182718626dcf57e"
   },
@@ -5399,7 +5426,7 @@
     ".started",
     "\"\""
    ],
-   "ts": "r0",
+   "ts": "j0",
    "fingerprint": "19cf43422da6828e",
    "deep": "20fd571caa2f4b94"
   },
@@ -5410,7 +5437,7 @@
    "anchor": [
     "?.toLowerCase();return n===void 0||n===e?e:e===void 0?n:"
    ],
-   "ts": "EY",
+   "ts": "yq",
    "fingerprint": "01460ae8977addf5",
    "deep": "0d58ef0bfd50b626"
   },
@@ -5421,7 +5448,7 @@
    "anchor": [
     "filter((n)=>n!==\"\"),...e??[]])"
    ],
-   "ts": "RY",
+   "ts": "Oq",
    "fingerprint": "5fa6346a275f621f",
    "deep": "5532e72b2b21fcc8"
   },
@@ -5434,7 +5461,7 @@
     "length).equals(",
     "!e.includes("
    ],
-   "ts": "eY",
+   "ts": "eq",
    "fingerprint": "03155953a8db52d9",
    "deep": "20537e5c165d730d"
   },
@@ -5445,7 +5472,7 @@
    "anchor": [
     "'\"restricted\"'"
    ],
-   "ts": "_Y",
+   "ts": "_q",
    "fingerprint": "98ef50a564db442a",
    "deep": "61321dcd14856d93"
   },
@@ -5457,7 +5484,7 @@
     ".logicalParentUuid",
     "\"compact_boundary\""
    ],
-   "ts": "aYe",
+   "ts": "nZe",
    "fingerprint": "dfacb09a612de3a8",
    "deep": "fb139ceb7cb7771b"
   },
@@ -5468,7 +5495,7 @@
    "anchor": [
     "postTokens:void 0"
    ],
-   "ts": "lYe",
+   "ts": "rZe",
    "fingerprint": "0b20b4c540e3d97d",
    "deep": "ad57e56fef1d6166"
   },
@@ -5480,7 +5507,7 @@
     "\"compact_boundary\"",
     ".forEach"
    ],
-   "ts": "uYe",
+   "ts": "oZe",
    "fingerprint": "921210e20faef929",
    "deep": "aaa6024958dc4905"
   },
@@ -5491,7 +5518,7 @@
    "anchor": [
     "({live:e,index:t,start:n},r)"
    ],
-   "ts": "sD",
+   "ts": "DD",
    "fingerprint": "06cbfeadd9c1d96e",
    "deep": "e8fd51d5cb7673fa"
   },
@@ -5502,7 +5529,7 @@
    "anchor": [
     "{let{slice:n,byUuid:r,leftOut:o}=e;"
    ],
-   "ts": "AY",
+   "ts": "Aq",
    "fingerprint": "1ed8e1ca41266bd9",
    "deep": "ea5b021f16d2b73b"
   },
@@ -5514,7 +5541,7 @@
     "\"preservedMessages\"",
     "\"anchorUuid\""
    ],
-   "ts": "hE",
+   "ts": "Py",
    "fingerprint": "a5a2d546c92e8412",
    "deep": "f5d14b0545f2a15b"
   },
@@ -5525,7 +5552,7 @@
    "anchor": [
     "\"durationMs\""
    ],
-   "ts": "IY",
+   "ts": "Iq",
    "fingerprint": "5c6e5c14f9fdafd1",
    "deep": "a0767f503d5c3e72"
   },
@@ -5536,7 +5563,7 @@
    "anchor": [
     "===\"compact_boundary\"&&!"
    ],
-   "ts": "PY",
+   "ts": "Pq",
    "fingerprint": "15c11600e9fd3589",
    "deep": "9228fcd35d611444"
   },
@@ -5547,7 +5574,7 @@
    "anchor": [
     ".findIndex((r)=>r.uuid===t);return n!==-1?n:e.findIndex((r)=>"
    ],
-   "ts": "iw",
+   "ts": "Iw",
    "fingerprint": "640f4c632d5b5132",
    "deep": "3c9dc053cae0f1d6"
   },
@@ -5570,7 +5597,7 @@
    "anchor": [
     "\"blocked_prompts_withdrawn\""
    ],
-   "ts": "Mze",
+   "ts": "vKe",
    "fingerprint": "518600d3a2d07a68",
    "deep": "62a33410b275020e"
   },
@@ -5603,9 +5630,9 @@
    "anchor": [
     ".requestSessionId"
    ],
-   "ts": "OY",
-   "fingerprint": "42ef3a2e42e22e6c",
-   "deep": "f2cbf3c4d688c92d"
+   "ts": "Rq",
+   "fingerprint": "e2fb7403edde1d73",
+   "deep": "f1fe8ddc171ea3cf"
   },
   {
    "label": "vY",
@@ -5614,7 +5641,7 @@
    "anchor": [
     "isSidechain:!1,teamName:void 0,agentName:void 0"
    ],
-   "ts": "vY",
+   "ts": "vq",
    "fingerprint": "27f43ccabbd1ac25",
    "deep": "64056f430e987d4e"
   },
@@ -5638,7 +5665,7 @@
     "(e.forkedFrom)&&",
     "(e.forkedFrom.sessionId)?e.forkedFrom.sessionId:void 0"
    ],
-   "ts": "mY",
+   "ts": "mq",
    "fingerprint": "26e4a872c0841300",
    "deep": "d1eceaab675a1585"
   },
@@ -5649,7 +5676,7 @@
    "anchor": [
     "\"finish\""
    ],
-   "ts": "zBe",
+   "ts": "Mje",
    "fingerprint": "40e5be75121f4e45",
    "deep": "367da33cdb943e17"
   },
@@ -5660,7 +5687,7 @@
    "anchor": [
     ".jsonl.superseded-rc-"
    ],
-   "ts": "vft",
+   "ts": "Kmt",
    "fingerprint": "b51abd86b3a74d65",
    "deep": "ad60abb64bf79dbc"
   },
@@ -5674,7 +5701,7 @@
      "ref": "Fie"
     }
    ],
-   "ts": "Qie",
+   "ts": "mle",
    "fingerprint": "57a4612b0fa305c1",
    "deep": "44710f30e7279b67"
   },
@@ -5688,7 +5715,7 @@
      "ref": "Nie"
     }
    ],
-   "ts": "Fie",
+   "ts": "ele",
    "fingerprint": "0016276ca02b1ea7",
    "deep": "e25d1fd457469c16"
   },
@@ -5700,7 +5727,7 @@
     "\"wx\"",
     "\"\""
    ],
-   "ts": "Cft",
+   "ts": "Mmt",
    "fingerprint": "3479852c79aefea0",
    "deep": "7c4dc797be1ebcf5"
   },
@@ -5711,7 +5738,7 @@
    "anchor": [
     "\"deleted-transcripts\""
    ],
-   "ts": "Nie",
+   "ts": "Jae",
    "fingerprint": "7bc63a2d05f88168",
    "deep": "42c6c0faf6d9eff1"
   },
@@ -5725,7 +5752,7 @@
      "ref": "Nie"
     }
    ],
-   "ts": "Mie",
+   "ts": "Xae",
    "fingerprint": "78a9b3126d90934b",
    "deep": "46047ba4cd458a08"
   },
@@ -5739,7 +5766,7 @@
      "ref": "Mie"
     }
    ],
-   "ts": "Uie",
+   "ts": "Qae",
    "fingerprint": "ed5992ba2e324b31",
    "deep": "8c5eed44afb00519"
   },
@@ -5750,7 +5777,7 @@
    "anchor": [
     "({mtimeMs:t})=>t"
    ],
-   "ts": "Hie",
+   "ts": "tle",
    "fingerprint": "91a2efeec11d3f35",
    "deep": "0812d814ce0f15bc"
   },
@@ -5764,7 +5791,7 @@
      "ref": "L_"
     }
    ],
-   "ts": "FU",
+   "ts": "R0",
    "fingerprint": "87a305f28ea695d7",
    "deep": "c78f3266f66a652a"
   },
@@ -5775,7 +5802,7 @@
    "anchor": [
     "' is still on disk after three tries to delete it. A program may be writing to it, such as a running Claude Code session, or you may not have permission to change it. Stop that program or fix the permissions, then delete it yourself."
    ],
-   "ts": "L_",
+   "ts": "J_",
    "fingerprint": "4f52b38c7239b59d",
    "deep": "fc2d8897d6d3a195"
   },
@@ -5786,7 +5813,7 @@
    "anchor": [
     "\"removeTreeByDescriptor: could not delete everything\""
    ],
-   "ts": "jie",
+   "ts": "ile",
    "fingerprint": "cef3a788e864f117",
    "deep": "9d2c658e7b3eeff4"
   },
@@ -5797,7 +5824,7 @@
    "anchor": [
     "\"directory refilled during removal\""
    ],
-   "ts": "Xp",
+   "ts": "pf",
    "fingerprint": "420db0698347ffee",
    "deep": "54e84fd9a0baf37a"
   },
@@ -5809,7 +5836,7 @@
     "\"ENOTEMPTY\"",
     "\"removed\""
    ],
-   "ts": "ns",
+   "ts": "os",
    "fingerprint": "466d5931cf7d0cb2",
    "deep": "c8042e062adda4d7"
   },
@@ -5820,7 +5847,7 @@
    "anchor": [
     "{kind:\"junction\",target:n.value}"
    ],
-   "ts": "_p",
+   "ts": "xp",
    "fingerprint": "c23bf365497d326e",
    "deep": "cda29156f6cf2357"
   },
@@ -5832,17 +5859,17 @@
     "\"directory\"",
     "\"EINVAL\""
    ],
-   "ts": "gF",
+   "ts": "eH",
    "fingerprint": "92964a0caff8f2b4",
    "deep": "2ab3659ee353003b"
   },
   {
    "label": "az",
    "rust": "src/sessions/paths/git_lookup.rs::Lookup::git",
-   "ts": "az",
+   "ts": "lj",
    "module": "sdk.mjs",
    "anchor": [
-    "let n=ez.o"
+    "missing)"
    ],
    "fingerprint": "f63dd88bab866895",
    "deep": "c668187ea9e54997"
@@ -5850,7 +5877,7 @@
   {
    "label": "AT",
    "rust": "src/sessions/paths/git_lookup.rs::Lookup",
-   "ts": "AT",
+   "ts": "ZT",
    "module": "sdk.mjs",
    "anchor": [
     "resolved=n"
@@ -5861,7 +5888,7 @@
   {
    "label": "iz",
    "rust": "src/sessions/paths/git_lookup.rs::Lookup::git",
-   "ts": "iz",
+   "ts": "aj",
    "module": "sdk.mjs",
    "anchor": [
     "let o=`${t"
@@ -5872,7 +5899,7 @@
   {
    "label": "uz",
    "rust": "src/sessions/paths/git_lookup.rs::search",
-   "ts": "uz",
+   "ts": "cj",
    "module": "sdk.mjs",
    "anchor": [
     "if(o.names"
@@ -5883,10 +5910,10 @@
   {
    "label": "che",
    "rust": "src/sessions/paths/git_lookup.rs::path_dirs",
-   "ts": "che",
+   "ts": "K_e",
    "module": "sdk.mjs",
    "anchor": [
-    " e.split(t"
+    "null?[]:["
    ],
    "fingerprint": "6d38631978d09aed",
    "deep": "5c2bc93146754cb3"
@@ -5894,10 +5921,10 @@
   {
    "label": "uhe",
    "rust": "src/sessions/paths/git_lookup.rs::path_dirs",
-   "ts": "uhe",
+   "ts": "j_e",
    "module": "sdk.mjs",
    "anchor": [
-    "let t=nz(e"
+    ",\"win32\""
    ],
    "fingerprint": "c42b22a37568b7c9",
    "deep": "50eb5eb104616027"
@@ -5905,10 +5932,10 @@
   {
    "label": "rz",
    "rust": "src/sessions/paths/git_lookup.rs::path_dirs",
-   "ts": "rz",
+   "ts": "oj",
    "module": "sdk.mjs",
    "anchor": [
-    "if(!ohe(e)"
+    "1;return process"
    ],
    "fingerprint": "66ff2087e796976f",
    "deep": "7a5678412f05eff8"
@@ -5916,10 +5943,10 @@
   {
    "label": "sz",
    "rust": "src/sessions/paths/git_lookup.rs::vet",
-   "ts": "sz",
+   "ts": "ij",
    "module": "sdk.mjs",
    "anchor": [
-    "(),s=()=>U"
+    ":\"pass\","
    ],
    "fingerprint": "4074c1c024a27cff",
    "deep": "468cb9da20fdaacc"
@@ -5927,7 +5954,7 @@
   {
    "label": "oz",
    "rust": "src/sessions/paths/git_lookup.rs::unreadable",
-   "ts": "oz",
+   "ts": "sj",
    "module": "sdk.mjs",
    "anchor": [
     "(),s=t.get"
@@ -5938,7 +5965,7 @@
   {
    "label": "fhe",
    "rust": "src/sessions/paths/git_lookup.rs::still_vetted",
-   "ts": "fhe",
+   "ts": "V_e",
    "module": "sdk.mjs",
    "anchor": [
     " r=t.get(e"
@@ -5949,7 +5976,7 @@
   {
    "label": "dhe",
    "rust": "src/sessions/paths/git_lookup.rs::vet",
-   "ts": "dhe",
+   "ts": "W_e",
    "module": "sdk.mjs",
    "anchor": [
     "return{eis"
@@ -5960,7 +5987,7 @@
   {
    "label": "ghe",
    "rust": "src/sessions/paths/git_lookup.rs::vet",
-   "ts": "ghe",
+   "ts": "Y_e",
    "module": "sdk.mjs",
    "anchor": [
     "let n=t.ch"
@@ -5971,10 +5998,12 @@
   {
    "label": "Fh",
    "rust": "src/sessions/paths/git_lookup.rs::walk_stops",
-   "ts": "Fh",
+   "ts": "Xh",
    "module": "sdk.mjs",
    "anchor": [
-    "{return K0"
+    {
+     "ref": "K0"
+    }
    ],
    "fingerprint": "ded1c695c32ba7fc",
    "deep": "975af0795dbbda8d"
@@ -5982,7 +6011,7 @@
   {
    "label": "K0",
    "rust": "src/sessions/paths/git_lookup.rs::walk_from_root",
-   "ts": "K0",
+   "ts": "xF",
    "module": "sdk.mjs",
    "anchor": [
     ":t=!1,eisd"
@@ -5993,7 +6022,7 @@
   {
    "label": "Pu",
    "rust": "src/sessions/paths/git_lookup.rs::walk",
-   "ts": "Pu",
+   "ts": "ju",
    "module": "sdk.mjs",
    "anchor": [
     ":o=!1,trus"
@@ -6004,7 +6033,7 @@
   {
    "label": "Ble",
    "rust": "src/sessions/paths/git_lookup.rs::walk",
-   "ts": "Ble",
+   "ts": "lce",
    "module": "sdk.mjs",
    "anchor": [
     "let n,r=(t"
@@ -6015,7 +6044,7 @@
   {
    "label": "Qo",
    "rust": "src/sessions/paths/git_lookup.rs::strip_verbatim",
-   "ts": "Qo",
+   "ts": "ts",
    "module": "sdk.mjs",
    "anchor": [
     "let t=(pro"
@@ -6026,7 +6055,7 @@
   {
    "label": "jle",
    "rust": "src/sessions/paths/git_lookup.rs::unclear",
-   "ts": "jle",
+   "ts": "dce",
    "module": "sdk.mjs",
    "anchor": [
     " Nn(e)||/["
@@ -6037,7 +6066,7 @@
   {
    "label": "vh",
    "rust": "src/sessions/paths/git_lookup.rs::device",
-   "ts": "vh",
+   "ts": "Kh",
    "module": "sdk.mjs",
    "anchor": [
     "indexOf(\"."
@@ -6059,10 +6088,15 @@
   {
    "label": "mp",
    "rust": "src/sessions/paths/git_lookup.rs::local_wsl",
-   "ts": "mp",
+   "ts": "wp",
    "module": "sdk.mjs",
    "anchor": [
-    "!1;let t=Q"
+    {
+     "ref": "Qo"
+    },
+    {
+     "ref": "Nn"
+    }
    ],
    "fingerprint": "3b9bd36b3846f802",
    "deep": "dbbf2719b46007a6"
@@ -6070,7 +6104,7 @@
   {
    "label": "xle",
    "rust": "src/alpha/netpath.rs::wsl_share",
-   "ts": "xle",
+   "ts": "Zue",
    "module": "sdk.mjs",
    "anchor": [
     "let t=/^[\\"
@@ -6081,10 +6115,13 @@
   {
    "label": "dp",
    "rust": "src/sessions/paths/git_lookup.rs::stops_at",
-   "ts": "dp",
+   "ts": "Op",
    "module": "sdk.mjs",
    "anchor": [
-    " GR(e)&&!("
+    {
+     "ref": "GR"
+    },
+    ")&&!("
    ],
    "fingerprint": "ba40b0f7c0ba7a09",
    "deep": "580914bf17e7f158"
@@ -6092,40 +6129,23 @@
   {
    "label": "GR",
    "rust": "src/sessions/paths/git_lookup.rs::stops",
-   "ts": "GR",
+   "ts": "dR",
    "module": "sdk.mjs",
    "anchor": [
-    ";return Kl"
+    {
+     "ref": "Qo"
+    },
+    {
+     "ref": "Z0"
+    }
    ],
    "fingerprint": "e791753e48b1e612",
    "deep": "7e9c73265291746f"
   },
   {
-   "label": "Kle",
-   "rust": "src/sessions/paths/git_lookup.rs::stops",
-   "ts": "Kle",
-   "module": "sdk.mjs",
-   "anchor": [
-    "return Mu("
-   ],
-   "fingerprint": "9f48294026986886",
-   "deep": "ebe89677e2145a70"
-  },
-  {
-   "label": "Ole",
-   "rust": "src/sessions/paths/git_lookup.rs::stops",
-   "ts": "Ole",
-   "module": "sdk.mjs",
-   "anchor": [
-    " _r(e)||Hs"
-   ],
-   "fingerprint": "06f71835aaeca0d5",
-   "deep": "4b314f04a307252e"
-  },
-  {
    "label": "Z0",
    "rust": "src/alpha/netpath.rs::nt_device",
-   "ts": "Z0",
+   "ts": "MF",
    "module": "sdk.mjs",
    "anchor": [
     "/^[\\\\/](GL"
@@ -6136,7 +6156,7 @@
   {
    "label": "dF",
    "rust": "src/sessions/paths/git_lookup.rs::drive_relative",
-   "ts": "dF",
+   "ts": "JF",
    "module": "sdk.mjs",
    "anchor": [
     "\"&&/^[A-Za"
@@ -6147,7 +6167,7 @@
   {
    "label": "G0",
    "rust": "src/sessions/paths/git_lookup.rs::climbs_out",
-   "ts": "G0",
+   "ts": "DF",
    "module": "sdk.mjs",
    "anchor": [
     " e===\"..\"|"
@@ -6158,7 +6178,7 @@
   {
    "label": "Mle",
    "rust": "src/sessions/paths/git_lookup.rs::drive_root",
-   "ts": "Mle",
+   "ts": "rce",
    "module": "sdk.mjs",
    "anchor": [
     "return/^[A-Za-z]:["
@@ -6169,10 +6189,12 @@
   {
    "label": "uF",
    "rust": "src/sessions/paths/git_lookup.rs::drive_root",
-   "ts": "uF",
+   "ts": "qF",
    "module": "sdk.mjs",
    "anchor": [
-    "=\"win32\"?M"
+    {
+     "ref": "Mle"
+    }
    ],
    "fingerprint": "86179be585025db1",
    "deep": "8823cfcf040f538b"
@@ -6180,7 +6202,7 @@
   {
    "label": "Li",
    "rust": "src/sessions/paths/git_lookup.rs::split",
-   "ts": "Li",
+   "ts": "Ui",
    "module": "sdk.mjs",
    "anchor": [
     " e.split(p"
@@ -6191,10 +6213,10 @@
   {
    "label": "oO",
    "rust": "src/sessions/paths/git_lookup.rs::unsafe_at",
-   "ts": "oO",
+   "ts": "RR",
    "module": "sdk.mjs",
    "anchor": [
-    "if(Dle(e,t"
+    ")).root)"
    ],
    "fingerprint": "72869b16ce943b22",
    "deep": "77bb211c07a93ad9"
@@ -6202,10 +6224,10 @@
   {
    "label": "Dle",
    "rust": "src/sessions/paths/git_lookup.rs::unsafe_at",
-   "ts": "Dle",
+   "ts": "Xue",
    "module": "sdk.mjs",
    "anchor": [
-    "let n=Jo(V"
+    ",\"lexical\""
    ],
    "fingerprint": "4d70871d429cc300",
    "deep": "a223641dc9a0798c"
@@ -6213,10 +6235,10 @@
   {
    "label": "Ile",
    "rust": "src/sessions/paths/git_lookup.rs::unsafe_at",
-   "ts": "Ile",
+   "ts": "Que",
    "module": "sdk.mjs",
    "anchor": [
-    "let n=Vn(e"
+    "()===!0;"
    ],
    "fingerprint": "d02b38d13a6e80d1",
    "deep": "dc75e1ea1202a2fd"
@@ -6224,10 +6246,10 @@
   {
    "label": "Fle",
    "rust": "src/sessions/paths/git_lookup.rs::link_escapes",
-   "ts": "Fle",
+   "ts": "sce",
    "module": "sdk.mjs",
    "anchor": [
-    "let n=Lu(("
+    ")],1,!1,"
    ],
    "fingerprint": "2a26db36441c6e3f",
    "deep": "304cc18372daed60"
@@ -6235,10 +6257,10 @@
   {
    "label": "sO",
    "rust": "src/sessions/paths/git_lookup.rs::in_app_aliases",
-   "ts": "sO",
+   "ts": "AR",
    "module": "sdk.mjs",
    "anchor": [
-    "return aF("
+    "e).toLowerCase())}"
    ],
    "fingerprint": "15d214b58a2731a4",
    "deep": "8075adc30bca2c8a"
@@ -6246,7 +6268,7 @@
   {
    "label": "lF",
    "rust": "src/sessions/paths/git_lookup.rs::alias_dirs",
-   "ts": "lF",
+   "ts": "YF",
    "module": "sdk.mjs",
    "anchor": [
     "let r=[];i"
@@ -6257,7 +6279,7 @@
   {
    "label": "aF",
    "rust": "src/sessions/paths/git_lookup.rs::alias_dirs",
-   "ts": "aF",
+   "ts": "VF",
    "module": "sdk.mjs",
    "anchor": [
     "{rawHome:e"
@@ -6268,7 +6290,7 @@
   {
    "label": "iF",
    "rust": "src/sessions/paths/git_lookup.rs::alias_dirs",
-   "ts": "iF",
+   "ts": "GF",
    "module": "sdk.mjs",
    "anchor": [
     "let e=(pro"
@@ -6279,10 +6301,10 @@
   {
    "label": "aO",
    "rust": "src/sessions/paths/git_lookup.rs::local_root",
-   "ts": "aO",
+   "ts": "wR",
    "module": "sdk.mjs",
    "anchor": [
-    "let t=pl(e"
+    ");return t!==null"
    ],
    "fingerprint": "5d16632643a3018b",
    "deep": "3fcb1c08ff1a1533"
@@ -6290,10 +6312,10 @@
   {
    "label": "jR",
    "rust": "src/sessions/paths/git_lookup.rs::in_env_dir",
-   "ts": "jR",
+   "ts": "cR",
    "module": "sdk.mjs",
    "anchor": [
-    "if(!sF(e))"
+    "void 0:("
    ],
    "fingerprint": "616a92c4d700b41e",
    "deep": "81ea98ab9237292d"
@@ -6301,7 +6323,7 @@
   {
    "label": "z0",
    "rust": "src/sessions/paths/git_lookup.rs::in_env_dir",
-   "ts": "z0",
+   "ts": "kF",
    "module": "sdk.mjs",
    "anchor": [
     "let t=e?.i"
@@ -6312,10 +6334,12 @@
   {
    "label": "rF",
    "rust": "src/sessions/paths/git_lookup.rs::shares",
-   "ts": "rF",
+   "ts": "jF",
    "module": "sdk.mjs",
    "anchor": [
-    "let r=Mi(e"
+    {
+     "ref": "Nle"
+    }
    ],
    "fingerprint": "a26ec80571ede2c5",
    "deep": "a15fdb9cad59b78e"
@@ -6323,7 +6347,7 @@
   {
    "label": "Nle",
    "rust": "src/sessions/paths/git_lookup.rs::shares",
-   "ts": "Nle",
+   "ts": "nce",
    "module": "sdk.mjs",
    "anchor": [
     "{rawHome:r"
@@ -6334,10 +6358,10 @@
   {
    "label": "HR",
    "rust": "src/sessions/paths/git_lookup.rs::shares",
-   "ts": "HR",
+   "ts": "sR",
    "module": "sdk.mjs",
    "anchor": [
-    "let r=Mh(n"
+    "(!(o===r"
    ],
    "fingerprint": "3cc5b371f69330dc",
    "deep": "7669b621f3d8e8e6"
@@ -6345,10 +6369,10 @@
   {
    "label": "oF",
    "rust": "src/sessions/paths/git_lookup.rs::below_env_dir",
-   "ts": "oF",
+   "ts": "KF",
    "module": "sdk.mjs",
    "anchor": [
-    "(Mh(t)+Ln)"
+    "t){if(!e.startsWith"
    ],
    "fingerprint": "e37c817505ed62df",
    "deep": "537decb4429ceaf9"
@@ -6356,7 +6380,7 @@
   {
    "label": "sF",
    "rust": "src/sessions/paths/git_lookup.rs::has_env_dir",
-   "ts": "sF",
+   "ts": "WF",
    "module": "sdk.mjs",
    "anchor": [
     " e.split(L"
@@ -6367,7 +6391,7 @@
   {
    "label": "Mi",
    "rust": "src/sessions/paths/git_lookup.rs::wsl_localhost",
-   "ts": "Mi",
+   "ts": "Hi",
    "module": "sdk.mjs",
    "anchor": [
     "(/^([\\\\/]{"
@@ -6378,10 +6402,10 @@
   {
    "label": "pl",
    "rust": "src/sessions/paths/git_lookup.rs::real",
-   "ts": "pl",
+   "ts": "hl",
    "module": "sdk.mjs",
    "anchor": [
-    "return pF("
+    ").real??"
    ],
    "fingerprint": "6cf601da73e80468",
    "deep": "e7791325beabf38d"
@@ -6389,7 +6413,7 @@
   {
    "label": "$s",
    "rust": "src/sessions/paths/git_lookup.rs::real",
-   "ts": "$s",
+   "ts": "Ks",
    "module": "sdk.mjs",
    "anchor": [
     "\\\\UNC\\\\\"))"
@@ -6400,10 +6424,10 @@
   {
    "label": "Lu",
    "rust": "src/sessions/paths/git_lookup.rs::retry",
-   "ts": "Lu",
+   "ts": "Ku",
    "module": "sdk.mjs",
    "anchor": [
-    "{value:fF("
+    "e)}}catch"
    ],
    "fingerprint": "17ff7d70e041ca2f",
    "deep": "7998ae185ecff33e"
@@ -6411,7 +6435,7 @@
   {
    "label": "$le",
    "rust": "src/sessions/paths/git_lookup.rs::retry",
-   "ts": "$le",
+   "ts": "ace",
    "module": "sdk.mjs",
    "anchor": [
     "(let n=0;;"
@@ -6422,7 +6446,7 @@
   {
    "label": "CT",
    "rust": "src/sessions/paths/git_lookup.rs::ms, src/sessions/paths/git_lookup.rs::since",
-   "ts": "CT",
+   "ts": "VT",
    "module": "sdk.mjs",
    "anchor": [
     " Number(t-"
@@ -6433,7 +6457,7 @@
   {
    "label": "jz",
    "rust": "src/sessions/paths.rs::git_is_stub",
-   "ts": "jz",
+   "ts": "Kj",
    "module": "sdk.mjs",
    "anchor": [
     "darwin\"||B"
@@ -6464,12 +6488,54 @@
    "deep": "405f54e7a849fa52"
   },
   {
-   "label": "So",
+   "label": "es (sdk)",
    "rust": "src/alpha/netpath.rs::special",
-   "ts": "So",
+   "ts": "es",
    "module": "sdk.mjs",
    "anchor": [
-    "return wle"
+    "startsWith(\"/\"))return!1;if(",
+    ".size>="
+   ],
+   "fingerprint": "7db2971cc59c342f",
+   "deep": "d2cea0c7ae48c816"
+  },
+  {
+   "label": "Yue (sdk)",
+   "rust": "src/alpha/netpath.rs::special",
+   "ts": "Yue",
+   "module": "sdk.mjs",
+   "anchor": [
+    {
+     "ref": "Z0"
+    },
+    "){return "
+   ],
+   "fingerprint": "277bc964c21ba2f9",
+   "deep": "d177f2a9e19d6617"
+  },
+  {
+   "label": "rT (sdk)",
+   "rust": "src/alpha/netpath.rs::unwalkable",
+   "ts": "rT",
+   "module": "sdk.mjs",
+   "anchor": [
+    "?\"opaque\":\"undecodable\"}}"
+   ],
+   "fingerprint": "787b84f05afeeca3",
+   "deep": "a35d9f90181711a9"
+  },
+  {
+   "label": "So",
+   "rust": "src/alpha/netpath.rs::special",
+   "ts": "Eo",
+   "module": "sdk.mjs",
+   "anchor": [
+    {
+     "ref": "es (sdk)"
+    },
+    {
+     "ref": "Yue (sdk)"
+    }
    ],
    "fingerprint": "9f48294026986886",
    "deep": "dcf8c3253cb1de38"
@@ -6477,10 +6543,13 @@
   {
    "label": "n$",
    "rust": "src/alpha/netpath.rs::unwalkable",
-   "ts": "n$",
+   "ts": "oB",
    "module": "sdk.mjs",
    "anchor": [
-    "await Np(N"
+    "||await ",
+    {
+     "ref": "rT (sdk)"
+    }
    ],
    "fingerprint": "198991e7f429dc65",
    "deep": "78ecbfaab7443e14"
@@ -6488,10 +6557,10 @@
   {
    "label": "r$",
    "rust": "src/alpha/netpath/win32.rs::walk_stops",
-   "ts": "r$",
+   "ts": "sB",
    "module": "sdk.mjs",
    "anchor": [
-    "let n=Cce("
+    "?.onSpelledName!==void 0;while("
    ],
    "fingerprint": "40f1d78ccc1e0c82",
    "deep": "09cbd9071692d7c5"
@@ -6500,7 +6569,7 @@
    "label": "uU",
    "rust": "src/internal/runtime.rs::query_closed_error",
    "module": "sdk.mjs",
-   "ts": "uU",
+   "ts": "qU",
    "anchor": [
     "Query closed before response received"
    ],
@@ -6511,7 +6580,7 @@
    "label": "gse",
    "rust": "src/internal/runtime.rs::{prompt_item_check, Shared::check_prompt_item}",
    "module": "sdk.mjs",
-   "ts": "gse",
+   "ts": "Die",
    "anchor": [
     "A prompt stream may not carry control messages. Send SDKUserMessage items."
    ],
@@ -6522,7 +6591,7 @@
    "label": "Sse",
    "rust": "src/internal/runtime.rs::{Shared::warn_of_history_item, history_item_kind}",
    "module": "sdk.mjs",
-   "ts": "Sse",
+   "ts": "Nie",
    "anchor": [
     "Sending conversation history this way is deprecated"
    ],
@@ -6533,7 +6602,7 @@
    "label": "DU",
    "rust": "src/client.rs::user_message",
    "module": "sdk.mjs",
-   "ts": "DU",
+   "ts": "_0",
    "anchor": [
     "session_id:\"\",message:{role:\"user\",content:[{type:\"text\",text:",
     "client_composed:!0"
@@ -6545,7 +6614,7 @@
    "label": "ift",
    "rust": "src/internal/session_resume.rs::MaterializedResume::spawn_cleanup_after_exit",
    "module": "sdk.mjs",
-   "ts": "ift",
+   "ts": "Emt",
    "anchor": [
     {
      "ref": "cR"
@@ -6584,7 +6653,7 @@
    "anchor": [
     "===void 0?\"\":` (${"
    ],
-   "ts": "tU",
+   "ts": "BU",
    "fingerprint": "24353383f0ca003c",
    "deep": "7e6026aee27502e0"
   },
@@ -6595,7 +6664,7 @@
    "anchor": [
     "/^[A-Z][A-Z0-9_]{0,63}$/"
    ],
-   "ts": "tle",
+   "ts": "Cue",
    "fingerprint": "5ce9f64899a3072e",
    "deep": "7c625855334441d1"
   },
@@ -6606,7 +6675,7 @@
    "anchor": [
     "Subprocess initialization did not complete within "
    ],
-   "ts": "oU",
+   "ts": "KU",
    "fingerprint": "e87930973c4eacfc",
    "deep": "6ab6fdc43f6345c9"
   },
@@ -6617,9 +6686,9 @@
    "anchor": [
     "SpareProcess.claim(): hook settings cannot be applied at claim"
    ],
-   "ts": "cft",
+   "ts": "Rmt",
    "fingerprint": "e4116ec1c12e4ac6",
-   "deep": "1e6b23b7db81ceb5"
+   "deep": "fbafb7e4a37fc364"
   },
   {
    "label": "Hft",
@@ -6628,7 +6697,7 @@
    "anchor": [
     "deleteSession: invalid sessionId (must be a UUID)"
    ],
-   "ts": "Hft",
+   "ts": "Qmt",
    "fingerprint": "50239ae1cf9a9070",
    "deep": "b6c95f437872dc78"
   },
@@ -6639,7 +6708,7 @@
    "anchor": [
     "renameSession: invalid sessionId (must be a UUID)"
    ],
-   "ts": "$ft",
+   "ts": "eht",
    "fingerprint": "2b46d8401e261f99",
    "deep": "9ace57b33e08e6f1"
   },
@@ -6650,7 +6719,7 @@
    "anchor": [
     "tagSession: invalid sessionId (must be a UUID)"
    ],
-   "ts": "Bft",
+   "ts": "tht",
    "fingerprint": "823c3f725932a537",
    "deep": "dfeb752cf2d5cba3"
   },
@@ -6661,7 +6730,7 @@
    "anchor": [
     "tryAppend: zero-progress short write"
    ],
-   "ts": "fR",
+   "ts": "PO",
    "fingerprint": "d9c06b99cbbe87d2",
    "deep": "a57d4576563903fd"
   },
@@ -6669,18 +6738,18 @@
    "label": "xie",
    "rust": "src/types/agent_options.rs::WorkspaceTrust::checked",
    "module": "sdk.mjs",
-   "ts": "xie",
+   "ts": "Wae",
    "anchor": [
     "workspaceTrust ignored: accepted requires an absolute directory"
    ],
    "fingerprint": "ffd530bdc26f2be7",
-   "deep": "9312bff6b8eb67db"
+   "deep": "e161f8f6788fa570"
   },
   {
    "label": "Zoe",
    "rust": "src/internal/transport.rs::args_from_env",
    "module": "sdk.mjs",
-   "ts": "Zoe",
+   "ts": "fie",
    "anchor": [
     "\"--args-from-env\""
    ],
@@ -6691,7 +6760,7 @@
    "label": "Ddt",
    "rust": "src/types.rs::OAuthDeclineReason",
    "module": "sdk.mjs",
-   "ts": "Ddt",
+   "ts": "zft",
    "anchor": [
     "\"signed_out\",\"identity_changed\",\"transient\",\"refresh_failed\""
    ],
@@ -6702,7 +6771,7 @@
    "label": "mse",
    "rust": "src/types.rs::OAuthDeclineReason",
    "module": "sdk.mjs",
-   "ts": "mse",
+   "ts": "Iie",
    "anchor": [
     {
      "ref": "Ddt"
