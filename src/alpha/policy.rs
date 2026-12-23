@@ -38,14 +38,6 @@ const HELD_LISTS: [&str; 8] = [
     "allowedHttpHookUrls",
     "httpHookAllowedEnvVars",
 ];
-/// Keys only an administrator may set (TS `xl`), dropped from a document
-/// the user account can write.
-const ADMIN_ONLY: [&str; 4] = [
-    "managedMcpServers",
-    "isolation",
-    "attributionProjectPolicy",
-    "lockedEffortLevel",
-];
 /// `managedSettingsOverride` keys that are never taken (TS `Sm`) and that
 /// refuse start-up (TS `Sb`).
 const OVERRIDE_IGNORED: [&str; 9] = [
@@ -947,18 +939,16 @@ pub(crate) fn restrictive_subset(
     if let Some(sandbox) = settings.get("sandbox").and_then(Value::as_object) {
         let mut kept = JsonMap::new();
         if let Some(network) = sandbox.get("network").and_then(Value::as_object) {
-            let mut net = pick(network, &["deniedDomains"]);
-            if !is_true(locks, &["sandbox", "network", "allowManagedDomainsOnly"])
-                && truthy(network.get("allowedDomains"))
-            {
-                net.insert("allowedDomains".into(), network["allowedDomains"].clone());
+            let mut net = pick(network, &["deniedDomains", "ask", "deny"]);
+            if !is_true(locks, &["sandbox", "network", "allowManagedDomainsOnly"]) {
+                net.extend(pick(network, &["allowedDomains", "allow"]));
             }
             if !net.is_empty() {
                 kept.insert("network".into(), Value::Object(net));
             }
         }
         if let Some(fs) = sandbox.get("filesystem").and_then(Value::as_object) {
-            let mut files = pick(fs, &["denyRead", "denyWrite"]);
+            let mut files = pick(fs, &["deny", "denyRead", "denyWrite"]);
             if !is_true(
                 locks,
                 &["sandbox", "filesystem", "allowManagedReadPathsOnly"],
@@ -1121,109 +1111,26 @@ fn suppressor_pairs<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Value> 
         .collect()
 }
 
-/// TS `Ro` (0.3.352): each restrictive setting and its restrictive values,
-/// the strictest first. A boolean lock is restrictive at one value.
-fn restrictive_keys() -> Vec<(Vec<&'static str>, Vec<Value>)> {
-    let on: &[&str] = &[
-        "allowManagedPermissionRulesOnly",
-        "allowManagedHooksOnly",
-        "allowManagedMcpServersOnly",
-        "enforceAvailableModels",
-        "disableAllHooks",
-        "disableClaudeAiConnectors",
-        "disableLocalMcpServers",
-        "disableCommandPluginSources",
-        "disableSideloadFlags",
-        "disableSkillShellExecution",
-        "disableWindowsBashCommandSplit",
-        "disableRemoteControl",
-        "disableAgentView",
-        "disableWorkflows",
-        "disableArtifact",
-        "disableBundledSkills",
-        "fastModePerSessionOptIn",
-        "isolatePeerMachines",
-        "strictPluginOnlyCustomization",
-        "permissions.blockReadsOutsideWorkingDirectories",
-        "permissions.blockWritesOutsideWorkingDirectories",
-        "permissions.denyInsteadOfPrompting",
-        "autoMode.classifyAllShell",
-        "sandbox.enabled",
-        "sandbox.failIfUnavailable",
-        "sandbox.allowManagedExcludedCommandsOnly",
-        "sandbox.network.allowManagedDomainsOnly",
-        "sandbox.network.strictAllowlist",
-        "sandbox.filesystem.allowManagedReadPathsOnly",
-        "isolation.required",
-    ];
-    let off: &[&str] = &[
-        "enableArtifact",
-        "enableWorkflows",
-        "syncClaudeAiSkills",
-        "syncClaudeAiPlugins",
-        "useAutoModeDuringPlan",
-        "skipDangerousModePermissionPrompt",
-        "skipAutoPermissionPrompt",
-        "enableAllProjectMcpServers",
-        "channelsEnabled",
-        "skipWebFetchPreflight",
-        "permissions.webFetchAllowRulesSkipAsk",
-        "skipWorkflowUsageWarning",
-        "autoUploadSessions",
-        "fileCheckpointingEnabled",
-        "remoteControlAtStartup",
-        "remoteTools.allowUnattendedServing",
-        "remoteTools.allowWithoutSandbox",
-        "autoContinueAtUsageLimit",
-        "responseComparisonEnabled",
-        "attribution.sessionUrl",
-        "sandbox.autoAllowBashIfSandboxed",
-        "sandbox.allowUnsandboxedCommands",
-        "sandbox.enableWeakerNestedSandbox",
-        "sandbox.enableWeakerNetworkIsolation",
-        "sandbox.allowAppleEvents",
-        "sandbox.allowNestedUserNamespaces",
-        "sandbox.allowNewRepositories",
-        "sandbox.network.allowAllUnixSockets",
-        "sandbox.network.allowLocalBinding",
-        "sandbox.filesystem.disabled",
-        "sandbox.credentials.allowPlaintextInject",
-        "isolation.persistHome",
-    ];
-    let named: &[(&str, &[&str])] = &[
-        ("disableAutoMode", &["disable"]),
-        ("disableDeepLinkRegistration", &["disable"]),
-        ("permissions.disableBypassPermissionsMode", &["disable"]),
-        ("permissions.disableAutoMode", &["disable"]),
-        ("worktree.bgIsolation", &["worktree"]),
-        ("remoteMessageReceipts", &["off", "on"]),
-        ("crossSessionInbound", &["refuse", "hold"]),
-        ("remoteControl.shareHostProfile", &["off", "basic"]),
-        ("modelProposedGoals", &["disabled", "alwaysAsk"]),
-        ("maxEffortLevel", &["low", "medium", "high", "xhigh", "max"]),
-        ("feedbackDrafts", &["off"]),
-        ("availableModelsMatch", &["exact"]),
-        ("askUserQuestionTimeout", &["never"]),
-        ("dialogExpiry", &["never"]),
-        ("sandbox.default", &["deny"]),
-        ("sandbox.network.default", &["deny"]),
-        ("sandbox.network.appliesTo", &["everything"]),
-        ("sandbox.filesystem.default", &["deny"]),
-        ("sandbox.windows.backend", &["sandboxuser"]),
-        ("sandbox.credentials.preset", &["standard"]),
-        ("sandbox.credentials.sigv4.streaming", &["deny"]),
-        ("sandbox.credentials.sigv4.presigned", &["deny"]),
-        ("sandbox.credentials.sigv4.sigv4a", &["deny"]),
-    ];
-    let split = |key: &'static str| key.split('.').collect::<Vec<_>>();
-    on.iter()
-        .map(|key| (split(key), vec![Value::Bool(true)]))
-        .chain(off.iter().map(|key| (split(key), vec![Value::Bool(false)])))
-        .chain(
-            named
+/// TS `Mn`: each restrictive setting and its restrictive values, the
+/// strictest first, from the generated schema.
+pub(super) fn restrictive_keys() -> Vec<(Vec<&'static str>, Vec<Value>)> {
+    super::schema::schema().doc["restrictive"]
+        .as_array()
+        .expect("restrictive")
+        .iter()
+        .map(|row| {
+            let keys = row["path"]
+                .as_array()
+                .expect("path")
                 .iter()
-                .map(|(key, values)| (split(key), values.iter().map(|v| json!(v)).collect())),
-        )
+                .map(|key| key.as_str().expect("path segment"))
+                .collect();
+            let values = match &row["restrictive"] {
+                Value::Array(values) => values.clone(),
+                value => vec![value.clone()],
+            };
+            (keys, values)
+        })
         .collect()
 }
 
@@ -1386,7 +1293,13 @@ fn merge_admin(target: &mut JsonMap, source: &JsonMap) {
                 *old = items;
             }
             (Some(Value::Object(old)), Value::Object(new)) if !replaced && key != "modelPicker" => {
-                if key == "extraKnownMarketplaces" || key == "managedMcpServers" {
+                if [
+                    "extraKnownMarketplaces",
+                    "additionalMarketplaces",
+                    "managedMcpServers",
+                ]
+                .contains(&key.as_str())
+                {
                     old.extend(new.clone());
                 } else {
                     merge_admin(old, new);
@@ -2014,9 +1927,12 @@ fn resolve_path(base: &Path, parts: &[&std::ffi::OsStr]) -> PathBuf {
     out
 }
 
-/// TS `ky` (`Ku`, then `Ly`): the restrictive part of a managed file a
+/// TS `fO` (`up`, then `pO`): the restrictive part of a managed file a
 /// cloud session holds.
 fn held_part(settings: &JsonMap) -> JsonMap {
+    let mut settings = settings.clone();
+    super::schema::normalize_sandbox(&mut settings);
+    let settings = &settings;
     /// TS `uy`.
     const SKIPPED: [&str; 2] = ["disableAllHooks", "disableReplyCheck"];
     /// TS `rL`: taken whole.
@@ -2094,16 +2010,14 @@ fn held_part(settings: &JsonMap) -> JsonMap {
         .unwrap_or_default();
     let files = part(
         "filesystem",
-        &["denyRead", "denyWrite", "allowManagedReadPathsOnly"],
+        &["deny", "denyRead", "denyWrite", "allowManagedReadPathsOnly"],
     );
     let network = part(
         "network",
         &[
             "deniedDomains",
-            "askRead",
-            "askWrite",
-            "denyRead",
-            "denyWrite",
+            "ask",
+            "deny",
             "strictAllowlist",
             "allowManagedDomainsOnly",
         ],
@@ -2156,7 +2070,7 @@ fn held_part(settings: &JsonMap) -> JsonMap {
     }
     if !(top.is_empty() && files.is_empty() && network.is_empty() && credentials.is_empty()) {
         let mut kept = out
-            .remove("sandbox")
+            .get("sandbox")
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
         kept.extend(top);
@@ -2785,11 +2699,9 @@ fn registry_documents(hklm: Option<&str>, hkcu: Option<&str>) -> RegistryRead {
 
 /// The per-user (HKCU) document loses the keys only an admin may set.
 fn strip_user_registry_document(settings: &mut JsonMap) {
-    for key in ADMIN_ONLY
-        .iter()
-        .chain(["prependPlugins", "appendPlugins"].iter())
-    {
-        settings.remove(*key);
+    // TS `Xl`: the keys only an administrator may set.
+    for key in super::schema::refused_at_parse(true).chain(["prependPlugins", "appendPlugins"]) {
+        settings.remove(key);
     }
     if let Some(Value::Object(plugins)) = settings.get_mut("enabledPlugins") {
         plugins

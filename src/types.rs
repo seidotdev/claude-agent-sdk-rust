@@ -802,6 +802,10 @@ pub struct ToolPermissionContext {
     pub turn_in_own_words: bool,
     /// `non_blocking` is `true`.
     pub non_blocking: bool,
+    /// `prompt_question`, when a string.
+    pub prompt_question: Option<String>,
+    /// `prompt_detail`, when a string.
+    pub prompt_detail: Option<String>,
     /// `managed_rules_only` is `true`.
     pub managed_rules_only: bool,
     /// `no_sandbox` is `true`; never on a replay.

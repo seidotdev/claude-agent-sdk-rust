@@ -563,14 +563,20 @@ pub(crate) async fn get_session_messages(
 }
 
 /// TS `HY`: the `agent-<id>.jsonl` files under `base_dir`, depth first in
-/// `readdir` order; links are neither followed nor listed.
+/// `readdir` order, without aside chat histories (TS `qO`); links are
+/// neither followed nor listed.
 fn collect_agent_files(base_dir: &Path) -> Vec<(String, PathBuf)> {
+    // TS `qO`, with JS `.` (it stops at line terminators).
+    const ASIDE: &str = r"^(?:agent-)?aside_chat-[^\n\r\u{2028}\u{2029}]*-history(?:\.jsonl)?$";
+    static ASIDE_CHAT_HISTORY: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(ASIDE).expect("valid regex"));
     fn walk(dir: &Path, output: &mut Vec<(String, PathBuf)>) {
         for (name, kind) in sorted_entries(dir).unwrap_or_default() {
             let path = dir.join(&name);
             if kind.is_file() {
                 if let Some(agent_id) = name
                     .strip_prefix("agent-")
+                    .filter(|_| !ASIDE_CHAT_HISTORY.is_match(&name))
                     .and_then(|rest| rest.strip_suffix(".jsonl"))
                 {
                     output.push((agent_id.to_string(), path));

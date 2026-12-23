@@ -126,17 +126,22 @@ fn effective_allowed_tools(options: &TransportOptions) -> Result<Vec<String>> {
     Ok(allowed_tools)
 }
 
-/// TS `idt`: sandbox lists appended (deduplicated) to the settings' own.
-const SANDBOX_CONCAT_PATHS: [&str; 9] = [
+/// TS `hft`: sandbox lists appended (deduplicated) to the settings' own.
+const SANDBOX_CONCAT_PATHS: [&str; 8] = [
+    "filesystem.deny",
     "filesystem.denyRead",
     "filesystem.denyWrite",
     "network.deniedDomains",
-    "network.askRead",
-    "network.askWrite",
-    "network.denyRead",
-    "network.denyWrite",
+    "network.ask",
+    "network.deny",
     "credentials.files",
     "credentials.envVars",
+];
+/// TS `Eft`: per section, keys of which one set by the option drops all of
+/// them from the settings' own section, so the option's list replaces them.
+const SANDBOX_REPLACED_TOGETHER: [(&str, [&str; 2]); 2] = [
+    ("network", ["allow", "allowedDomains"]),
+    ("filesystem", ["allow", "allowWrite"]),
 ];
 /// TS `adt`: sandbox objects that replace the settings' own whole.
 const SANDBOX_REPLACED_PATHS: [&str; 2] = ["ripgrep", "network.tlsTerminate"];
@@ -249,8 +254,8 @@ impl NodePaths {
         path.starts_with('/')
     }
 
-    /// The `allowRead` entries TS `eR` keeps when the option's `denyRead`
-    /// covers part of them.
+    /// The `allowRead` entries TS `EO` keeps when the option's `denyRead`
+    /// or read-blocking `deny` entries cover part of them.
     fn drop_denied(&self, deny_read: &[Value], allow_read: &mut Vec<Value>) {
         let denied: Vec<String> = deny_read
             .iter()
@@ -310,7 +315,17 @@ fn remove_if(map: &mut Map<String, Value>, key: &str, matches: impl Fn(&Value) -
     }
 }
 
-/// TS `eR`: the `settings` JSON with the `sandbox` option merged in.
+/// `[value ?? []].flat()`: an array's items, nothing for `undefined` or
+/// `null`, else the value alone.
+fn flat_one(value: Option<&Value>) -> Vec<Value> {
+    match value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items.clone(),
+        Some(other) => vec![other.clone()],
+    }
+}
+
+/// TS `EO`: the `settings` JSON with the `sandbox` option merged in.
 /// `settings` is the caller's inline JSON (a path is an error), or `None`.
 fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Result<String> {
     let mut parsed = Map::new();
@@ -333,6 +348,18 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
     // The option's strings join the parsed settings' (see `LONE_MARK`).
     let t_value = keeping_from(&Value::Object(sandbox.clone()));
     let t = Some(&t_value);
+    if let Some(Value::Object(own)) = parsed.get_mut("sandbox") {
+        for (section, keys) in SANDBOX_REPLACED_TOGETHER {
+            let given = prop(t, section);
+            if let Some(Value::Object(own)) = own.get_mut(section) {
+                if keys.iter().any(|key| prop(given, key).is_some()) {
+                    for key in keys {
+                        own.shift_remove(key);
+                    }
+                }
+            }
+        }
+    }
     let mut merged = overlay_sandbox(
         parsed.get("sandbox"),
         t_value.as_object().expect("an object"),
@@ -343,7 +370,7 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
     let is = |value: Option<&Value>, text: &str| value.and_then(Value::as_str) == Some(text);
     let restricts_files = t_filesystem.is_some()
         || is(prop(prop(t, "credentials"), "preset"), "standard")
-        || is(prop(t, "default"), "deny")
+        || is(prop(t, "limits"), "all")
         || prop(prop(t, "credentials"), "files")
             .and_then(Value::as_array)
             .is_some_and(|files| !files.is_empty());
@@ -353,26 +380,33 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
                 remove_if(fs, "disabled", |v| *v == Value::Bool(true));
             }
         }
-        let default = match prop(t_filesystem, "default") {
-            None | Some(Value::Null) => prop(t, "default"),
-            given => given,
-        };
-        if !is(default, "allow") {
-            if prop(t, "default").is_none() {
-                remove_if(&mut merged, "default", |v| v == "allow");
-            }
-            if let Some(Value::Object(fs)) = merged.get_mut("filesystem") {
-                remove_if(fs, "default", |v| v == "allow");
-            }
+        if prop(t, "limits").is_none() {
+            remove_if(&mut merged, "limits", |v| v == "network");
         }
     }
-    if let (Some(Value::Array(deny_read)), None, Some(Value::Object(fs))) = (
-        prop(t_filesystem, "denyRead"),
+    let mut denied = flat_one(prop(t_filesystem, "denyRead"));
+    for entry in flat_one(prop(t_filesystem, "deny")) {
+        match entry {
+            Value::String(_) => denied.push(entry),
+            Value::Null => {
+                return Err(ClaudeSDKError::Other(
+                    "Cannot read properties of null (reading 'access')".to_string(),
+                ))
+            }
+            _ if truthy(prop(Some(&entry), "access")) => {}
+            _ => match prop(Some(&entry), "path") {
+                Some(Value::Array(paths)) => denied.extend(paths.iter().cloned()),
+                path => denied.push(path.cloned().unwrap_or(Value::Null)),
+            },
+        }
+    }
+    if let (false, None, Some(Value::Object(fs))) = (
+        denied.is_empty(),
         prop(t_filesystem, "allowRead"),
         merged.get_mut("filesystem"),
     ) {
         if let Some(Value::Array(allow_read)) = fs.get_mut("allowRead") {
-            NodePaths::here().drop_denied(deny_read, allow_read);
+            NodePaths::here().drop_denied(&denied, allow_read);
         }
     }
 
@@ -381,10 +415,9 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
         || prop(network, "deniedDomains")
             .and_then(Value::as_array)
             .is_some_and(|domains| !domains.is_empty())
-        || network.and_then(Value::as_object).is_some_and(|n| {
-            n.keys()
-                .any(|k| k.ends_with("Read") || k.ends_with("Write"))
-        })
+        || ["allow", "ask", "deny"]
+            .iter()
+            .any(|key| truthy(prop(network, key)))
         || prop(network, "strictAllowlist") == Some(&Value::Bool(true));
     if restricts_network {
         if let Some(Value::Object(net)) = merged.get_mut("network") {
@@ -412,7 +445,7 @@ fn sandbox_map(options: &TransportOptions) -> Result<Option<Map<String, Value>>>
     }
 }
 
-/// The `settings` value with `sandbox` merged in (TS `eR({settings}, sandbox)`).
+/// The `settings` value with `sandbox` merged in (TS `EO({settings}, sandbox)`).
 pub(crate) fn build_settings_value(options: &TransportOptions) -> Result<Option<String>> {
     match sandbox_map(options)? {
         None => Ok(options.settings.clone()),
@@ -626,7 +659,7 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
     }
 
     // `extraArgs` as a JS object (a repeated flag keeps its first place and
-    // last value), then `settings`, with `sandbox` merged in (TS `eR`).
+    // last value), then `settings`, with `sandbox` merged in (TS `EO`).
     let mut extra = Map::new();
     for (flag, value) in &options.extra_args {
         extra.insert(
@@ -662,7 +695,7 @@ pub(crate) fn build_cli_args(options: &TransportOptions) -> Result<Vec<String>> 
 mod tests {
     use super::*;
 
-    /// TS `eR`'s `allowRead` filter under node's `path.win32` (Windows):
+    /// TS `EO`'s `allowRead` filter under node's `path.win32` (Windows):
     /// drive letters and both separators, case-insensitive. Expected values
     /// from node v26 running the copied TS `Xoe`/`Joe`/filter with
     /// `path.win32` and this home.

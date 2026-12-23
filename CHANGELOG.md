@@ -10,6 +10,51 @@ semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 ## [Unreleased]
 
+Parity with `@anthropic-ai/claude-agent-sdk` 0.3.353 (`TS_SDK_PARITY_VERSION`).
+
+### Added
+
+- `ClaudeSDKError::session_stopped()` and `session_stopped` on `ProcessError`,
+  `ResultError` and `ClaudeSDKError::TypeError`: set when the last `result` before the
+  error carried `session_stopped: true` (TS `sessionStopped`).
+- `ToolPermissionContext::prompt_question` and `prompt_detail`: the `can_use_tool`
+  request's `prompt_question` and `prompt_detail`, when strings.
+
+### Changed
+
+- `fork_session` marks the fork `ended-by-model` when the last conversation it copies was
+  ended by the model, and keeps `requestSessionId` on scheduled-task carry attachments
+  that hold calls, as TS 0.3.353.
+- `get_session_messages` returns `tool_result_meta[].hook_framing` for a call a hook
+  refused, and `api_error_params` on an assistant message whose context was fully
+  compacted.
+- `list_subagents` and the subagent readers no longer treat aside chat histories as
+  subagents.
+- `unstable-alpha`: `resolve_settings` merges tiers under the CLI's 0.3.353 settings-key
+  registry. A tier can no longer set keys reserved to a higher source, a strictest key
+  (such as `disableArtifact`) cannot be loosened by a later tier, whole keys (such as
+  `fallbackModel`) replace the earlier value, and a project's `sandbox` keeps only the
+  members a project may set. Provenance follows the same rules.
+- `unstable-alpha`: `resolve_settings` normalizes sandbox network and filesystem
+  `allow`/`ask`/`deny` rules into the keys the engine reads, and an unreadable managed
+  `sandbox` again reads as its `credentials` locks (and as `network.covers` only when the
+  value names it).
+
+- **Breaking:** the sandbox settings follow the 0.3.353 keys. `SandboxSettings::default`
+  is now `limits` (`SandboxLimits::All` / `Network`); `SandboxNetworkConfig::applies_to`
+  is now `covers` (`SandboxNetworkCovers`); the six network lists `allow_read` …
+  `deny_write` are now `allow`, `ask` and `deny`, whose entries name a `domain`;
+  `SandboxNetworkConfig::default` and `SandboxFilesystemConfig::default` are gone, and
+  `SandboxFilesystemConfig` gains `allow` and `deny`. `SandboxDefault`,
+  `SandboxNetworkDefault` and `SandboxNetworkAppliesTo` are removed. The CLI dropped the
+  old keys, so a value in them did nothing on a 2.1.353 CLI.
+- The `sandbox` option merges into `settings` as TS `EO` does: the option's
+  `network.allow` or `allowedDomains` replaces both of the settings' lists (and
+  `filesystem.allow` or `allowWrite` likewise), a `filesystem.deny` entry without
+  `access` filters `allowRead` like `denyRead`, and `limits: "all"` restricts files.
+- `claude-codes` pinned to `=2.1.353` (docs only: the `conversation_ended` terminal
+  reason and the two `rewind_*_v1` capabilities, both open strings).
+
 ## [1.0.0] - 2026-12-19
 
 First release as `sei-claude-agent-sdk`, the fork published from

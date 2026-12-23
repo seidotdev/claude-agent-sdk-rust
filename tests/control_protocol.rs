@@ -285,6 +285,7 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
         "link_outside": {"path": "/a", "landing": "/b", "kind": "symlink"},
         "ask_rule_source": "userSettings", "tool_warning": "careful", "plugin": "p@m",
         "requires_user_interaction": false, "server_prompt": "sp",
+        "prompt_question": "Run it?", "prompt_detail": "",
         "computer_folder": {"path": "/w", "computer_name": "mac", "other": 1}
     }))
     .await;
@@ -308,6 +309,8 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
     assert_eq!(typed.plugin.as_deref(), Some("p@m"));
     assert_eq!(typed.requires_user_interaction, Some(false));
     assert_eq!(typed.server_prompt.as_deref(), Some("sp"));
+    assert_eq!(typed.prompt_question.as_deref(), Some("Run it?"));
+    assert_eq!(typed.prompt_detail.as_deref(), Some(""));
     assert_eq!(
         serde_json::to_value(typed.computer_folder.unwrap()).unwrap(),
         serde_json::json!({"path": "/w", "computer_name": "mac"})
@@ -324,6 +327,7 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
         "no_sandbox": false, "protected_file": ["/etc/x"], "command_reason": {},
         "link_outside": {"path": "/a"}, "ask_rule_source": 2, "tool_warning": true,
         "plugin": null, "requires_user_interaction": "no", "server_prompt": 0,
+        "prompt_question": ["q"], "prompt_detail": null,
         "computer_folder": {"path": "/w", "computer_name": 1}
     }))
     .await;
@@ -344,6 +348,8 @@ async fn can_use_tool_context_has_the_fields_ts_passes_at_runtime() {
     assert_eq!(untyped.plugin, None);
     assert_eq!(untyped.requires_user_interaction, None);
     assert_eq!(untyped.server_prompt, None);
+    assert_eq!(untyped.prompt_question, None);
+    assert_eq!(untyped.prompt_detail, None);
     assert_eq!(untyped.computer_folder, None);
     // A public field TS passes as it comes is in `request` as sent.
     assert_eq!(untyped.title, None);

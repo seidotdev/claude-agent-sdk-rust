@@ -732,6 +732,12 @@ async fn subagent_messages_keep_sidechain_lines_and_read_meta_sidecar() {
         r#"{"agentType":"general","toolUseId":"toolu_parent","parentAgentId":"agent-outer"}"#,
     )
     .unwrap();
+    // An aside chat's history is not a subagent (TS 0.3.353 `qO`).
+    std::fs::write(
+        subagent_file.with_file_name("agent-aside_chat-x-history.jsonl"),
+        "{}\n",
+    )
+    .unwrap();
 
     let opts = query_opts(&session_id);
     assert_eq!(
@@ -1092,6 +1098,163 @@ async fn fork_builds_fork_lines() {
         matches!(&err, sei_claude_agent_sdk::ClaudeSDKError::IO(io) if io.kind() == std::io::ErrorKind::NotFound)
     );
     assert_eq!(err.error_code(), None);
+}
+
+#[tokio::test]
+async fn fork_marks_a_model_ended_session_and_carried_calls() {
+    let _lock = env_lock().await;
+    let root = unique_tmp("fork-ended");
+    let config = root.join(".claude");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let _guard = EnvGuard::set(&config);
+    let project_dir = project_dir_for(&config, &project);
+    let u = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+    let (s, s2) = (
+        "11111111-1111-4111-8111-111111111111",
+        "11111111-1111-4111-8111-111111111112",
+    );
+    let (t, r) = (
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+    );
+    let fork = |id: &'static str, rows: Vec<serde_json::Value>| {
+        write_jsonl(&project_dir.join(format!("{id}.jsonl")), &rows);
+        let mut options = SessionMutationOptions::new(id);
+        options.directory = Some(project.to_string_lossy().to_string());
+        let project_dir = project_dir.clone();
+        async move {
+            let fork = fork_session(id, &options, None, None).await.unwrap();
+            let text =
+                std::fs::read_to_string(project_dir.join(format!("{}.jsonl", fork.session_id)))
+                    .unwrap();
+            normalized_fork(&text, &["00000000-", "11111111-", "22222222-", "33333333-"])
+        }
+    };
+    let route = r#"{"type":"api-request-route","provider":"unrecorded","credential":"unrecorded","sessionId":"<new0>"}"#;
+
+    // node v26.15.0, TS 0.3.353 `forkSession` on the same transcripts. The
+    // model ended session `t`, but the rows after the last root belong to
+    // `s`: no `ended-by-model` line. A `session_cron_carry` attachment for
+    // calls gets a `requestSessionId`; one not for calls does not.
+    let got = fork(
+        s,
+        vec![
+            json!({"type": "user", "uuid": u(1), "parentUuid": null, "sessionId": t, "timestamp": "2024-01-01T00:00:00.000Z", "message": {"role": "user", "content": "first"}}),
+            json!({"type": "ended-by-model", "sessionId": t}),
+            json!({"type": "user", "uuid": u(2), "parentUuid": null, "sessionId": s, "timestamp": "2024-01-01T00:00:01.000Z", "message": {"role": "user", "content": "again"}}),
+            json!({"type": "attachment", "uuid": u(3), "parentUuid": u(2), "sessionId": s, "timestamp": "2024-01-01T00:00:02.000Z", "requestSessionId": r, "attachment": {"type": "session_cron_carry", "forCalls": true}}),
+            json!({"type": "attachment", "uuid": u(4), "parentUuid": u(3), "sessionId": s, "timestamp": "2024-01-01T00:00:03.000Z", "requestSessionId": r, "attachment": {"type": "session_cron_carry", "forCalls": false}}),
+        ],
+    )
+    .await;
+    let expected = [
+        route,
+        r#"{"type":"user","uuid":"<new1>","parentUuid":null,"sessionId":"<new0>","timestamp":"2024-01-01T00:00:00.000Z","message":{"role":"user","content":"first"},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000001"}}"#,
+        r#"{"type":"user","uuid":"<new2>","parentUuid":null,"sessionId":"<new0>","timestamp":"2024-01-01T00:00:01.000Z","message":{"role":"user","content":"again"},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000002"}}"#,
+        r#"{"type":"attachment","uuid":"<new3>","parentUuid":"<new2>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:02.000Z","requestSessionId":"33333333-3333-4333-8333-333333333333","attachment":{"type":"session_cron_carry","forCalls":true},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000003"}}"#,
+        r#"{"type":"attachment","uuid":"<new4>","parentUuid":"<new3>","sessionId":"<new0>","timestamp":"<now>","attachment":{"type":"session_cron_carry","forCalls":false},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000004"}}"#,
+        r#"{"type":"custom-title","sessionId":"<new0>","customTitle":"first (fork)","uuid":"<new5>","timestamp":"<now>"}"#,
+    ];
+    assert_eq!(got, expected.join("\n") + "\n");
+
+    // A row after the last root is of the ended session: the fork ends too.
+    let got = fork(
+        s2,
+        vec![
+            json!({"type": "user", "uuid": u(5), "parentUuid": null, "sessionId": t, "timestamp": "2024-01-01T00:00:00.000Z", "message": {"role": "user", "content": "first"}}),
+            json!({"type": "assistant", "uuid": u(6), "parentUuid": u(5), "sessionId": s2, "timestamp": "2024-01-01T00:00:01.000Z", "message": {"role": "assistant", "content": "done"}}),
+            json!({"type": "ended-by-model", "sessionId": s2}),
+        ],
+    )
+    .await;
+    let expected = [
+        route,
+        r#"{"type":"ended-by-model","sessionId":"<new0>"}"#,
+        r#"{"type":"user","uuid":"<new1>","parentUuid":null,"sessionId":"<new0>","timestamp":"2024-01-01T00:00:00.000Z","message":{"role":"user","content":"first"},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111112","messageUuid":"00000000-0000-4000-8000-000000000005"}}"#,
+        r#"{"type":"assistant","uuid":"<new2>","parentUuid":"<new1>","sessionId":"<new0>","timestamp":"<now>","message":{"role":"assistant","content":"done"},"isSidechain":false,"requestSessionId":"11111111-1111-4111-8111-111111111112","forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111112","messageUuid":"00000000-0000-4000-8000-000000000006"}}"#,
+        r#"{"type":"custom-title","sessionId":"<new0>","customTitle":"first (fork)","uuid":"<new3>","timestamp":"<now>"}"#,
+    ];
+    assert_eq!(got, expected.join("\n") + "\n");
+}
+
+#[tokio::test]
+async fn messages_carry_hook_framing_and_a_fully_compacted_context() {
+    let _lock = env_lock().await;
+    let root = unique_tmp("hook-framing");
+    let config = root.join(".claude");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let _guard = EnvGuard::set(&config);
+    let id = "44444444-4444-4444-8444-444444444444";
+    let row = |uuid: &str, parent: Option<&str>, second: u32, extra: serde_json::Value| {
+        let mut row = json!({"uuid": uuid, "parentUuid": parent, "sessionId": id,
+                             "timestamp": format!("2024-01-01T00:00:0{second}.000Z")});
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        row
+    };
+    let call = |tool: &str| json!({"role": "assistant", "content": [{"type": "tool_use", "id": tool, "name": "Bash", "input": {}}]});
+    let result = |tool: &str| json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool, "content": "no"}]});
+    write_jsonl(
+        &project_dir_for(&config, &project).join(format!("{id}.jsonl")),
+        &[
+            row(
+                "u0",
+                None,
+                0,
+                json!({"type": "user", "message": {"role": "user", "content": "go"}}),
+            ),
+            row(
+                "a1",
+                Some("u0"),
+                1,
+                json!({"type": "assistant", "apiErrorParams": {"context_full": "fully_compacted"}, "message": call("t1")}),
+            ),
+            row(
+                "u2",
+                Some("a1"),
+                2,
+                json!({"type": "user", "permissionDecision": {"decision": "reject", "reasonType": "hook", "hookFraming": {"lead": "Blocked by a hook"}}, "message": result("t1")}),
+            ),
+            row(
+                "a3",
+                Some("u2"),
+                3,
+                json!({"type": "assistant", "apiErrorParams": {"context_full": "partial"}, "message": call("t2")}),
+            ),
+            row(
+                "u4",
+                Some("a3"),
+                4,
+                json!({"type": "user", "permissionDecision": {"decision": "reject", "reasonType": "rule", "hookFraming": {"lead": "Not a hook"}}, "message": result("t2")}),
+            ),
+        ],
+    );
+
+    let messages = get_session_messages(id, &query_opts_for_dir(id, &project))
+        .await
+        .unwrap();
+    let got: Vec<String> = messages
+        .into_iter()
+        .map(|mut m| {
+            m.extra.remove("timestamp");
+            format!("{} {}", m.uuid, serde_json::Value::Object(m.extra))
+        })
+        .collect();
+    // node v26.15.0, TS 0.3.353 `getSessionMessages`: the hook's lead only
+    // on a call a hook refused.
+    assert_eq!(
+        got,
+        [
+            r#"u0 {}"#,
+            r#"a1 {"api_error_params":{"context_full":"fully_compacted"}}"#,
+            r#"u2 {"tool_result_meta":[{"id":"t1","refused_by":"hook","hook_framing":{"lead":"Blocked by a hook"}}]}"#,
+            r#"a3 {}"#,
+            r#"u4 {"tool_result_meta":[{"id":"t2","refused_by":"rule"}]}"#,
+        ]
+    );
 }
 
 #[tokio::test]

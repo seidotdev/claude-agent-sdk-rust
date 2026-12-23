@@ -450,42 +450,48 @@ fn sandbox_settings_round_trip_the_full_ts_shape() {
 }
 
 #[test]
-fn sandbox_request_rules_and_defaults_use_the_ts_keys() {
+fn sandbox_request_rules_and_limits_use_the_ts_keys() {
     use sei_claude_agent_sdk::{
-        SandboxDefault, SandboxFilesystemConfig, SandboxNetworkAppliesTo, SandboxNetworkConfig,
-        SandboxNetworkDefault, SandboxSettings, SandboxTlsTerminate,
+        SandboxFilesystemConfig, SandboxLimits, SandboxNetworkConfig, SandboxNetworkCovers,
+        SandboxSettings, SandboxTlsTerminate,
     };
 
-    // Key names and shapes from sdk.d.ts 0.3.352 (`PublishedSandboxSettingsSchema`).
+    // Key names and shapes from sdk.d.ts 0.3.353 (`PublishedSandboxSettingsSchema`).
     let wire = serde_json::json!({
-        "default": "allow",
-        "filesystem": {"default": "deny", "allowManagedReadPathsOnly": true},
+        "filesystem": {
+            "allowManagedReadPathsOnly": true,
+            "allow": ["/w", {"path": ["/a", "/b"]}],
+            "deny": ["/secret", {"path": "/ro", "access": "write"}]
+        },
         "network": {
-            "default": "deny",
-            "appliesTo": "everything",
-            "allowRead": ["example.com/api/**"],
-            "askWrite": [{"path": ["api.github.com/graphql"], "unless": [{"mutations": []}],
-                          "reason": "Writes to GitHub.", "yesLasts": "session"}],
+            "covers": "everything",
+            "allow": [{"domain": "example.com", "path": "/api/**", "access": "read"}],
+            "ask": [{"domain": ["api.github.com"], "path": "/graphql", "access": "write",
+                     "unless": [{"mutations": []}], "reason": "Writes to GitHub.",
+                     "yesLasts": "session"}],
+            "deny": ["evil.example"],
             "trustGitOverSsh": ["github.com:22"],
             "allowLocalPorts": [5432],
             "tlsTerminate": {"excludeDomains": ["pinned.example"], "onlyWhereNeeded": true,
                              "extraCaCertPaths": ["/etc/ca.pem"]}
-        }
+        },
+        "limits": "network"
     });
     let mut sandbox = SandboxSettings::default();
-    sandbox.default = Some(SandboxDefault::Allow);
+    sandbox.limits = Some(SandboxLimits::Network);
     sandbox.filesystem = Some({
         let mut sandbox_filesystem_config = SandboxFilesystemConfig::default();
-        sandbox_filesystem_config.default = Some(SandboxDefault::Deny);
         sandbox_filesystem_config.allow_managed_read_paths_only = Some(true);
+        sandbox_filesystem_config.allow = wire["filesystem"]["allow"].as_array().cloned();
+        sandbox_filesystem_config.deny = wire["filesystem"]["deny"].as_array().cloned();
         sandbox_filesystem_config
     });
     sandbox.network = Some({
         let mut sandbox_network_config = SandboxNetworkConfig::default();
-        sandbox_network_config.default = Some(SandboxNetworkDefault::Deny);
-        sandbox_network_config.applies_to = Some(SandboxNetworkAppliesTo::Everything);
-        sandbox_network_config.allow_read = Some(vec![wire["network"]["allowRead"][0].clone()]);
-        sandbox_network_config.ask_write = Some(vec![wire["network"]["askWrite"][0].clone()]);
+        sandbox_network_config.covers = Some(SandboxNetworkCovers::Everything);
+        sandbox_network_config.allow = wire["network"]["allow"].as_array().cloned();
+        sandbox_network_config.ask = wire["network"]["ask"].as_array().cloned();
+        sandbox_network_config.deny = wire["network"]["deny"].as_array().cloned();
         sandbox_network_config.trust_git_over_ssh = Some(vec!["github.com:22".to_string()]);
         sandbox_network_config.allow_local_ports = Some(vec![5432]);
         sandbox_network_config.tls_terminate = Some({
@@ -498,6 +504,12 @@ fn sandbox_request_rules_and_defaults_use_the_ts_keys() {
         sandbox_network_config
     });
     assert_eq!(serde_json::to_value(&sandbox).unwrap(), wire);
+    let parsed: SandboxSettings = serde_json::from_value(wire.clone()).unwrap();
+    assert!(
+        parsed.extra.is_empty(),
+        "unmodeled keys: {:?}",
+        parsed.extra
+    );
 }
 
 #[test]

@@ -1461,7 +1461,7 @@ async fn router_loop(
     let refusal = lock(&shared.refusal).take();
     match (refusal, outcome) {
         (Some(refusal), _) => {
-            let refusal = state.tracker.mark_resume_failed(refusal);
+            let refusal = state.tracker.mark(refusal);
             shared.fail_pending(Some(&refusal));
             let _ = messages.send(StreamItem::Fatal(refusal));
         }
@@ -1858,9 +1858,11 @@ pub(crate) fn clone_error(error: &ClaudeSDKError) -> ClaudeSDKError {
         ClaudeSDKError::TypeError {
             message,
             resume_failed,
+            session_stopped,
         } => ClaudeSDKError::TypeError {
             message: message.clone(),
             resume_failed: *resume_failed,
+            session_stopped: *session_stopped,
         },
         ClaudeSDKError::Other(m) => ClaudeSDKError::Other(m.clone()),
     }
