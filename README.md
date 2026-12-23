@@ -30,7 +30,7 @@ using Rust-native async streams, traits and typed data structures.
 
 ```toml
 [dependencies]
-sei-claude-agent-sdk = "1"
+sei-claude-agent-sdk = "2"
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
 ```
@@ -39,7 +39,7 @@ Enable OpenTelemetry trace-context propagation with the `otel` feature:
 
 ```toml
 [dependencies]
-sei-claude-agent-sdk = { version = "1", features = ["otel"] }
+sei-claude-agent-sdk = { version = "2", features = ["otel"] }
 ```
 
 The TypeScript SDK's alpha APIs (`startup`, `prewarm`, `resolveSettings`) are in

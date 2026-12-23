@@ -10,6 +10,9 @@ semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+Breaking: the sandbox settings follow the 0.3.353 keys (see Changed).
 Parity with `@anthropic-ai/claude-agent-sdk` 0.3.353 (`TS_SDK_PARITY_VERSION`).
 
 ### Added
@@ -969,7 +972,8 @@ Upstream parity pass against the Python `claude-agent-sdk` **v0.2.106**
   options, message parsing, interactive sessions, control requests, SDK MCP
   servers, and local/session-store helpers.
 
-[Unreleased]: https://github.com/seidotdev/claude-agent-sdk-rust/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/seidotdev/claude-agent-sdk-rust/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/seidotdev/claude-agent-sdk-rust/releases/tag/v2.0.0
 [1.0.0]: https://github.com/seidotdev/claude-agent-sdk-rust/releases/tag/v1.0.0
 [0.5.0]: https://github.com/PandelisZ/claude-agent-sdk-rust/releases/tag/v0.5.0
 [0.4.0]: https://github.com/PandelisZ/claude-agent-sdk-rust/releases/tag/v0.4.0
