@@ -2609,25 +2609,29 @@ mod tests {
     fn schema_regexes_and_urls_follow_js() {
         assert!(parse_doc(json!({"quietHours": {"start": "22:00"}})).is_some());
         assert!(parse_doc(json!({"quietHours": {"start": "24:00"}})).is_none());
-        let rule = |rule: Value| json!({"sandbox": {"network": {"allow": [rule]}}});
-        let fallback = |host: &str| rule(json!({"domain": [host], "when": "false"}));
-        let ok = json!({"domain": "example.com", "path": "/x"});
-        assert_eq!(parse_doc(rule(ok.clone())), Some(rule(ok)));
-        // A string rule names a domain only; one that is not reads as a rule
-        // that never applies to its host (TS `Ld`).
-        assert_eq!(
-            parse_doc(rule(json!("*.example.com"))),
-            Some(rule(json!("*.example.com")))
-        );
-        assert_eq!(
-            parse_doc(rule(json!("example.com/x"))),
-            Some(fallback("example.com"))
-        );
-        assert_eq!(
-            parse_doc(rule(json!("https://example.com/x"))),
-            Some(fallback("example.com"))
-        );
-        assert_eq!(parse_doc(rule(json!("exa mple.com"))), Some(fallback("*")));
+        // Outside macOS `normalize_sandbox` drops network `allow` rules, so
+        // only macOS shows how a rule parsed.
+        if cfg!(target_os = "macos") {
+            let rule = |rule: Value| json!({"sandbox": {"network": {"allow": [rule]}}});
+            let fallback = |host: &str| rule(json!({"domain": [host], "when": "false"}));
+            let ok = json!({"domain": "example.com", "path": "/x"});
+            assert_eq!(parse_doc(rule(ok.clone())), Some(rule(ok)));
+            // A string rule names a domain only; one that is not reads as a rule
+            // that never applies to its host (TS `Ld`).
+            assert_eq!(
+                parse_doc(rule(json!("*.example.com"))),
+                Some(rule(json!("*.example.com")))
+            );
+            assert_eq!(
+                parse_doc(rule(json!("example.com/x"))),
+                Some(fallback("example.com"))
+            );
+            assert_eq!(
+                parse_doc(rule(json!("https://example.com/x"))),
+                Some(fallback("example.com"))
+            );
+            assert_eq!(parse_doc(rule(json!("exa mple.com"))), Some(fallback("*")));
+        }
         let hook =
             |url: &str| json!({"hooks": {"Stop": [{"hooks": [{"type": "http", "url": url}]}]}});
         assert_eq!(
