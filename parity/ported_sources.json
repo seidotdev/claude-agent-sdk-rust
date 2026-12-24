@@ -1492,7 +1492,7 @@
    "rust": "src/alpha/schema.rs::credential_mask_ok",
    "ts": "Lf",
    "anchor": [
-    "\"maskClaims must name at least one non-empty claim — omit maskClaims for whole-token masking.\""
+    "\"maskClaims must name at least one non-empty claim \u2014 omit maskClaims for whole-token masking.\""
    ],
    "fingerprint": "92af6154c73ead13",
    "deep": "8b8a4686ae052bc0"
@@ -1751,7 +1751,7 @@
    "rust": "src/alpha/schema.rs::sanitize, src/alpha/schema.rs::sanitize_hooks",
    "ts": "cN",
    "anchor": [
-    "PreToolUse/PermissionRequest hooks are declared outside \"hooks\" (at the top level or under another key) — "
+    "PreToolUse/PermissionRequest hooks are declared outside \"hooks\" (at the top level or under another key) \u2014 "
    ],
    "fingerprint": "946ba72a4226951e",
    "deep": "24ed733c84a24652"
@@ -2519,7 +2519,7 @@
    "module": "sdk.mjs",
    "ts": "Hj",
    "anchor": [
-    ".trim()+\"…\""
+    ".trim()+\"\u2026\""
    ],
    "fingerprint": "7281dff41e4dd74a",
    "deep": "e50df65d6bb186ce"
@@ -2673,7 +2673,8 @@
    "anchor": [
     {
      "ref": "bze"
-    }
+    },
+    "\"tool_result\""
    ],
    "fingerprint": "7dbec5edbc053319",
    "deep": "2835b94888305c15"
@@ -2697,7 +2698,8 @@
    "anchor": [
     {
      "ref": "VBe"
-    }
+    },
+    ".trim().slice(0,2*"
    ],
    "fingerprint": "02ceab33ed5e07df",
    "deep": "7eb1990ba59f04eb"
@@ -3031,8 +3033,8 @@
    "module": "sdk.mjs",
    "ts": "Oy",
    "anchor": [
-    "\"string\"",
-    "id;return"
+    "\"assistant\")return;",
+    "id;return typeof"
    ],
    "fingerprint": "664aebaa5940e7eb",
    "deep": "462343ffc1f74898"
@@ -3363,7 +3365,8 @@
    "module": "sdk.mjs",
    "ts": "EV",
    "anchor": [
-    "{uuid:"
+    "{uuid:",
+    "source_uuid"
    ],
    "fingerprint": "5d7e5958f73f5f89",
    "deep": "4cca25b0c0d7aa19"
@@ -4205,7 +4208,8 @@
    "module": "sdk.mjs",
    "ts": "Hq",
    "anchor": [
-    "\"agent-\")&&"
+    "\"agent-\")&&",
+    "rejectUnlistable"
    ],
    "fingerprint": "a042b4a602042b1b",
    "deep": "27fa63b9a8d15993"
@@ -5119,28 +5123,16 @@
    "rust": "src/sessions/fork_core.rs::ForkSource::from_bytes",
    "module": "sdk.mjs",
    "anchor": [
-    ".hybridOrganizations",
-    ".subarray"
+    "<=32)",
+    "yield "
    ],
    "ts": "Jqe",
    "fingerprint": "50422bdfbb6e0be9",
    "deep": "03a4d6b60fad8e78"
   },
   {
-   "label": "rYe",
-   "rust": "src/sessions/fork_core.rs::ForkSource::from_entries",
-   "module": "sdk.mjs",
-   "anchor": [
-    "for(let a of e){if(!",
-    "dataFlowBoundaryUncovered"
-   ],
-   "ts": "Xqe",
-   "fingerprint": "2c8f6d87ba0d4ace",
-   "deep": "32418021aaa60a72"
-  },
-  {
    "label": "wY",
-   "rust": "src/sessions/fork_core.rs::ForkSource::read",
+   "rust": "src/sessions/fork_core.rs::ForkSource::{read, from_entries, finish}",
    "module": "sdk.mjs",
    "anchor": [
     "/^[\\x21-\\x7e]*$/"
@@ -5148,17 +5140,6 @@
    "ts": "wq",
    "fingerprint": "920b40262b5d5328",
    "deep": "19cc97cd782e28a2"
-  },
-  {
-   "label": "TY",
-   "rust": "src/sessions/fork_core.rs::ForkSource::finish",
-   "module": "sdk.mjs",
-   "anchor": [
-    "[...e.dataFlow.keys()]"
-   ],
-   "ts": "Tq",
-   "fingerprint": "93c8038d04836381",
-   "deep": "d66d36c80921c8a3"
   },
   {
    "label": "hY",
@@ -5177,7 +5158,8 @@
    "rust": "src/sessions/fork_core.rs::ingest",
    "module": "sdk.mjs",
    "anchor": [
-    "=[]){if("
+    "=[]){if(",
+    "\"data-flow-incomplete\""
    ],
    "ts": "kD",
    "fingerprint": "68b83eb043e7cce3",
@@ -5482,7 +5464,8 @@
    "module": "sdk.mjs",
    "anchor": [
     ".logicalParentUuid",
-    "\"compact_boundary\""
+    "\"compact_boundary\"",
+    "\"progress\")?"
    ],
    "ts": "nZe",
    "fingerprint": "dfacb09a612de3a8",
@@ -5636,10 +5619,10 @@
   },
   {
    "label": "vY",
-   "rust": "src/sessions/fork_core.rs::NOT_INHERITED",
+   "rust": "src/sessions/fork_core.rs::{NOT_INHERITED, NOT_INHERITED_AFTER}",
    "module": "sdk.mjs",
    "anchor": [
-    "isSidechain:!1,teamName:void 0,agentName:void 0"
+    "teamName:void 0,agentName:void 0,slug:void 0"
    ],
    "ts": "vq",
    "fingerprint": "27f43ccabbd1ac25",
@@ -6058,7 +6041,7 @@
    "ts": "dce",
    "module": "sdk.mjs",
    "anchor": [
-    " Nn(e)||/["
+    "/[. :](?=[\\\\/]|$)/.test("
    ],
    "fingerprint": "368212f042c62bd7",
    "deep": "786e9451e9a1a2ae"
@@ -6069,7 +6052,8 @@
    "ts": "Kh",
    "module": "sdk.mjs",
    "anchor": [
-    "indexOf(\"."
+    "indexOf(\".",
+    "lpt[0-9"
    ],
    "fingerprint": "8f32f58bf69d1111",
    "deep": "574b2eccc013ce74"
@@ -6383,7 +6367,9 @@
    "ts": "WF",
    "module": "sdk.mjs",
    "anchor": [
-    " e.split(L"
+    "){return e.split(",
+    ").some((t)=>",
+    ".has(t))}"
    ],
    "fingerprint": "891f06f08060565e",
    "deep": "bf3a4de000ef9633"
@@ -6482,7 +6468,9 @@
    "ts": "rK",
    "module": "sdk.mjs",
    "anchor": [
-    "if(nK.size"
+    "\"OPENSSL_CONF_INCLUDE\"",
+    "\"GIT_EXEC_PATH\"",
+    ".size===0||"
    ],
    "fingerprint": "d4bdbb6a638db5a3",
    "deep": "405f54e7a849fa52"
