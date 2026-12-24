@@ -735,7 +735,7 @@ fn is_true(map: &JsonMap, keys: &[&str]) -> bool {
 }
 
 /// A truthy JS value (TS `if (c.x)`).
-fn truthy(value: Option<&Value>) -> bool {
+pub(super) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(Value::String(s)) => !s.is_empty(),

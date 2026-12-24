@@ -508,6 +508,30 @@ declare type ControlResponse = {
     pending_elicitation_requests?: SDKControlRequest[];
 };
 
+/**
+ * Copies subagents from a session to its fork, each named by its transcript's
+ * path: those in `agentIds`, those that the fork's transcript launched, and
+ * those that they launched. The caller's `createFile` writes each file.
+ *
+ * @alpha
+ */
+export declare function copySubagentsForFork(_options: {
+    sourceFile: string;
+    forkFile: string;
+    agentIds: readonly string[];
+    createFile: (folder: string, name: string, content: string) => Promise<void>;
+    warn: (message: string) => void;
+}): Promise<void>;
+
+/**
+ * Copies the bytes of a session's transcript into the transcript of a fork, and
+ * ends `destination`. Unlike {@link forkSession}, messages keep their UUIDs and
+ * the caller opens both files.
+ *
+ * @alpha
+ */
+export declare function copyTranscriptForFork(_source: AsyncIterable<Uint8Array>, _destination: Writable, _options?: ForkCopyOptions): Promise<ForkCopyResult>;
+
 declare namespace coreTypes {
     export {
         SandboxCredentialsConfig,
@@ -870,6 +894,33 @@ export declare type ElicitationResultHookSpecificOutput = {
     content?: Record<string, unknown>;
 };
 
+/**
+ * One request. Who sends it adds the host, the credential and the time limit.
+ * @alpha
+ */
+export declare type EnvironmentCall = {
+    method: 'GET' | 'POST' | 'DELETE';
+    path: string;
+    body?: unknown;
+};
+
+/**
+ * Each throws on an id that could not stand in a URL.
+ * @alpha
+ */
+export declare type EnvironmentCalls = {
+    register(body: unknown): EnvironmentCall;
+    deregister(environmentId: string): EnvironmentCall;
+    markOffline(environmentId: string): EnvironmentCall;
+    pollForWork(environmentId: string): EnvironmentCall;
+    acknowledgeWork(environmentId: string, workId: string): EnvironmentCall;
+    stopWork(environmentId: string, workId: string, force: boolean): EnvironmentCall;
+    reconnectSession(environmentId: string, sessionId: string): EnvironmentCall;
+    refuseToolHost(sessionId: string, workId: string, code: string): EnvironmentCall;
+    pollHostRequests(environmentId: string): EnvironmentCall;
+    answerHostRequest(environmentId: string, requestId: string, answer: unknown): EnvironmentCall;
+};
+
 export declare const EXIT_REASONS: readonly ['clear', 'resume', 'logout', 'prompt_input_exit', 'other'];
 
 export declare type ExitReason = 'clear' | 'resume' | 'logout' | 'prompt_input_exit' | 'other';
@@ -906,6 +957,31 @@ export declare type FileChangedHookSpecificOutput = {
 export declare function filterEscalatingDefaultMode(_resolved: ResolvedSettings): Settings;
 
 /**
+ * What a registration says of the folder. Where an offer is unknown or undefined, a reused environment keeps its own.
+ * @alpha
+ */
+export declare type FolderOffer = {
+    /** The registration names an environment of an earlier one. */
+    isReused: boolean;
+    /** `blocker` says why the folder is not offered. */
+    toolHost: {
+        kind: 'advertise';
+        advert: {
+            cliVersion: string;
+            platform: string;
+        };
+    } | {
+        kind: 'withdraw';
+        blocker?: string;
+    } | {
+        kind: 'unknown';
+    };
+    /** The folder takes tool calls, but no session starts in it. */
+    isToolHostOnly?: boolean;
+    directoryBrowse: boolean | undefined;
+};
+
+/**
  * Fold a batch of appended entries into the running summary for `key`.
  *
  * Stores call this from inside `append()` to keep a {@link SessionSummaryEntry}
@@ -927,6 +1003,35 @@ export declare function filterEscalatingDefaultMode(_resolved: ResolvedSettings)
 export declare function foldSessionSummary(prev: SessionSummaryEntry | undefined, key: SessionKey, entries: SessionStoreEntry[], options?: {
     mtime?: number;
 }): SessionSummaryEntry;
+
+/**
+ * Options for {@link copyTranscriptForFork}.
+ * @alpha
+ */
+export declare type ForkCopyOptions = {
+    /** The fork's. */
+    sessionId?: string;
+    /** The uuid of the first message to leave out. */
+    before?: string;
+    /** Just the start of the copy, to show and not to resume. */
+    endAtCut?: boolean;
+    withoutNames?: boolean;
+    /** The source's plan name, and that of the caller's copy. */
+    plan?: {
+        from: string;
+        to: string;
+    };
+};
+
+/**
+ * What {@link copyTranscriptForFork} found.
+ * @alpha
+ */
+export declare type ForkCopyResult = {
+    wasCut: boolean;
+    /** Text from the transcript: show it, never open it. */
+    leftWorktree?: string;
+};
 
 /**
  * Fork a session into a new branch with fresh UUIDs.
@@ -958,7 +1063,9 @@ export declare type ForkSessionOptions = SessionMutationOptions & {
      * queued prompt or other non-message entry stored between that boundary and
      * its summary, the fork ends before the boundary, and has no messages if none
      * came before it. With the id of a boundary written by rewinding behind a
-     * compaction, the fork keeps that boundary and the messages it kept.
+     * compaction, the fork keeps that boundary and the messages it kept. With the
+     * id of `/compact`'s output, the fork also keeps the skills and goal that the
+     * compaction restored.
      */
     upToMessageId?: string;
     /** Custom title for the fork. If omitted, derives from original title + " (fork)". */
@@ -1324,6 +1431,13 @@ export declare type ListSubagentsOptions = {
 };
 
 /**
+ * For a program that serves a computer's folders over Remote Control itself.
+ *
+ * @alpha
+ */
+export declare function loadRemoteControlHost(): Promise<RemoteControlHost>;
+
+/**
  * Say which of `models` a managed `deniedModels` list blocks, without spawning
  * the Claude CLI. Pass `effective.deniedModels` from {@link resolveSettings}.
  * Nothing throws: a bad list or entry is ignored, a bad model is `false`, and
@@ -1458,6 +1572,7 @@ export declare type McpServerStatus = {
      * Where the server definition came from: sdk (an in-process server the SDK host registered — only the host can register one, but for the `apps` or `client-apps-…` server of a Remote Control client), plugin (a server a plugin ships or registers at runtime), or the config scope (user, project, local, dynamic, managed, enterprise, claudeai, agent). Key trust on this, not on the name. Absent on CLIs that predate the field.
      */
     source?: string;
+
     /**
      * Tools provided by this server (available when connected)
      */
@@ -2331,6 +2446,8 @@ export declare type Options = {
      *   background tasks, at most the first 8, the 16th, the 32nd and so on get
      *   one. An answer from `canUseTool` counts as an action.
      *   `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` lifts this limit.
+     * - Also suppressed after an interrupted reply if a suggestion was already
+     *   attempted for the last finished one, even if none was delivered.
      * - Suggestions piggyback on the parent's prompt cache, making them nearly free.
      */
     promptSuggestions?: boolean;
@@ -3285,6 +3402,7 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
                 request: "request";
                 session: "session";
             }>>;
+            yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
         }, z.core.$strict>]>, unknown>>>;
         deny: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
             path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
@@ -3302,6 +3420,7 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
                 request: "request";
                 session: "session";
             }>>;
+            yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
         }, z.core.$strict>]>, unknown>>>;
         trustGitOverSsh: z.ZodOptional<z.ZodArray<z.ZodString>>;
         strictAllowlist: z.ZodOptional<z.ZodBoolean>;
@@ -3333,6 +3452,12 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
         deny: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
             path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
             access: z.ZodOptional<z.ZodLiteral<"write">>;
+        }, z.core.$strict>]>>>;
+        ask: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            access: z.ZodOptional<z.ZodLiteral<"write">>;
+            reason: z.ZodOptional<z.ZodString>;
+            yesLasts: z.ZodOptional<z.ZodLiteral<"session">>;
         }, z.core.$strict>]>>>;
         disabled: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strip>>;
@@ -3884,6 +4009,31 @@ export declare function query(_params: {
 }): Query;
 
 /**
+ * Claude Code's `/stats`, counted from the transcripts on this computer without
+ * spawning the Claude CLI. Writes nothing.
+ *
+ * @alpha
+ */
+export declare function readUsageStats(_options?: UsageStatsOptions): Promise<UsageStats>;
+
+/** @alpha */
+export declare type RemoteControlHost = {
+    createSessionsWatch(deps: SessionsWatchDeps): SessionsWatch;
+    environmentCalls: EnvironmentCalls;
+    folderOfferMetadata(offer: FolderOffer): Record<string, string>;
+    /** Whether a non-empty answer to a work poll came from the server, and not from a proxy in its place. An empty answer means no work. */
+    isWorkItem(data: unknown): boolean;
+    hostRequestsOf(data: unknown): Record<string, unknown>[];
+    /** Throws on a secret that no session can start with. Its message holds nothing of the secret. */
+    decodeWorkSecret(secret: string): {
+        session_ingress_token: string;
+        worktree?: boolean;
+        /** As sent: untrusted. */
+        subdirectory?: unknown;
+    };
+};
+
+/**
  * Rename a session. Appends a custom-title entry to the session's JSONL file.
  * @param sessionId - UUID of the session
  * @param title - New title
@@ -4155,6 +4305,12 @@ declare const SandboxFilesystemConfigSchema: () => z.ZodOptional<z.ZodObject<{
         path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
         access: z.ZodOptional<z.ZodLiteral<"write">>;
     }, z.core.$strict>]>>>;
+    ask: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        access: z.ZodOptional<z.ZodLiteral<"write">>;
+        reason: z.ZodOptional<z.ZodString>;
+        yesLasts: z.ZodOptional<z.ZodLiteral<"session">>;
+    }, z.core.$strict>]>>>;
     disabled: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>>;
 
@@ -4194,6 +4350,7 @@ declare const SandboxNetworkConfigSchema: () => z.ZodOptional<z.ZodObject<{
             request: "request";
             session: "session";
         }>>;
+        yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
     }, z.core.$strict>]>, unknown>>>;
     deny: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
         path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
@@ -4211,6 +4368,7 @@ declare const SandboxNetworkConfigSchema: () => z.ZodOptional<z.ZodObject<{
             request: "request";
             session: "session";
         }>>;
+        yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
     }, z.core.$strict>]>, unknown>>>;
     trustGitOverSsh: z.ZodOptional<z.ZodArray<z.ZodString>>;
     strictAllowlist: z.ZodOptional<z.ZodBoolean>;
@@ -4315,6 +4473,7 @@ export declare type SDKAssistantMessage = {
      * This turn continued the preceding truncated assistant turn inside its trailing signed thinking block (max-output-tokens recovery). Its thinking signatures are cumulative over that preceding thinking-only turn, so a history replayed through the bridge must carry this flag back for the normalizer to keep the run's prefix on the wire. Wrapper-level sibling — never inside `message.content` — so it is not replayed to the model.
      */
     resumed_from_incomplete_thinking?: true;
+
     /**
      * Uuids of earlier messages that this message replaces: after a refusal fallback, or after a response that the CLI dropped, such as one whose tool call could not be parsed. It can name user messages too, such as a refused attempt's tool results. Remove the named messages when this one arrives. After a refusal fallback it is idempotent with the end-of-turn model_refusal_fallback notice.
      */
@@ -6866,6 +7025,7 @@ export declare type SDKRateLimitInfo = {
     hasChargeableSavedPaymentMethod?: boolean;
 
 
+
 };
 
 export declare type SDKResultError = {
@@ -7468,7 +7628,7 @@ export declare type SDKTaskStartedMessage = {
      */
     subagent_type?: string;
     /**
-     * Whether the task was registered in the background (true) or in the foreground with the spawning tool call blocking on it (false). A resumed subagent is always registered in the background. A later move to the background arrives as task_updated patch.is_backgrounded. Set for local_agent and local_bash tasks.
+     * Whether the task was registered in the background (true) or in the foreground with the spawning tool call blocking on it (false). A resumed subagent is usually registered in the background. A later move to the background arrives as task_updated patch.is_backgrounded. Set for local_agent and local_bash tasks.
      */
     is_backgrounded?: boolean;
 
@@ -7714,6 +7874,7 @@ export declare type SDKUserMessage = {
 
 
 
+
     /**
      * When false, the message is appended to the transcript without triggering an assistant turn. It will be merged into the next user message that does query.
      */
@@ -7804,6 +7965,7 @@ export declare type SDKUserMessageReplay = {
     priority?: 'now' | 'next' | 'later';
 
     origin?: SDKMessageOrigin;
+
 
 
 
@@ -8180,6 +8342,119 @@ export declare type SessionSummaryEntry = {
     data: Record<string, unknown>;
 };
 
+/** @alpha */
+export declare type SessionsWatch = {
+    start(): void;
+    stop(): void;
+    readonly state: SessionsWatchState;
+    /** Whether a connection made now would be told what it missed. */
+    readonly canResume: boolean;
+    /** By the wall clock. */
+    readonly lastByteAt: number;
+};
+
+/**
+ * The two calls behind sessionsWatch.ts, made with the account's login (the
+ * server refuses an environment secret or a worker's token). Both answer with
+ * the status instead of throwing on one.
+ * @alpha
+ */
+export declare type SessionsWatchApi = {
+    /** `GET /v1/code/sessions?limit=1`, for the resume token a connect must present; the list is discarded. */
+    mintResumeToken(accessToken: string, signal: AbortSignal): Promise<{
+        status: number;
+        resumeToken?: string;
+        retryAfterMs?: number;
+    }>;
+    /** `GET /v1/code/sessions/watch`: for `onlySessionId` alone, or else for every session and `host_requests` notices too. `body` is set on a 200 event stream only, and is the caller's to destroy; `hostRequestsNotices` says whether the server answered that it sends them on this connection (`X-Ccr-Notices` lists `host_requests`). */
+    open(accessToken: string, resumeToken: string, signal: AbortSignal, onlySessionId?: string): Promise<{
+        status: number;
+        retryAfterMs?: number;
+        body?: Readable;
+        hostRequestsNotices?: boolean;
+    }>;
+};
+
+/** @alpha */
+export declare type SessionsWatchDeps = {
+    api: SessionsWatchApi;
+    /** The account's login, refreshed by its owner when it has expired. The watch never forces a refresh. */
+    getAccessToken(): Promise<string | undefined> | string | undefined;
+    clock: {
+        now(): number;
+        monotonicNow(): number;
+        setTimeout(fn: () => void, ms: number, options?: {
+            unref?: boolean;
+        }): () => void;
+    };
+    /** In [0, 1). */
+    random: () => number;
+    timing?: SessionsWatchTiming;
+    log(line: string, options?: {
+        level: 'error';
+    }): void;
+    /** A listener or the watch itself threw, which neither is expected to. */
+    onListenerError(err: unknown): void;
+    onFrame(frame: SessionsWatchFrame): void;
+    /** Someone is browsing the folders of the host that serves `environmentId`, which may be another of this account's hosts. Repeats while they wait. */
+    onHostRequestsNotice(notice: {
+        environmentId: string;
+    }): void;
+    /** At each connection the server accepts: whether its answer said it sends browse notices. False when the answer says nothing, as from an older server or one that will not send them to this login. */
+    onNoticeOffer(offered: boolean): void;
+    /** A frame that should have been usable failed validation. */
+    onDroppedFrame(): void;
+    /** `end` is what ended the previous attempt, when one did. With `connecting` it is only ever `slept`: the machine slept past the time this attempt was due. */
+    onStateChange(to: SessionsWatchState, end?: SessionsWatchEnd): void;
+};
+
+/** @alpha */
+export declare type SessionsWatchEnd = 'closed' | 'closed_before_sync' | 'connect_timeout' | 'silent' | 'slept' | 'no_sync' | 'not_offered' | 'auth' | 'token_expired' | 'rate_limited' | 'http_retryable' | 'network' | 'http_unexpected' | 'resume_token_unusable' | 'not_event_stream' | 'oversized_frame';
+
+/**
+ * An `added` or `changed` frame, reduced to what a poller needs.
+ * @alpha
+ */
+export declare type SessionsWatchFrame = {
+    sessionId: string;
+    environmentId: string | undefined;
+    archived: boolean;
+    active: boolean;
+    lastEventAt: string | undefined;
+    /** Changes when something happened in the session; the same on a frame that only repeats or renames it. */
+    fingerprint: string;
+    /** The session's standing request to use a folder, named by that folder's environment. */
+    toolHostRequest?: {
+        environmentId: string;
+        requestedAt: string;
+    };
+    /** When the session last found only computers that wait for their owner's answer, and those folders' environments. */
+    toolHostWanted?: {
+        at: string;
+        environmentIds: string[];
+    };
+};
+
+/**
+ * `parked`: refused, or failing in a way a retry cannot cure. The next attempt is a long way off.
+ * @alpha
+ */
+export declare type SessionsWatchState = 'off' | 'connecting' | 'connected' | 'backoff' | 'parked';
+
+/**
+ * How long the watch waits. Left out, it waits as `claude remote-control` does.
+ * @alpha
+ */
+export declare type SessionsWatchTiming = {
+    backoffMinMs: number;
+    reconnectSpreadMs: number;
+    authRetryMs: number;
+    /** How soon the resume token may be read again after a read that brought none, as on a network that is not up yet after a wake. */
+    failedMintMs: number;
+    /** After this many endings that a retry cannot cure, with no connection in between, the watch parks. */
+    unexpectedEndings: number;
+};
+
 /**
  * AUTO-GENERATED - DO NOT EDIT
  *
@@ -8396,7 +8671,7 @@ export declare interface Settings {
      */
     availableModels?: string[];
     /**
-     * When true and availableModels is a non-empty array, the Default model selection is also constrained: if the default model for the user tier is not in availableModels, Default resolves to the first allowed availableModels entry instead. Has no effect when availableModels is unset or an empty array. Typically set in managed settings by enterprise administrators.
+     * When true and availableModels is a non-empty array, the Default model selection is also constrained: if the default model for the user tier is not in availableModels, Default resolves to the model it replaced as default if that is allowed, or else to the first allowed availableModels entry. Has no effect when availableModels is unset or an empty array. Typically set in managed settings by enterprise administrators.
      */
     enforceAvailableModels?: boolean;
     /**
@@ -8817,7 +9092,7 @@ export declare interface Settings {
      */
     disableSkillShellExecution?: boolean;
     /**
-     * Windows only. Set to true to keep every Bash command in a single argument to bash, so that endpoint security tools that match text in process command lines see it whole. Otherwise Claude Code may split a long command over several arguments. With true, a command of about 7,000 characters or more, or fewer if it is full of quotes, may reach bash cut short, and then usually fails with a syntax error. Only honored from managed settings; ignored in user, project, local and --settings sources.
+     * Windows only. Set to true to keep every Bash command in a single argument to bash, so that endpoint security tools that match text in process command lines see it whole. Otherwise Claude Code may split a long command over several arguments, and a very long one over several bash processes, of which the last runs it. With true, a command of about 7,000 characters or more, or fewer if it is full of quotes, may reach bash cut short, and then usually fails with a syntax error. Only honored from managed settings; ignored in user, project, local and --settings sources.
      */
     disableWindowsBashCommandSplit?: boolean;
     /**
@@ -10337,7 +10612,7 @@ export declare interface Settings {
                 when?: string;
             })[];
             /**
-             * What is refused until you allow it on a prompt. With strictAllowlist or allowManagedDomainsOnly, or where nobody can be asked, it stays refused. On macOS, the rules in a .claude/settings.json that sets network.covers to "everything" count only while it or another source with that value is in effect, and under another source they hold commands only if HTTPS inspection is set or the session started with it. One on a whole domain always counts. Written as network.allow is. Merged from all settings sources.
+             * What is refused until you allow it on a prompt. With network.covers "everything", an app on the Agent SDK is asked through canUseTool about a domain that is listed here only as a whole. With strictAllowlist or allowManagedDomainsOnly, or where nobody can be asked, it stays refused. On macOS, the rules in a .claude/settings.json that sets network.covers to "everything" count only while it or another source with that value is in effect, and under another source they hold commands only if HTTPS inspection is set or the session started with it. One on a whole domain always counts. Written as network.allow is. Merged from all settings sources.
              */
             ask?: (string | {
                 /**
@@ -10382,6 +10657,10 @@ export declare interface Settings {
                  * ask only: a yes is never saved, and covers one request or this session. A yes to a whole domain lasts the session.
                  */
                 yesLasts?: 'request' | 'session';
+                /**
+                 * ask only, with access or path: a yes covers every HTTPS request with the same host and method under this path, with any query. A * alone stands for the one segment asked about, so "/buckets/*" asks once for each bucket. The longest match counts. Ignored where a different rule also asks, and with yesLasts "request" or mutations. Default: one URL, query included.
+                 */
+                yesCovers?: string | [string, ...string[]];
             })[];
             /**
              * What is always refused. A domain alone is the same as one in deniedDomains. Written as network.allow is. Merged from all settings sources.
@@ -10429,6 +10708,10 @@ export declare interface Settings {
                  * ask only: a yes is never saved, and covers one request or this session. A yes to a whole domain lasts the session.
                  */
                 yesLasts?: 'request' | 'session';
+                /**
+                 * ask only, with access or path: a yes covers every HTTPS request with the same host and method under this path, with any query. A * alone stands for the one segment asked about, so "/buckets/*" asks once for each bucket. The longest match counts. Ignored where a different rule also asks, and with yesLasts "request" or mutations. Default: one URL, query included.
+                 */
+                yesCovers?: string | [string, ...string[]];
             })[];
             /**
              * macOS only: git hosts, each an exact host and port such as "github.com:22", where the network rules judge git over SSH by repository. It allows no host by itself. A fetch counts as one POST to git-upload-pack under the repository's path, and a push or a Git LFS upload as one to git-receive-pack. The sandbox runs ssh itself, with only the git command that it checked. Where it cannot, such as behind another proxy or for a rule that reads headers, the connection is asked about. A deny rule on the host and port still refuses all SSH there. List only a host where a repository has the same path over SSH, with or without a leading slash, as over HTTPS: GitHub and GitLab.com do, and Bitbucket Data Center and a plain SSH server don't. An entry counts only if each settings source with rules on that host lists it too, or is overridden by one that does. A value in project settings (.claude/settings.json and .claude/settings.local.json) counts only on macOS where those files set enabled to true and network.covers to everything, from the next start in a trusted folder whose hooks may run, and not where managed, --settings or user settings set up or lock the sandbox.
@@ -10525,7 +10808,22 @@ export declare interface Settings {
                 access?: 'write';
             })[];
             /**
-             * macOS and Linux/WSL only: skip filesystem isolation entirely while keeping network and seccomp isolation. Ignored on native Windows, where the sandboxed process runs as a separate user with no inherent rights, so skipping the filesystem rules would withhold every access grant rather than loosen them — filesystem isolation stays on there. Sandboxed commands get unrestricted read/write access to the host filesystem; network egress is still confined to network.allowedDomains. Intended for deployments whose goal is egress control rather than filesystem containment. Does not change Bash prompting: sandbox.autoAllowBashIfSandboxed is independent and still defaults to false, so sandboxed commands keep going through the permission flow unless it is set to true. Drops the read protection from filesystem.denyRead and credentials.files deny entries for sandboxed commands, since both are enforced by the filesystem layer this turns off; credentials.files mask entries (sentinel binds) and credentials.envVars deny/mask are unaffected. Only honored from user, managed/policy, or CLI (`--settings`) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored. If managed settings configure sandbox.filesystem at all, list any sandbox.credentials.files deny entry, or set sandbox.credentials.preset to "standard", only managed settings can set this: an admin who deployed filesystem restrictions must not have them switched off by a user-writable file. (sandbox.credentials.envVars and credentials.files mask entries do not pin it — env scrubbing and sentinel binds are independent of the filesystem layer and survive this setting.) When unset, filesystem isolation stays on.
+             * Paths that stay closed to sandboxed commands until you allow them on a prompt, written as in deny. The prompt comes after a command failed on the path and its words or its error name it. Otherwise, on Windows, or where nobody can be asked, the path stays closed. A yes opens the path for reading and writing, but one to a project's entry lasts for the session and opens no more than would be open without the entry. A deny beats an ask, and an ask beats an allow.
+             */
+            ask?: (string | {
+                path: string | [string, ...string[]];
+                access?: 'write';
+                /**
+                 * Why, for the prompt. Not shown from a project.
+                 */
+                reason?: string;
+                /**
+                 * A yes is never saved, and covers this session.
+                 */
+                yesLasts?: 'session';
+            })[];
+            /**
+             * macOS and Linux/WSL only: skip filesystem isolation entirely while keeping network and seccomp isolation. Ignored on native Windows, where the sandboxed process runs as a separate user with no inherent rights, so skipping the filesystem rules would withhold every access grant rather than loosen them — filesystem isolation stays on there. Sandboxed commands get unrestricted read/write access to the host filesystem (under network.covers "everything", with the exceptions that limits "network" has); network egress is still confined to network.allowedDomains. Intended for deployments whose goal is egress control rather than filesystem containment. Does not change Bash prompting: sandbox.autoAllowBashIfSandboxed is independent and still defaults to false, so sandboxed commands keep going through the permission flow unless it is set to true. Drops the read protection from filesystem.denyRead and credentials.files deny entries for sandboxed commands, since both are enforced by the filesystem layer this turns off; credentials.files mask entries (sentinel binds) and credentials.envVars deny/mask are unaffected. Only honored from user, managed/policy, or CLI (`--settings`) settings — project settings (.claude/settings.json and .claude/settings.local.json) are ignored. If managed settings configure sandbox.filesystem at all, list any sandbox.credentials.files deny entry, or set sandbox.credentials.preset to "standard", only managed settings can set this: an admin who deployed filesystem restrictions must not have them switched off by a user-writable file. (sandbox.credentials.envVars and credentials.files mask entries do not pin it — env scrubbing and sentinel binds are independent of the filesystem layer and survive this setting.) When unset, filesystem isolation stays on.
              */
             disabled?: boolean;
         };
@@ -10671,7 +10969,7 @@ export declare interface Settings {
          */
         allowAppleEvents?: boolean;
         /**
-         * What the sandbox holds commands in. "all" is the full sandbox. "network" is macOS only: commands are held in what could reach the network, and files are open, except for filesystem.denyRead, denyWrite and Read and Edit deny rules. Where there are managed settings, --settings and user settings cannot set "network". Otherwise it is read from --settings if that sets it, else from user settings. A value in project settings (.claude/settings.json and .claude/settings.local.json) counts only on macOS where those files set enabled to true and network.covers to everything, from the next start in a trusted folder whose hooks may run, and not where managed, --settings or user settings set up or lock the sandbox. Files stay closed where any settings say "all", list credentials.files, set credentials.preset or blockReadsOutsideWorkingDirectories, or where --settings sets enabled without it. Default: "all"
+         * What the sandbox holds commands in. "all" is the full sandbox. "network" is macOS only: commands are held in what could reach the network, and files are open, except for the native install, configuration and private folders of Claude Code, filesystem.denyRead, denyWrite and Read and Edit deny rules. Where there are managed settings, --settings and user settings cannot set "network". Otherwise it is read from --settings if that sets it, else from user settings. A value in project settings (.claude/settings.json and .claude/settings.local.json) counts only on macOS where those files set enabled to true and network.covers to everything, from the next start in a trusted folder whose hooks may run, and not where managed, --settings or user settings set up or lock the sandbox. Files stay closed where any settings say "all", list credentials.files, set credentials.preset or blockReadsOutsideWorkingDirectories, or where --settings sets enabled without it. Default: "all"
          */
         limits?: 'all' | 'network';
         /**
@@ -11472,7 +11770,7 @@ export declare type StopHookInput = BaseHookInput & {
     hook_event_name: 'Stop';
     stop_hook_active: boolean;
     /**
-     * Text content of the last assistant message before stopping. Avoids the need to read and parse the transcript file.
+     * Text content of the last assistant message before stopping. Avoids the need to read and parse the transcript file. With an output schema and a main agent whose `tools` list omits StructuredOutput, its first line can be the JSON answer.
      */
     last_assistant_message?: string;
     /**
@@ -11513,7 +11811,7 @@ export declare type SubagentStopHookInput = BaseHookInput & {
     agent_transcript_path: string;
     agent_type: string;
     /**
-     * Text content of the last assistant message before stopping. If the subagent ended by reporting through a tool, this is that report instead, as a JSON string for structured output. Avoids the need to read and parse the transcript file.
+     * Text content of the last assistant message before stopping. If the subagent ended by reporting through the SubagentHandback tool, this is that report instead. Avoids the need to read and parse the transcript file.
      */
     last_assistant_message?: string;
     /**
@@ -11766,6 +12064,76 @@ export declare const USAGE_TRANSITION_PREFIXES: readonly ["You're now using usag
  * @alpha
  */
 export declare const USAGE_WARNING_PREFIXES: readonly ["You've used", "You're close to"];
+
+/**
+ * What {@link readUsageStats} answers. Dates are local days, YYYY-MM-DD.
+ *
+ * @alpha
+ */
+export declare type UsageStats = {
+    totalSessions: number;
+    totalMessages: number;
+    activeDays: number;
+    streaks: {
+        currentStreak: number;
+        longestStreak: number;
+    };
+    dailyActivity: {
+        date: string;
+        messageCount: number;
+        sessionCount: number;
+        toolCallCount: number;
+    }[];
+    dailyModelTokens: {
+        date: string;
+        tokensByModel: {
+            [modelName: string]: number;
+        };
+    }[];
+    longestSession: {
+        duration: number;
+    } | null;
+    modelUsage: {
+        [modelName: string]: UsageStatsTokens;
+    };
+    peakActivityHour: number | null;
+    /** The last 30 days, day by day. */
+    recent?: {
+        fromDate: string;
+        days: {
+            date: string;
+            usageByModel: {
+                [modelName: string]: UsageStatsTokens;
+            };
+            longestSessionMs?: number;
+        }[];
+    };
+};
+
+/**
+ * What {@link readUsageStats} counts.
+ *
+ * @alpha
+ */
+export declare type UsageStatsOptions = {
+    /** Count only what this entrypoint's Claude Code wrote. */
+    entrypoint?: string;
+    /**
+     * Leave out what an unreleased Claude Code wrote. Totals that `/stats` saved
+     * still include it, unless a transcript changed since then shows such use.
+     */
+    excludeInternal?: boolean;
+    /** Also answer {@link UsageStats.recent}. */
+    recent?: boolean;
+};
+
+/** @alpha */
+export declare type UsageStatsTokens = {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadInputTokens: number;
+    cacheCreationInputTokens: number;
+};
 
 /**
  * A `request_user_dialog` control request from the CLI, asking the SDK

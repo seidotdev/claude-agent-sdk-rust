@@ -946,6 +946,12 @@ fn refine(node: &Value, value: Option<&Value>) -> bool {
                 .all(|k| matches!(get(k), None | Some(Value::Null)))
         }
         "permission-rule" => permission_rule_is_valid(text, arg(node, "c0").as_str()),
+        // TS `jd`: `yesCovers` needs `access` or `path` beside it.
+        "yes-covers-needs-access-or-path" => {
+            !super::policy::truthy(get("yesCovers"))
+                || super::policy::truthy(get("access"))
+                || super::policy::truthy(get("path"))
+        }
         "pricing-cache-write-pair" => {
             let some = |k: &str| get(k).is_some_and(|v| !v.is_null());
             (some("cacheWrite5m") || some("cacheWrite"))
@@ -2500,6 +2506,22 @@ mod tests {
         assert_eq!(
             parse_doc(json!({"env": {"N": 1, "B": true}})),
             Some(json!({"env": {"N": "1", "B": "true"}}))
+        );
+    }
+
+    #[test]
+    fn a_network_ask_rule_with_yes_covers_needs_a_path_or_access() {
+        let doc = |rule: Value| json!({"sandbox": {"network": {"ask": [rule]}}});
+        let with_path = doc(json!({"domain": "a.com", "path": "/b/*", "yesCovers": "/b/*"}));
+        assert_eq!(parse_doc(with_path.clone()), Some(with_path));
+        // Without one, the rule fails and its catch holds the whole site.
+        assert_eq!(
+            parse_doc(doc(json!({"domain": "a.com", "yesCovers": "/b/*"}))),
+            Some(doc(json!({
+                "domain": ["a.com"],
+                "reason": "A network rule in settings can't be read, so it holds the whole site",
+                "yesLasts": "request"
+            })))
         );
     }
 
