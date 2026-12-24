@@ -1,6 +1,6 @@
 [package]
 name = "sei-claude-agent-sdk"
-version = "2.1.0"
+version = "3.0.0"
 edition = "2021"
 rust-version = "1.89"
 authors = ["Pandelis Zembashis <p@ndel.is>"]
@@ -17,7 +17,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-claude-codes = { version = "=2.1.353", default-features = false, features = ["types"] }
+claude-codes = { version = "=2.1.358", default-features = false, features = ["types"] }
 tokio = { version = "1", features = ["process", "io-util", "sync", "rt-multi-thread", "time", "fs", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }

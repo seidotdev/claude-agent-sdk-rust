@@ -10,6 +10,15 @@ semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-24
+
+### Breaking
+
+- `claude-codes` pinned to `=2.1.358` (was `=2.1.353`). Its `ClaudeModel` enum, part
+  of this crate's public API through the `claude_codes` re-export, gains `Opus56` and
+  `Sonnet56`. An exhaustive `match` on `ClaudeModel` needs arms for them, or a `_` arm.
+  Nothing else changes: this release holds the same code as 2.1.0.
+
 ## [2.1.0] - 2026-12-24
 
 Parity with `@anthropic-ai/claude-agent-sdk` 0.3.358 (`TS_SDK_PARITY_VERSION`).
