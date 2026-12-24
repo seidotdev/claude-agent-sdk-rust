@@ -2673,6 +2673,9 @@ mod tests {
         );
     }
 
+    // Outside macOS `normalize_sandbox` drops network `ask` rules, so only
+    // macOS shows how a rule parsed.
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_network_ask_rule_with_yes_covers_needs_a_path_or_access() {
         let doc = |rule: Value| json!({"sandbox": {"network": {"ask": [rule]}}});
