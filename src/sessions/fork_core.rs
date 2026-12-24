@@ -834,6 +834,35 @@ fn unrecorded_route() -> Entry {
     obj(json!({"provider": "unrecorded", "credential": "unrecorded"}))
 }
 
+/// TS `ig.read`'s answer for a reader of the row's own session: whether
+/// the row is a session mark the reader keeps.
+pub(crate) fn is_session_mark(e: &Entry) -> bool {
+    const TRANSCRIPT_TYPES: [&str; 5] = ["user", "assistant", "attachment", "system", "progress"];
+    let ty = s(e, "type").unwrap_or_default();
+    if TRANSCRIPT_TYPES.contains(&ty) && e.get("uuid").is_some_and(Value::is_string) {
+        return false;
+    }
+    match ty {
+        "history-suppression"
+        | "hybrid-organization"
+        | "curious-sprout"
+        | "api-request-route"
+        | "ended-by-model"
+        | "data-flow-records"
+        | "data-flow-incomplete" => true,
+        "session-owner" => owner(e).is_some_and(|o| o.contains_key("restricted")),
+        "isolation-latch" => truthy(e.get("side")) && !is(e, "side", "web"),
+        // The rest are kept only for the reader's own session.
+        _ if !e.get("sessionId").is_some_and(Value::is_string) => false,
+        "content-replacement" => e.get("replacements").is_some_and(Value::is_array),
+        "atis-latch" => s(e, "atis").is_some_and(|a| a.bytes().all(|b| (0x21..=0x7e).contains(&b))),
+        "tools-used" => e.get("tools").is_some_and(Value::is_array),
+        "memory-mode" | "derived-from" => true,
+        "relocated" => s(e, "relocatedCwd").is_some_and(|c| !c.is_empty()),
+        _ => false,
+    }
+}
+
 impl ForkSource {
     /// TS `nYe`: a JSONL buffer read line by line (lossy UTF-8).
     pub(crate) fn from_bytes(buf: &[u8], session_id: &str) -> Self {
