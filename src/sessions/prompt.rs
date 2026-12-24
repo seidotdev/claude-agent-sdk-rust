@@ -151,7 +151,10 @@ fn with_host_text<'a>(text: &'a str, host_text: Option<&Value>) -> Cow<'a, str> 
     let mut replaced = text.to_string();
     if let Value::Array(items) = host_text {
         for item in items.iter().filter_map(Value::as_object) {
-            let Some(find) = item.get("text").and_then(Value::as_str).filter(|t| !t.is_empty())
+            let Some(find) = item
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
             else {
                 continue;
             };
@@ -165,8 +168,10 @@ fn with_host_text<'a>(text: &'a str, host_text: Option<&Value>) -> Cow<'a, str> 
         rest.strip_prefix('<')
             .is_some_and(|after| !after.starts_with("pasted_content "))
     };
-    let starts_with_tag =
-        tag_at(trimmed) || trimmed.split_once('\n').is_some_and(|(_, rest)| tag_at(rest));
+    let starts_with_tag = tag_at(trimmed)
+        || trimmed
+            .split_once('\n')
+            .is_some_and(|(_, rest)| tag_at(rest));
     if starts_with_tag && !text.starts_with('<') {
         Cow::Borrowed(text)
     } else {

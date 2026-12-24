@@ -243,7 +243,23 @@ pub(crate) async fn resolve_with(
                 if let Some(restrictive) = read_tier_file(&path, ResolvedSettingSource::Local)
                     .and_then(|settings| checkout_restrictions(&settings))
                 {
+                    // TS 0.3.358 `Qp`: the checkout's denies close matching asks.
+                    let files = |doc: &JsonMap| {
+                        super::policy::path(doc, &["sandbox", "filesystem"])
+                            .and_then(Value::as_object)
+                            .cloned()
+                    };
+                    let ask =
+                        merged_ask(&[files(&effective).as_ref(), files(&restrictive).as_ref()]);
                     merge_replacing_lists(&mut effective, &restrictive);
+                    if let Some(Value::Object(fs)) = effective
+                        .get_mut("sandbox")
+                        .and_then(|sandbox| sandbox.get_mut("filesystem"))
+                    {
+                        if truthy_at(fs, "ask") {
+                            fs.insert("ask".into(), ask);
+                        }
+                    }
                 }
             }
         }
@@ -809,13 +825,82 @@ pub(crate) fn merge(target: &mut JsonMap, source: &JsonMap) {
                 Value::Object(shallow)
             }
             (Some(Value::Object(old)), Value::Object(new)) => {
+                let ask = asks_to_merge(key, old, new);
                 merge(old, new);
+                if let Some(ask) = ask {
+                    old.insert("ask".into(), ask);
+                }
                 continue;
             }
             _ => value.clone(),
         };
         target.insert(key.clone(), merged);
     }
+}
+
+/// TS 0.3.358 `Ad`: when two `filesystem` blocks merge and either has
+/// `ask`, the merged `ask` is [`merged_ask`] of the two.
+pub(crate) fn asks_to_merge(key: &str, old: &JsonMap, new: &JsonMap) -> Option<Value> {
+    (key == "filesystem" && (truthy_at(old, "ask") || truthy_at(new, "ask")))
+        .then(|| merged_ask(&[Some(old), Some(new)]))
+}
+
+fn truthy_at(map: &JsonMap, key: &str) -> bool {
+    map.get(key).is_some_and(truthy)
+}
+
+/// TS 0.3.358 `Oi`: the `ask` entries of the `filesystem` blocks, one per
+/// path, except a path that a block denies (`denyRead`, `denyWrite`)
+/// without asking for it there.
+pub(crate) fn merged_ask(blocks: &[Option<&JsonMap>]) -> Value {
+    // TS `Yd`. Blocks are normalized, so `ask` is a list of paths or objects.
+    let per_path = |block: &JsonMap| -> Vec<JsonMap> {
+        let Some(Value::Array(items)) = block.get("ask") else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .flat_map(|item| match item {
+                Value::Object(entry) => match entry.get("path") {
+                    Some(Value::Array(paths)) => paths.clone(),
+                    path => vec![path.cloned().unwrap_or(Value::Null)],
+                }
+                .into_iter()
+                .map(|path| {
+                    let mut one = entry.clone();
+                    one.insert("path".into(), path);
+                    one
+                })
+                .collect(),
+                path => vec![[("path".to_string(), path.clone())].into_iter().collect()],
+            })
+            .collect()
+    };
+    let blocks: Vec<&JsonMap> = blocks.iter().flatten().copied().collect();
+    // TS `IC`.
+    let denied: Vec<&Value> = blocks
+        .iter()
+        .flat_map(|block| {
+            let asked: Vec<Value> = per_path(block)
+                .into_iter()
+                .map(|e| e["path"].clone())
+                .collect();
+            ["denyRead", "denyWrite"]
+                .into_iter()
+                .filter_map(|key| block.get(key).and_then(Value::as_array))
+                .flatten()
+                .filter(move |path| !asked.contains(path))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    Value::Array(
+        blocks
+            .iter()
+            .flat_map(|block| per_path(block))
+            .filter(|entry| !denied.contains(&&entry["path"]))
+            .map(Value::Object)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -825,6 +910,28 @@ mod tests {
 
     fn map(value: Value) -> JsonMap {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn merged_filesystem_asks_drop_paths_another_block_denies() {
+        // Traced by hand through TS 0.3.358 `Ad`, `Oi` and `IC`.
+        let mut target = map(json!({"sandbox": {"filesystem": {
+            "ask": [{"path": "/a"}, {"path": "/b", "access": "write"}],
+            "denyRead": ["/a", "/x"],
+            "denyWrite": ["/a", "/b", "/x"],
+        }}}));
+        merge(
+            &mut target,
+            &map(json!({"sandbox": {"filesystem": {
+                "ask": [{"path": "/c"}],
+                "denyRead": ["/b", "/c"],
+                "denyWrite": ["/c"],
+            }}})),
+        );
+        assert_eq!(
+            target["sandbox"]["filesystem"]["ask"],
+            json!([{"path": "/a"}, {"path": "/c"}])
+        );
     }
 
     #[test]

@@ -1227,7 +1227,10 @@ fn slash_command(text: &str) -> Option<(String, String)> {
     if name.is_empty() || get("skill-format").unwrap_or("true") != "true" {
         return None;
     }
-    Some((name.to_string(), js_trim(get("command-args").unwrap_or("")).to_string()))
+    Some((
+        name.to_string(),
+        js_trim(get("command-args").unwrap_or("")).to_string(),
+    ))
 }
 
 /// TS 0.3.358 `tP`: the last slash command in a row's message (or the row
@@ -1460,7 +1463,12 @@ fn drop_unreached(e: Vec<Row>) -> std::result::Result<Vec<Row>, chain::Thrown> {
     };
     let n: Vec<Entry> = e
         .iter()
-        .map(|p| not_inherited(not_inherited(p.seen(), &NOT_INHERITED), &NOT_INHERITED_AFTER))
+        .map(|p| {
+            not_inherited(
+                not_inherited(p.seen(), &NOT_INHERITED),
+                &NOT_INHERITED_AFTER,
+            )
+        })
         .collect();
     let mut probe = obj(json!({"type": "system", "uuid": new_uuid(), "parentUuid": t.uuid()}));
     for key in ["sessionId", "timestamp"] {
@@ -1547,7 +1555,7 @@ fn row_fields(kind: &str) -> &'static [&'static str] {
         "attachment_answer" => &["rowUuid"],
         "blocked_prompts_withdrawn" => &["prompts", "rest"],
         "deferred_tools_record" => &["nameOnlyAnnouncements"],
-        "message_sent_at" | "prompt_as_file" => &["promptUuid"],
+        "opened_file_in_ide" | "message_sent_at" | "prompt_as_file" => &["promptUuid"],
         _ => &[],
     }
 }

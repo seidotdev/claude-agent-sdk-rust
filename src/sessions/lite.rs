@@ -732,7 +732,8 @@ mod tests {
 
     #[test]
     fn a_session_of_voice_call_turns_is_titled_voice_call() {
-        let jsonl = r#"{"type":"system","subtype":"voice_call_talk","timestamp":"2026-12-01T00:00:00Z"}"#;
+        let jsonl =
+            r#"{"type":"system","subtype":"voice_call_talk","timestamp":"2026-12-01T00:00:00Z"}"#;
         let info = parse_session_info_from_lite("s", &jsonl_to_lite(jsonl, 0), None, None).unwrap();
         assert_eq!(info.summary, "Voice call");
         let other = jsonl.replace("voice_call_talk", "other");

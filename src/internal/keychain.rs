@@ -58,7 +58,10 @@ async fn security(service: &str) -> SecurityOutput {
     };
     let path = std::env::var_os("PATH").unwrap_or_default();
     let Ok(child) = tokio::process::Command::new("/usr/bin/env")
-        .arg(format!("PATH={}", absolute_path_entries(&path.to_string_lossy())))
+        .arg(format!(
+            "PATH={}",
+            absolute_path_entries(&path.to_string_lossy())
+        ))
         .current_dir("/")
         .args([
             "security",
@@ -462,7 +465,10 @@ mod tests {
 
     #[test]
     fn security_runs_with_only_absolute_path_entries() {
-        assert_eq!(absolute_path_entries("bin:/usr/bin:.:/opt/x"), "/usr/bin:/opt/x");
+        assert_eq!(
+            absolute_path_entries("bin:/usr/bin:.:/opt/x"),
+            "/usr/bin:/opt/x"
+        );
         assert_eq!(absolute_path_entries(""), "/usr/bin");
         assert_eq!(absolute_path_entries("./a:b"), "/usr/bin");
     }
