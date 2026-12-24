@@ -476,3 +476,13 @@
 **Justification:** Q34 requires that an unreviewed semantic change blocks auto-merge, not that every function has its own entry. The deep closure keeps that guarantee for these two, and an anchor built on minified names would need a new fix on almost every release.
 **Outcome:** applied on `sync/ts-0.3.353`; the check against 0.3.353 reports 619/619 unchanged.
 **Ref:** sync: TS 0.3.352 -> 0.3.353
+
+## Q48 — sync/ts-0.3.358 — tradeoff
+
+**Question:** TS `readUsageStats` returns more than its declared `UsageStats` type: `totalDays`, `peakActivityDay`, `webSearchRequests`/`costUSD`/`contextWindow`/`maxOutputTokens` per model, and `sessionId`/`timestamp`/`messageCount` on `longestSession`. All counts are JS numbers, and saved totals can hold any finite number. What shape does `alpha::read_usage_stats` return?
+**Options considered:** the declared type only, numbers as `f64`; every runtime field; the declared type with integer counts.
+**Chosen:** the declared `sdk.d.ts` type only. Token counts, message, session and tool-call counts and durations are `f64`. `active_days` and the streaks are `usize`, because they are array lengths in TS. Per-model maps are `BTreeMap`s, so they iterate by name, not in TS insertion order.
+**Decided-by:** agent
+**Justification:** `sdk.d.ts` is the contract this crate mirrors (CHECKLIST), and the extra fields are TS internals of `/stats` that may go away without notice. `f64` keeps TS's values exactly: a saved total can be fractional or negative, so an integer type would need a lossy conversion. The API is behind `unstable-alpha` (Q8), so a later change costs no major release.
+**Outcome:** applied
+**Ref:** sync: TS 0.3.353 -> 0.3.358
