@@ -126,6 +126,7 @@ fn web_tool_options() -> ClaudeAgentOptions {
         .model(TOOL_CAPABLE_MODEL)
         .include_partial_messages(true)
         .max_turns(4)
+        .setting_sources(vec![])
         .allowed_tools(vec!["WebSearch".to_string(), "WebFetch".to_string()])
         .can_use_tool(|_tool_name, _input, _ctx| async move { Ok(PermissionResult::allow()) })
         .build()

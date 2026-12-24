@@ -36,7 +36,10 @@ async fn real_claude_cli_query_smoke() {
         return;
     }
 
-    let options = ClaudeAgentOptions::builder().max_turns(1).build();
+    let options = ClaudeAgentOptions::builder()
+        .max_turns(1)
+        .setting_sources(vec![])
+        .build();
     let result = query("Reply with exactly: pong", Some(options))
         .await
         .expect("real Claude CLI query should succeed");
@@ -58,6 +61,7 @@ async fn real_claude_cli_haiku_4_5_query_smoke() {
 
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_HAIKU_4_5_MODEL)
+        .setting_sources(vec![])
         .max_turns(1)
         .build();
     let result = query("Reply with exactly: haiku-pong", Some(options))
@@ -112,6 +116,7 @@ async fn real_claude_cli_fable_5_streaming_smoke() {
 
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_FABLE_5_MODEL)
+        .setting_sources(vec![])
         .include_partial_messages(true)
         .effort(sei_claude_agent_sdk::EffortLevel::Medium)
         .max_turns(1)
@@ -169,6 +174,7 @@ async fn real_claude_cli_reads_initialize_deliveries() {
 
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_HAIKU_4_5_MODEL)
+        .setting_sources(vec![])
         .max_turns(1)
         .title("sei live delivery test")
         .settings(r#"{"env":{"SEI_LIVE_SETTING":"1"}}"#)
@@ -226,6 +232,7 @@ async fn real_claude_cli_answers_query_control_methods() {
     }
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_HAIKU_4_5_MODEL)
+        .setting_sources(vec![])
         .cwd(env!("CARGO_MANIFEST_DIR"))
         .build();
     let mut client = ClaudeAgentClient::new(options).expect("client");
@@ -311,6 +318,7 @@ async fn real_claude_cli_connects_in_process_server_with_argv_delivery() {
     }
     let options = ClaudeAgentOptions::builder()
         .model(CLAUDE_HAIKU_4_5_MODEL)
+        .setting_sources(vec![])
         .sdk_mcp_server(
             "sei_inproc",
             sei_claude_agent_sdk::create_sdk_mcp_server("sei_inproc", vec![]),
