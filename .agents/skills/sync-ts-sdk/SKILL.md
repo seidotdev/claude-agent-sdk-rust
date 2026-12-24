@@ -250,7 +250,10 @@ body lists each ported change, each test added and each needs-review item.
   `--match-head-commit` refuses the merge when the PR head is not the commit step 4 validated. A
   commit added after validation (a fix, a rebase onto a newer `main`) means step 4 again on the new
   head. A red CI check makes the PR needs-review.
-- Otherwise: prefix the title with `[needs-review]` and leave the PR open.
+- Otherwise: prefix the title with `[needs-review]` and leave the PR open. Wait for its CI first
+  (`gh pr checks "$pr" --watch`) and name each red check, with its failing test, as a needs-review
+  item. CI runs on Linux and step 4 on macOS, so a test that passed here can fail there; the PR
+  body's evidence must not say "every check passes" over a red CI.
 
 The run is done when the PR is merged and main's CI on the squash commit is `GREEN`, or the PR is
 open with `[needs-review]` and a body that names every open item.

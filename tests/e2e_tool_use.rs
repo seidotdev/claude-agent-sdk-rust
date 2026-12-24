@@ -91,6 +91,7 @@ fn options_with_magic_tool(call_count: Arc<AtomicUsize>, allow_tool: bool) -> Cl
         .model(TOOL_CAPABLE_MODEL)
         .include_partial_messages(true)
         .max_turns(3)
+        .setting_sources(vec![]) // host hooks must not reach the model
         .sdk_mcp_server("roder", server)
         .tools(Vec::new()) // disable built-ins; only the MCP tool is available
         .can_use_tool(move |tool_name, _input, _ctx| async move {
@@ -218,6 +219,7 @@ async fn real_claude_cli_executes_builtin_bash_tool() {
         .model(TOOL_CAPABLE_MODEL)
         .include_partial_messages(true)
         .max_turns(3)
+        .setting_sources(vec![]) // host hooks must not reach the model
         // Allow any permission prompt that may arise, so the test asserts tool
         // *execution* rather than permission policy (which the CLI auto-approves
         // by default in this configuration).
