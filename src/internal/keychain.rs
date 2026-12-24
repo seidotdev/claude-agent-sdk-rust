@@ -47,15 +47,24 @@ pub(crate) struct SecurityOutput {
     pub(crate) stdout: Option<String>,
 }
 
-/// TS `Cie`: `security find-generic-password -a <account> -w -s <service>`
-/// with a 5 s timeout.
+/// TS `Cie` (0.3.358 `hde`): `security find-generic-password -a <account>
+/// -w -s <service>` with a 5 s timeout, run through `/usr/bin/env` with only
+/// the absolute `PATH` entries (TS `ek`) and `/` as the working directory, so
+/// a relative `PATH` entry cannot pick the binary.
 async fn security(service: &str) -> SecurityOutput {
     let failed = |exit_code| SecurityOutput {
         exit_code,
         stdout: None,
     };
-    let Ok(child) = tokio::process::Command::new("security")
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let Ok(child) = tokio::process::Command::new("/usr/bin/env")
+        .arg(format!(
+            "PATH={}",
+            absolute_path_entries(&path.to_string_lossy())
+        ))
+        .current_dir("/")
         .args([
+            "security",
             "find-generic-password",
             "-a",
             &keychain_account(),
@@ -84,6 +93,16 @@ async fn security(service: &str) -> SecurityOutput {
     SecurityOutput {
         exit_code: Some(0),
         stdout: (!trimmed.is_empty()).then(|| trimmed.to_string()),
+    }
+}
+
+/// TS `ek`: the absolute entries of a POSIX `PATH`, else `/usr/bin`.
+fn absolute_path_entries(path: &str) -> String {
+    let kept: Vec<&str> = path.split(':').filter(|p| p.starts_with('/')).collect();
+    if kept.is_empty() {
+        "/usr/bin".to_string()
+    } else {
+        kept.join(":")
     }
 }
 
@@ -443,6 +462,16 @@ fn merge_sections(item: &Map<String, Value>, sections: &Value) -> Result<Map<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn security_runs_with_only_absolute_path_entries() {
+        assert_eq!(
+            absolute_path_entries("bin:/usr/bin:.:/opt/x"),
+            "/usr/bin:/opt/x"
+        );
+        assert_eq!(absolute_path_entries(""), "/usr/bin");
+        assert_eq!(absolute_path_entries("./a:b"), "/usr/bin");
+    }
 
     /// An item whose overflow holds an older `mcpOAuth` server and a section
     /// the login owns. Expected output from node running TS `hie` on the

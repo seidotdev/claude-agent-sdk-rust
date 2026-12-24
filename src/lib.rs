@@ -74,7 +74,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The `@anthropic-ai/claude-agent-sdk` version whose `sdk.d.ts` this crate
 /// tracks (see `parity/CHECKLIST.md`).
-pub const TS_SDK_PARITY_VERSION: &str = "0.3.353";
+pub const TS_SDK_PARITY_VERSION: &str = "0.3.358";
 
 pub mod internal {
     pub mod cli_args;

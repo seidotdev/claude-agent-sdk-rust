@@ -1047,7 +1047,7 @@ async fn fork_builds_fork_lines() {
         r#"{"type":"assistant","uuid":"<new2>","parentUuid":"<new1>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:01.000Z","logicalParentUuid":"<new1>","message":{"id":"msg_1","role":"assistant","content":"two"},"isSidechain":false,"requestSessionId":"11111111-1111-4111-8111-111111111111","forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000003"}}"#,
         r#"{"type":"attachment","uuid":"<new3>","parentUuid":"<new2>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:02.000Z","attachment":{"type":"deferred_tools_record","nameOnlyAnnouncements":["<new1>"]},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000004"}}"#,
         r#"{"type":"user","uuid":"<new4>","parentUuid":"<new3>","sessionId":"<new0>","timestamp":"2024-01-01T00:00:03.000Z","message":{"role":"user","content":"three"},"isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000005"}}"#,
-        r#"{"type":"system","subtype":"plugin","content":"","pluginRow":{"name":"state:kept"},"uuid":"<new5>","parentUuid":"<new4>","sessionId":"<new0>","timestamp":"<now>","isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000006"}}"#,
+        r#"{"type":"system","subtype":"plugin","content":"","pluginRow":{"name":"state:kept"},"uuid":"<new5>","parentUuid":"<new4>","sessionId":"<new0>","isSidechain":false,"forkedFrom":{"sessionId":"11111111-1111-4111-8111-111111111111","messageUuid":"00000000-0000-4000-8000-000000000006"},"timestamp":"<now>"}"#,
         r#"{"type":"data-flow-incomplete","v":1,"sessionId":"<new0>","codes":[11]}"#,
         r#"{"type":"data-flow-records","v":1,"sessionId":"<new0>","records":[{"tool_name":"Bash","tool_use_id":"toolu_1"},{"response_id":"msg_1"}],"snapshot":true}"#,
         r#"{"type":"derived-from","v":1,"sessionId":"<new0>","sessions":[{"type":"claude_code_session","id":"22222222-2222-4222-8222-222222222222","via":"resume"},{"type":"claude_code_session","id":"11111111-1111-4111-8111-111111111111","via":"fork"}]}"#,
@@ -1176,6 +1176,61 @@ async fn fork_marks_a_model_ended_session_and_carried_calls() {
         r#"{"type":"custom-title","sessionId":"<new0>","customTitle":"first (fork)","uuid":"<new3>","timestamp":"<now>"}"#,
     ];
     assert_eq!(got, expected.join("\n") + "\n");
+}
+
+// TS 0.3.358 `forkSession`, traced by hand. A fork at `/compact`'s output
+// keeps the skills the compaction restored after it, but not a goal that a
+// following `/goal` sets again (`M4`). A voice-call `origin` and the
+// session's `memory-mode` rows point at the fork's new ids.
+#[tokio::test]
+async fn fork_at_compact_output_keeps_restored_skills_and_renames_memory_and_voice_rows() {
+    let _lock = env_lock().await;
+    let root = unique_tmp("fork-compact");
+    let config = root.join(".claude");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let _guard = EnvGuard::set(&config);
+    let project_dir = project_dir_for(&config, &project);
+    let u = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+    let s = "11111111-1111-4111-8111-111111111113";
+    let at = |n: u32| format!("2024-01-01T00:00:0{n}.000Z");
+    write_jsonl(
+        &project_dir.join(format!("{s}.jsonl")),
+        &[
+            json!({"type": "user", "uuid": u(1), "parentUuid": null, "sessionId": s, "timestamp": at(0), "message": {"role": "user", "content": "start"}, "origin": {"kind": "voice-call", "inReplyToUuid": u(3)}}),
+            json!({"type": "user", "uuid": u(2), "parentUuid": u(1), "sessionId": s, "timestamp": at(1), "message": {"role": "user", "content": "<command-name>/compact</command-name>"}}),
+            json!({"type": "assistant", "uuid": u(3), "parentUuid": u(2), "sessionId": s, "timestamp": at(2), "message": {"role": "assistant", "content": "compacted"}}),
+            json!({"type": "attachment", "uuid": u(4), "parentUuid": u(3), "sessionId": s, "timestamp": at(3), "attachment": {"type": "invoked_skills"}}),
+            json!({"type": "attachment", "uuid": u(5), "parentUuid": u(4), "sessionId": s, "timestamp": at(4), "attachment": {"type": "goal_status"}}),
+            json!({"type": "user", "uuid": u(6), "parentUuid": u(5), "sessionId": s, "timestamp": at(5), "message": {"role": "user", "content": "<command-name>/goal</command-name><command-args>ship it</command-args>"}}),
+            json!({"type": "memory-mode", "sessionId": s, "mode": "x", "afterUuid": u(3)}),
+            json!({"type": "memory-mode", "sessionId": "other", "mode": "y"}),
+        ],
+    );
+    let mut options = SessionMutationOptions::new(s);
+    options.directory = Some(project.to_string_lossy().to_string());
+    let fork = fork_session(s, &options, Some(&u(3)), None).await.unwrap();
+    let text =
+        std::fs::read_to_string(project_dir.join(format!("{}.jsonl", fork.session_id))).unwrap();
+    let from = |n: u32| {
+        format!(
+            r#""forkedFrom":{{"sessionId":"{s}","messageUuid":"{}"}}"#,
+            u(n)
+        )
+    };
+    let expected = [
+        r#"{"type":"api-request-route","provider":"unrecorded","credential":"unrecorded","sessionId":"<new0>"}"#.to_string(),
+        format!(r#"{{"type":"user","uuid":"<new1>","parentUuid":null,"sessionId":"<new0>","timestamp":"{}","message":{{"role":"user","content":"start"}},"origin":{{"kind":"voice-call","inReplyToUuid":"<new2>"}},"isSidechain":false,{}}}"#, at(0), from(1)),
+        format!(r#"{{"type":"user","uuid":"<new3>","parentUuid":"<new1>","sessionId":"<new0>","timestamp":"{}","message":{{"role":"user","content":"<command-name>/compact</command-name>"}},"isSidechain":false,{}}}"#, at(1), from(2)),
+        format!(r#"{{"type":"assistant","uuid":"<new2>","parentUuid":"<new3>","sessionId":"<new0>","timestamp":"{}","message":{{"role":"assistant","content":"compacted"}},"isSidechain":false,"requestSessionId":"{s}",{}}}"#, at(2), from(3)),
+        format!(r#"{{"type":"attachment","uuid":"<new4>","parentUuid":"<new2>","sessionId":"<new0>","timestamp":"<now>","attachment":{{"type":"invoked_skills"}},"isSidechain":false,{}}}"#, from(4)),
+        r#"{"type":"memory-mode","sessionId":"<new0>","mode":"x","afterUuid":"<new2>"}"#.to_string(),
+        r#"{"type":"custom-title","sessionId":"<new0>","customTitle":"start (fork)","uuid":"<new5>","timestamp":"<now>"}"#.to_string(),
+    ];
+    assert_eq!(
+        normalized_fork(&text, &["00000000-", "11111111-"]),
+        expected.join("\n") + "\n"
+    );
 }
 
 #[tokio::test]

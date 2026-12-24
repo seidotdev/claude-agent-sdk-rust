@@ -10,7 +10,7 @@ const acorn = await import(process.env.ACORN ?? "acorn");
 // file -> { file, source, decls, imports, exports, zod }. `decls` maps each
 // top-level name to its FunctionDeclaration, ClassDeclaration or variable
 // initializer; `zod` holds the local names of `zod/v4` namespace imports.
-export function loadModules(dir) {
+export function loadModules(dir, { lazyInits = false } = {}) {
   const modules = new Map();
   // `sdk.mjs` (the session functions) first, so a core chunk still wins
   // where the schema extractor keeps the last declaration it finds.
@@ -33,6 +33,23 @@ export function loadModules(dir) {
       } else if (node.type === "ClassDeclaration") mod.decls.set(node.id.name, node);
       else if (node.type === "ExportNamedDeclaration") {
         for (const s of node.specifiers) mod.exports.set(s.exported.name, s.local.name);
+      }
+    }
+    // esbuild's lazy module init, `var a; var init = k(() => { a = <value>, ... })`:
+    // with `lazyInits`, the assignment is the declaration of a name declared
+    // without a value, so a closure keeps the constants such a block sets.
+    for (const node of lazyInits ? ast.body : []) {
+      if (node.type !== "VariableDeclaration") continue;
+      for (const d of node.declarations) {
+        const fn = d.init?.type === "CallExpression" && d.init.arguments.length === 1 && d.init.arguments[0];
+        if (!fn || fn.type !== "ArrowFunctionExpression" || fn.body.type !== "BlockStatement") continue;
+        for (const st of fn.body.body) {
+          if (st.type !== "ExpressionStatement") continue;
+          const exprs = st.expression.type === "SequenceExpression" ? st.expression.expressions : [st.expression];
+          for (const e of exprs)
+            if (e.type === "AssignmentExpression" && e.operator === "=" && e.left.type === "Identifier" && mod.decls.get(e.left.name) === null)
+              mod.decls.set(e.left.name, e.right);
+        }
       }
     }
     modules.set(file, mod);

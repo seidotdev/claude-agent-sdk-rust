@@ -446,8 +446,8 @@ function call(callee, args, self) {
       const src = callee.mod.source.slice(callee.node.start, callee.node.end);
       // The engine's deferredOptional(): an optional, lazily built schema.
       if (src.includes("deferredOptional()")) return Z({ t: "optional", inner: schemaOf(call(args[0], [])) });
-      if (src.includes("Object.keys(s))je(c,u,r(s[u],u,s))")) return mapValues(args[0], args[1]);
-      if (/^function \w+\(\w,\w\)\{return xe\(\w,\(\w,\w\)=>!\w\(\w,\w\)\)\}$/.test(src)) return omitBy(args[0], args[1]);
+      if (/^function [\w$]+\((\w),(\w)\)\{let (\w)=Object\(\1\),(\w)=\{\};for\(let (\w) of Object\.keys\(\3\)\)[\w$]+\(\4,\5,\2\(\3\[\5\],\5,\3\)\);return \4\}$/.test(src)) return mapValues(args[0], args[1]);
+      if (/^function [\w$]+\(\w,\w\)\{return [\w$]+\(\w,\(\w,\w\)=>!\w\(\w,\w\)\)\}$/.test(src)) return omitBy(args[0], args[1]);
       return callClosure(callee, args);
     }
     case "lazy":

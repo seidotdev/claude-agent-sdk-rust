@@ -15,7 +15,7 @@
   "0e4a53d8de2e0d56": "policy-helper-entry-shape",
   "41760d681bf83079": "policy-helper-slot",
   "b0def22f51d1b73b": "attribution-boolean",
-  "15305dbec013d83a": "permission-rule",
+  "3a12fc8c4ab074e8": "permission-rule",
   "dc6e18b60e2ce795": "manual-mode-to-default",
   "49bbdefc1a51171f": "pricing-cache-write-pair",
   "9b5c391e4518ed00": "mcp-server-name",
@@ -61,5 +61,6 @@
   "8412206b61e4b0ab": "absolute-path-or-undefined",
   "9645b6075db3a249": "spinner-tips",
   "4c3864a4b7fccf99": "omit-object-prototype-keys",
-  "beb1015d6aebd4ae": "identity"
+  "beb1015d6aebd4ae": "identity",
+  "ace149bb02fb664f": "yes-covers-needs-access-or-path"
 }

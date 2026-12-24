@@ -665,6 +665,8 @@ pub(crate) struct ForkSource {
     hybrid_organizations: Option<Vec<String>>,
     request_routes: Option<OrderedMap<Entry>>,
     owner: Option<Entry>,
+    /// The session's own `memory-mode` rows (0.3.358).
+    memory_modes: Vec<Entry>,
 }
 
 /// TS `n0` and `t0`: the derived-from source types and ways.
@@ -830,6 +832,35 @@ fn request_route(e: &Entry) -> Option<Entry> {
 /// TS `pg`.
 fn unrecorded_route() -> Entry {
     obj(json!({"provider": "unrecorded", "credential": "unrecorded"}))
+}
+
+/// TS `ig.read`'s answer for a reader of the row's own session: whether
+/// the row is a session mark the reader keeps.
+pub(crate) fn is_session_mark(e: &Entry) -> bool {
+    const TRANSCRIPT_TYPES: [&str; 5] = ["user", "assistant", "attachment", "system", "progress"];
+    let ty = s(e, "type").unwrap_or_default();
+    if TRANSCRIPT_TYPES.contains(&ty) && e.get("uuid").is_some_and(Value::is_string) {
+        return false;
+    }
+    match ty {
+        "history-suppression"
+        | "hybrid-organization"
+        | "curious-sprout"
+        | "api-request-route"
+        | "ended-by-model"
+        | "data-flow-records"
+        | "data-flow-incomplete" => true,
+        "session-owner" => owner(e).is_some_and(|o| o.contains_key("restricted")),
+        "isolation-latch" => truthy(e.get("side")) && !is(e, "side", "web"),
+        // The rest are kept only for the reader's own session.
+        _ if !e.get("sessionId").is_some_and(Value::is_string) => false,
+        "content-replacement" => e.get("replacements").is_some_and(Value::is_array),
+        "atis-latch" => s(e, "atis").is_some_and(|a| a.bytes().all(|b| (0x21..=0x7e).contains(&b))),
+        "tools-used" => e.get("tools").is_some_and(Value::is_array),
+        "memory-mode" | "derived-from" => true,
+        "relocated" => s(e, "relocatedCwd").is_some_and(|c| !c.is_empty()),
+        _ => false,
+    }
 }
 
 impl ForkSource {
@@ -1014,6 +1045,7 @@ impl ForkSource {
                     self.relocated_cwd = Some(cwd.to_string());
                 }
             }
+            "memory-mode" if own => self.memory_modes.push(e.clone()),
             _ => {}
         }
     }
@@ -1107,13 +1139,15 @@ impl Row {
     }
 }
 
-/// TS `vY`'s `undefined` keys.
-const NOT_INHERITED: [&str; 12] = [
+/// TS `vY` (0.3.358 `U4`, spread before `sessionId`): `isSidechain: false`
+/// and these `undefined` keys.
+const NOT_INHERITED: [&str; 3] = ["sessionKind", "entrypointInherited", "nestedSession"];
+
+/// TS 0.3.358 `nP`: `U4` and these `undefined` keys, spread after
+/// `forkedFrom`.
+const NOT_INHERITED_AFTER: [&str; 9] = [
     "teamName",
     "agentName",
-    "sessionKind",
-    "entrypointInherited",
-    "nestedSession",
     "slug",
     "sourceToolAssistantUUID",
     "summarizedTurnPromptUuids",
@@ -1123,13 +1157,169 @@ const NOT_INHERITED: [&str; 12] = [
     "askedToGoOn",
 ];
 
-/// `{...row, ...vY}`.
-fn not_inherited(mut e: Entry) -> Entry {
+/// `{...row, ...keys}` for `isSidechain: false` and `undefined` keys.
+fn not_inherited(mut e: Entry, keys: &[&str]) -> Entry {
     e.insert("isSidechain".into(), false.into());
-    for key in NOT_INHERITED {
-        e.shift_remove(key);
+    for key in keys {
+        e.shift_remove(*key);
     }
     e
+}
+
+/// TS 0.3.358 `jG`: a voice-call row's `origin` references, or the
+/// `spokenOnCall.lineUuids`, renamed.
+fn renamed_voice_call(row: &Entry, ids: &HashMap<String, String>) -> Option<(&'static str, Value)> {
+    let rename = |v: &str| ids.get(v).map_or(v, String::as_str).to_string();
+    let origin = row.get("origin").and_then(Value::as_object);
+    if let Some(origin) = origin.filter(|o| is(o, "kind", "voice-call")) {
+        let mut out = origin.clone();
+        for key in ["requestUuid", "inReplyToUuid"] {
+            if let Some(id) = s(origin, key) {
+                out.insert(key.into(), rename(id).into());
+            }
+        }
+        return Some(("origin", Value::Object(out)));
+    }
+    let spoken = row.get("spokenOnCall").and_then(Value::as_object);
+    let lines: Vec<Value> = spoken
+        .and_then(|o| o.get("lineUuids"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(|id| rename(id).into())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let mut out = spoken.cloned().unwrap_or_default();
+    out.insert("lineUuids".into(), Value::Array(lines));
+    Some(("spokenOnCall", Value::Object(out)))
+}
+
+/// TS 0.3.358 `jJe`: the slash command a message text holds as tags
+/// (`<command-name>`, `<command-args>`, ...), or `None`.
+fn slash_command(text: &str) -> Option<(String, String)> {
+    const TAGS: [&str; 5] = [
+        "command-message",
+        "command-name",
+        "command-args",
+        "skill-format",
+        "command-contents",
+    ];
+    const ARGS_OPEN: &str = "<command-args>";
+    const ARGS_CLOSE: &str = "</command-args>";
+    let skip_space = |at: usize| {
+        at + text[at..]
+            .find(|c: char| !crate::sessions::prompt::is_js_space(c))
+            .unwrap_or(text.len() - at)
+    };
+    let mut tags: Vec<(&str, &str)> = Vec::new();
+    let mut at = skip_space(0);
+    while at < text.len() {
+        let rest = &text[at..];
+        // `<command-args>([\s\S]*)</command-args>\s*$`, sticky.
+        let args = rest.strip_prefix(ARGS_OPEN).and_then(|body| {
+            let close = body.rfind(ARGS_CLOSE)?;
+            let after = &body[close + ARGS_CLOSE.len()..];
+            after
+                .chars()
+                .all(crate::sessions::prompt::is_js_space)
+                .then(|| &body[..close])
+        });
+        let (name, content, next) = if let Some(content) = args {
+            ("command-args", content, text.len())
+        } else {
+            // `<([a-z-]+)>([\s\S]*?)<\/\1>`, sticky.
+            let name_len = rest
+                .strip_prefix('<')?
+                .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))?;
+            let name = &rest[1..1 + name_len];
+            let body = rest[1 + name_len..].strip_prefix('>')?;
+            if name.is_empty() {
+                return None;
+            }
+            let close = format!("</{name}>");
+            let end = body.find(&close)?;
+            let consumed = rest.len() - body.len() + end + close.len();
+            (name, &body[..end], at + consumed)
+        };
+        if !TAGS.contains(&name) || tags.iter().any(|(n, _)| *n == name) {
+            return None;
+        }
+        tags.push((name, content));
+        at = skip_space(next);
+    }
+    let get = |name: &str| tags.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
+    let name = js_trim(get("command-name")?);
+    if name.is_empty() || get("skill-format").unwrap_or("true") != "true" {
+        return None;
+    }
+    Some((
+        name.to_string(),
+        js_trim(get("command-args").unwrap_or("")).to_string(),
+    ))
+}
+
+/// TS 0.3.358 `tP`: the last slash command in a row's message (or the row
+/// itself when it has no `message`) text.
+fn row_command(row: Option<&Row>) -> Option<(String, String)> {
+    let e = &row?.e;
+    let holder = match e.get("message") {
+        None | Some(Value::Null) => Some(e),
+        Some(Value::Object(message)) => Some(message),
+        Some(_) => None,
+    };
+    let texts: Vec<&str> = match holder.and_then(|h| h.get("content")) {
+        Some(Value::String(text)) => vec![text.as_str()],
+        Some(Value::Array(blocks)) => blocks
+            .iter()
+            .filter(|b| prop(Some(b), "type") == Some(&Value::from("text")))
+            .filter_map(|b| prop(Some(b), "text").and_then(Value::as_str))
+            .collect(),
+        _ => Vec::new(),
+    };
+    texts.into_iter().rev().find_map(slash_command)
+}
+
+/// TS 0.3.358 `M4`: when the fork ends at `/compact`'s output, the skills,
+/// command permissions and goal that the compaction restored right after it.
+fn restored_by_compact(mut rows: Vec<Row>, all: &[Row], cut: usize) -> Vec<Row> {
+    let at = |i: usize| all.get(i);
+    if cut == 0 || row_command(at(cut - 1)).is_none_or(|(name, _)| name != "/compact") {
+        return rows;
+    }
+    let attachment_type = |row: Option<&Row>| {
+        prop(row.and_then(|r| r.e.get("attachment")), "type")
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    let mut r = cut + 1;
+    while let Some(row) = at(r) {
+        let kept = is(&row.e, "type", "attachment")
+            || prop(row.e.get("pluginRow"), "name") == Some(&Value::from("state:kept"));
+        let linked = row.parent().and_then(Value::as_str) == at(r - 1).map(Row::uuid);
+        if !(kept && linked) {
+            break;
+        }
+        r += 1;
+    }
+    let next = row_command(at(r)).or_else(|| row_command(at(r + 1)));
+    let goal = next.is_some_and(|(name, args)| name == "/goal" && !args.is_empty())
+        && attachment_type(at(r - 1)).as_deref() == Some("goal_status");
+    let end = if goal { r - 1 } else { r };
+    for row in all.get(cut + 1..end.min(all.len())).unwrap_or_default() {
+        let restored = matches!(
+            attachment_type(Some(row)).as_deref(),
+            Some("invoked_skills" | "command_permissions" | "goal_status")
+        );
+        if restored {
+            let parent = rows.last().map_or(Value::Null, |p| Value::from(p.uuid()));
+            rows.push(row.with_parent(parent));
+        }
+    }
+    rows
 }
 
 fn is_compact_boundary(e: &Entry) -> bool {
@@ -1300,7 +1490,15 @@ fn drop_unreached(e: Vec<Row>) -> std::result::Result<Vec<Row>, chain::Thrown> {
     let Some(t) = e.last() else {
         return Ok(e);
     };
-    let n: Vec<Entry> = e.iter().map(|p| not_inherited(p.seen())).collect();
+    let n: Vec<Entry> = e
+        .iter()
+        .map(|p| {
+            not_inherited(
+                not_inherited(p.seen(), &NOT_INHERITED),
+                &NOT_INHERITED_AFTER,
+            )
+        })
+        .collect();
     let mut probe = obj(json!({"type": "system", "uuid": new_uuid(), "parentUuid": t.uuid()}));
     for key in ["sessionId", "timestamp"] {
         if let Some(v) = t.e.get(key) {
@@ -1386,7 +1584,7 @@ fn row_fields(kind: &str) -> &'static [&'static str] {
         "attachment_answer" => &["rowUuid"],
         "blocked_prompts_withdrawn" => &["prompts", "rest"],
         "deferred_tools_record" => &["nameOnlyAnnouncements"],
-        "message_sent_at" | "prompt_as_file" => &["promptUuid"],
+        "opened_file_in_ide" | "message_sent_at" | "prompt_as_file" => &["promptUuid"],
         _ => &[],
     }
 }
@@ -1573,6 +1771,7 @@ pub(crate) fn build_fork_entries(
                 "forkSession: upToMessageId not found in session",
             )
         })?;
+        let all = rows.clone();
         let rest = rows.split_off(cut + 1);
         let anchor_uuid = rows[cut].uuid().to_string();
         rows = drop_unreached(drop_preserved_at(
@@ -1602,6 +1801,7 @@ pub(crate) fn build_fork_entries(
                 rows.push(w.with_parent(k));
             }
         }
+        rows = restored_by_compact(rows, &all, cut);
     }
 
     let mut ids: HashMap<String, String> = HashMap::new();
@@ -1722,15 +1922,31 @@ pub(crate) fn build_fork_entries(
                     .map_or(Value::Null, |id| id.as_str().into()),
             ),
         };
+        // TS 0.3.358 `F4`: `{...qJe(row), ...nP, ...renamed refs, uuid,
+        // parentUuid, logicalParentUuid, timestamp}`.
         let mut out = original.clone();
         if is(original, "type", "system") && is(original, "subtype", "model_refusal_fallback") {
             out.insert("neutralizedByFork".into(), true.into());
         }
+        let mut out = not_inherited(out, &NOT_INHERITED);
+        out.insert("sessionId".into(), p.clone().into());
+        match request_session(original) {
+            Some(v) => out.insert("requestSessionId".into(), v),
+            None => out.shift_remove("requestSessionId"),
+        };
+        out.insert(
+            "forkedFrom".into(),
+            json!({"sessionId": session_id, "messageUuid": row.uuid()}),
+        );
+        let mut out = not_inherited(out, &NOT_INHERITED_AFTER);
         if let Some(attachment) = renamed_attachment(original, &ids) {
             out.insert("attachment".into(), attachment);
         }
         if let Some(meta) = renamed_compact_metadata(original, &written_ids) {
             out.insert("compactMetadata".into(), meta);
+        }
+        if let Some((key, value)) = renamed_voice_call(original, &ids) {
+            out.insert(key.into(), value);
         }
         if let Some(source_id) = queued_field(original, "source_uuid").and_then(|id| ids.get(id)) {
             let source_id = Value::from(source_id.as_str());
@@ -1758,20 +1974,10 @@ pub(crate) fn build_fork_entries(
             Some(v) => out.insert("logicalParentUuid".into(), v),
             None => out.shift_remove("logicalParentUuid"),
         };
-        out.insert("sessionId".into(), p.clone().into());
         match timestamp {
             Some(v) => out.insert("timestamp".into(), v),
             None => out.shift_remove("timestamp"),
         };
-        let mut out = not_inherited(out);
-        match request_session(original) {
-            Some(v) => out.insert("requestSessionId".into(), v),
-            None => out.shift_remove("requestSessionId"),
-        };
-        out.insert(
-            "forkedFrom".into(),
-            json!({"sessionId": session_id, "messageUuid": row.uuid()}),
-        );
         g.push(out);
     }
 
@@ -1827,6 +2033,20 @@ pub(crate) fn build_fork_entries(
         g.push(obj(
             json!({"type": "relocated", "sessionId": p, "relocatedCwd": cwd}),
         ));
+    }
+    // TS 0.3.358 `B4`: `{...row, sessionId, afterUuid}` with the new id.
+    for mode in &source.memory_modes {
+        let mut line = mode.clone();
+        line.insert("sessionId".into(), p.clone().into());
+        let after = mode.get("afterUuid");
+        match after.and_then(Value::as_str).and_then(|id| ids.get(id)) {
+            Some(id) => line.insert("afterUuid".into(), id.as_str().into()),
+            None => match after {
+                Some(v) => line.insert("afterUuid".into(), v.clone()),
+                None => line.shift_remove("afterUuid"),
+            },
+        };
+        g.push(line);
     }
     let fork_title = match title.map(js_trim).filter(|t| !t.is_empty()) {
         Some(title) => title.to_string(),

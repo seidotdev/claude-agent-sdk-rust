@@ -3,7 +3,9 @@
 //! `zo` in the 0.3.350 bundle).
 
 use super::managed::parse_managed_document;
-use super::settings::{env_flag, is_missing, merge, read_settings_file, FileRead, JsonMap};
+use super::settings::{
+    asks_to_merge, env_flag, is_missing, merge, read_settings_file, FileRead, JsonMap,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -735,7 +737,7 @@ fn is_true(map: &JsonMap, keys: &[&str]) -> bool {
 }
 
 /// A truthy JS value (TS `if (c.x)`).
-fn truthy(value: Option<&Value>) -> bool {
+pub(super) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(Value::String(s)) => !s.is_empty(),
@@ -1302,7 +1304,11 @@ fn merge_admin(target: &mut JsonMap, source: &JsonMap) {
                 {
                     old.extend(new.clone());
                 } else {
+                    let ask = asks_to_merge(key, old, new);
                     merge_admin(old, new);
+                    if let Some(ask) = ask {
+                        old.insert("ask".into(), ask);
+                    }
                 }
             }
             _ => {

@@ -42,7 +42,7 @@ if (!dir) {
 const baselineUrl = new URL("./ported_sources.json", import.meta.url);
 const baseline = JSON.parse(readFileSync(baselineUrl, "utf8"));
 
-const modules = loadModules(dir);
+const modules = loadModules(dir, { lazyInits: true });
 const decls = [];
 const byName = new Map(); // "file:name" -> declaration
 for (const mod of modules.values())
@@ -95,6 +95,9 @@ function find({ anchor, module }) {
   let found = decls.filter((d) => inModule(d) && parts.every((a) => (typeof a === "string" ? d.source.includes(a) : refs(d).has(a))));
   const exact = found.filter((d) => parts.includes(d.source));
   if (exact.length) found = exact;
+  // A lazy init block holds the constants it sets: the innermost match wins.
+  const holds = (d, e) => d !== e && d.mod === e.mod && d.node.start <= e.node.start && e.node.end <= d.node.end;
+  found = found.filter((d) => !found.some((e) => holds(d, e)));
   return [...new Map(found.map((d) => [d.fingerprint, d])).values()];
 }
 function target(label) {
@@ -110,7 +113,7 @@ function target(label) {
 let oldFingerprints;
 if (against) {
   oldFingerprints = new Set();
-  for (const mod of loadModules(against).values())
+  for (const mod of loadModules(against, { lazyInits: true }).values())
     for (const [, node] of mod.decls) {
       if (!node) continue;
       const locals = bindings(node);

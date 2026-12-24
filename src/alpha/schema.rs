@@ -946,6 +946,12 @@ fn refine(node: &Value, value: Option<&Value>) -> bool {
                 .all(|k| matches!(get(k), None | Some(Value::Null)))
         }
         "permission-rule" => permission_rule_is_valid(text, arg(node, "c0").as_str()),
+        // TS `jd`: `yesCovers` needs `access` or `path` beside it.
+        "yes-covers-needs-access-or-path" => {
+            !super::policy::truthy(get("yesCovers"))
+                || super::policy::truthy(get("access"))
+                || super::policy::truthy(get("path"))
+        }
         "pricing-cache-write-pair" => {
             let some = |k: &str| get(k).is_some_and(|v| !v.is_null());
             (some("cacheWrite5m") || some("cacheWrite"))
@@ -1729,8 +1735,9 @@ fn normalize_sandbox_on(doc: &mut JsonMap, macos: bool) {
     doc.insert("sandbox".into(), Value::Object(normalized));
 }
 
-/// TS `Md`.
+/// TS `Md` (0.3.358 `Kd`): [`ask_rules`] first, then [`split_rules`].
 fn normalize_rules(sandbox: &JsonMap) -> JsonMap {
+    let sandbox = &ask_rules(sandbox);
     let mut out = split_rules(sandbox);
     if let Some(Value::Object(files)) = out.get_mut("filesystem") {
         let deny = sandbox
@@ -1768,6 +1775,145 @@ fn normalize_rules(sandbox: &JsonMap) -> JsonMap {
         }
     }
     out
+}
+
+/// TS 0.3.358 `ka`: a valid `filesystem.ask` entry, a path or `{path,
+/// access?: "write", reason?, yesLasts?: "session"}` with no other key.
+fn valid_ask_entry(entry: &Value) -> bool {
+    match entry {
+        Value::String(_) => true,
+        Value::Object(map) => {
+            map.keys()
+                .all(|k| matches!(k.as_str(), "path" | "access" | "reason" | "yesLasts"))
+                && map.get("path").and_then(string_list).is_some()
+                && map.get("access").is_none_or(|a| a == "write")
+                && map.get("reason").is_none_or(Value::is_string)
+                && map.get("yesLasts").is_none_or(|y| y == "session")
+        }
+        _ => false,
+    }
+}
+
+/// TS `Vd`: the strings of `[value].flat(Infinity)`.
+fn deep_strings(value: Option<&Value>, out: &mut Vec<Value>) {
+    match value {
+        Some(Value::Array(items)) => items.iter().for_each(|v| deep_strings(Some(v), out)),
+        Some(v @ Value::String(_)) => out.push(v.clone()),
+        _ => {}
+    }
+}
+
+/// TS 0.3.358 `Zf`: the paths an unreadable `filesystem.ask` entry still
+/// names (strings, and object keys holding `/` or `~`).
+fn unreadable_ask_paths(entry: &Value, out: &mut Vec<Value>) {
+    match entry {
+        Value::Object(map) => {
+            for (key, value) in map
+                .iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "access" | "reason" | "yesLasts"))
+            {
+                if key.contains(['/', '~']) {
+                    out.push(Value::String(key.clone()));
+                }
+                unreadable_ask_paths(value, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| unreadable_ask_paths(v, out)),
+        other => deep_strings(Some(other), out),
+    }
+}
+
+/// TS 0.3.358 `PC`: `filesystem.ask` rules. Every path they name is also
+/// denied (a prompt opens it); one an unreadable entry names stays closed
+/// with no prompt, and an unreadable entry that names no path drops the
+/// file's `allow`, `allowRead` and `allowWrite`. `ask` keeps the readable
+/// entries, one per path, whose path is not otherwise denied.
+fn ask_rules(sandbox: &JsonMap) -> JsonMap {
+    let Some(Value::Object(files)) = sandbox.get("filesystem") else {
+        return sandbox.clone();
+    };
+    let Some(ask) = files.get("ask") else {
+        return sandbox.clone();
+    };
+    let entries = match ask {
+        Value::Array(items) => items.clone(),
+        other => vec![other.clone()],
+    };
+    let (valid, invalid): (Vec<&Value>, Vec<&Value>) =
+        entries.iter().partition(|e| valid_ask_entry(e));
+    let mut closed = Vec::new();
+    let mut names_no_path = false;
+    for entry in &invalid {
+        let before = closed.len();
+        unreadable_ask_paths(entry, &mut closed);
+        names_no_path |= closed.len() == before;
+    }
+    let only_files: JsonMap = [("filesystem".to_string(), Value::Object(files.clone()))]
+        .into_iter()
+        .collect();
+    let split = split_rules(&only_files);
+    let split_files = split.get("filesystem");
+    let mut denied = closed.clone();
+    deep_strings(split_files.and_then(|f| f.get("denyRead")), &mut denied);
+    deep_strings(split_files.and_then(|f| f.get("denyWrite")), &mut denied);
+    // TS `Yd`: one entry per path.
+    let per_path: Vec<JsonMap> = valid
+        .iter()
+        .flat_map(|entry| match entry {
+            Value::Object(map) => {
+                let paths = match &map["path"] {
+                    Value::Array(items) => items.clone(),
+                    one => vec![one.clone()],
+                };
+                paths
+                    .into_iter()
+                    .map(|path| {
+                        // zod rebuilds the object in schema key order.
+                        let mut one = JsonMap::new();
+                        one.insert("path".into(), path);
+                        for key in ["access", "reason", "yesLasts"] {
+                            if let Some(value) = map.get(key) {
+                                one.insert(key.into(), value.clone());
+                            }
+                        }
+                        one
+                    })
+                    .collect::<Vec<_>>()
+            }
+            path => vec![[("path".to_string(), (*path).clone())]
+                .into_iter()
+                .collect()],
+        })
+        .collect();
+    let mut out = files.clone();
+    if names_no_path {
+        for key in ["allow", "allowRead", "allowWrite"] {
+            out.shift_remove(key);
+        }
+    }
+    let kept: Vec<Value> = per_path
+        .iter()
+        .filter(|e| !denied.contains(&e["path"]))
+        .cloned()
+        .map(Value::Object)
+        .collect();
+    out.insert("ask".into(), Value::Array(kept));
+    let mut deny = match files.get("deny") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items.clone(),
+        Some(other) => vec![other.clone()],
+    };
+    deny.extend(closed);
+    deny.extend(per_path.iter().map(|e| match e.get("access") {
+        Some(access) if super::policy::truthy(Some(access)) => {
+            json!({"path": e["path"], "access": access})
+        }
+        _ => e["path"].clone(),
+    }));
+    out.insert("deny".into(), Value::Array(deny));
+    let mut sandbox = sandbox.clone();
+    sandbox.insert("filesystem".into(), Value::Object(out));
+    sandbox
 }
 
 /// TS `Ca`: whole-domain network denies move to `deniedDomains`; plain
@@ -1950,11 +2096,18 @@ fn whole_site_hosts(rule: &Value) -> Vec<String> {
     }
 }
 
-/// TS `Ud`: the patterns that deny `host` outside macOS, where a `*`
-/// counts only at the start of a name.
+/// TS `Ud` (0.3.358 `Jd`): the patterns that deny `host` outside macOS,
+/// where a `*` counts only at the start of a name.
 fn deny_patterns(host: &str) -> Vec<String> {
-    let host = host.strip_suffix(":*").unwrap_or(host);
+    // `/(?<=^[^:]*|\]):\*$/`: an any-port suffix, but not after another colon.
+    let host = match host.strip_suffix(":*") {
+        Some(name) if !name.contains(':') || name.ends_with(']') => name,
+        _ => host,
+    };
     let host = host.trim_end_matches(['.', ':']);
+    if denies_everything(host) {
+        return vec!["*".into()];
+    }
     let host = match host.rfind('*') {
         Some(star) => {
             let rest = &host[star + 1..];
@@ -1974,6 +2127,23 @@ fn deny_patterns(host: &str) -> Vec<String> {
         }
         _ => vec![host],
     }
+}
+
+/// TS 0.3.358 `Jd`'s `/\*[^.]*:(?!\d+$)|:.*\*|\*[.\d]*\d(?::\d+)?$/`: a
+/// star the sandbox cannot place within one name, so it denies every host.
+fn denies_everything(host: &str) -> bool {
+    static REST: OnceLock<regex::Regex> = OnceLock::new();
+    let rest =
+        REST.get_or_init(|| regex::Regex::new(r":.*\*|\*[.\d]*\d(?::\d+)?$").expect("regex"));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    // `\*[^.]*:(?!\d+$)`, by hand: the `regex` crate has no lookahead.
+    let star_then_colon = host.match_indices('*').any(|(star, _)| {
+        let name = &host[star + 1..];
+        let name = &name[..name.find('.').unwrap_or(name.len())];
+        name.match_indices(':')
+            .any(|(colon, _)| !digits(&host[star + 1 + colon + 1..]))
+    });
+    star_then_colon || rest.is_match(host)
 }
 
 // ---- sanitizers (TS `Ws`) --------------------------------------------------
@@ -2503,6 +2673,25 @@ mod tests {
         );
     }
 
+    // Outside macOS `normalize_sandbox` drops network `ask` rules, so only
+    // macOS shows how a rule parsed.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_network_ask_rule_with_yes_covers_needs_a_path_or_access() {
+        let doc = |rule: Value| json!({"sandbox": {"network": {"ask": [rule]}}});
+        let with_path = doc(json!({"domain": "a.com", "path": "/b/*", "yesCovers": "/b/*"}));
+        assert_eq!(parse_doc(with_path.clone()), Some(with_path));
+        // Without one, the rule fails and its catch holds the whole site.
+        assert_eq!(
+            parse_doc(doc(json!({"domain": "a.com", "yesCovers": "/b/*"}))),
+            Some(doc(json!({
+                "domain": ["a.com"],
+                "reason": "A network rule in settings can't be read, so it holds the whole site",
+                "yesLasts": "request"
+            })))
+        );
+    }
+
     #[test]
     fn unknown_keys_pass_at_the_top_and_strip_where_zod_strips() {
         assert_eq!(
@@ -2688,6 +2877,59 @@ mod tests {
                 "network": {"deniedDomains": ["z.com", "a.com", "*.c.com", "*.e.com"]},
                 "filesystem": files,
             }})
+        );
+    }
+
+    #[test]
+    fn deny_patterns_match_ts() {
+        // Expected values from TS 0.3.358 `Jd`.
+        for (host, want) in [
+            ("a.com:*", vec!["a.com"]),
+            ("a:b:*", vec!["*"]),
+            ("[::1]:*", vec!["[::1]"]),
+            ("d*.e.com", vec!["*.e.com"]),
+            ("*:8080", vec!["*:8080"]),
+            ("*:x", vec!["*"]),
+            ("*a:b.c", vec!["*"]),
+            ("a:*.com", vec!["*"]),
+            ("*.1.2:80", vec!["*"]),
+            ("x*.com:443", vec!["*.com:443"]),
+            ("..a.com.", vec!["a.com", "*.a.com"]),
+            (":*", vec!["*"]),
+        ] {
+            assert_eq!(deny_patterns(host), want, "{host}");
+        }
+    }
+
+    #[test]
+    fn sandbox_ask_paths_are_denied_until_a_prompt_opens_them() {
+        let normalized = |files: Value| {
+            let mut doc = json!({"sandbox": {"filesystem": files}})
+                .as_object()
+                .cloned()
+                .unwrap();
+            normalize_sandbox_on(&mut doc, true);
+            doc["sandbox"]["filesystem"].clone()
+        };
+        // Expected values traced by hand through TS 0.3.358 `PC`, `hi` and `Kd`.
+        assert_eq!(
+            normalized(json!({
+                "allowRead": ["/home"],
+                "deny": ["/r"],
+                "ask": ["/a", {"yesLasts": "session", "path": ["/b", "/r"], "access": "write"}, {"/c/d": 1}],
+            })),
+            json!({
+                "allowRead": ["/home"],
+                "ask": [{"path": "/a"}, {"path": "/b", "access": "write", "yesLasts": "session"}],
+                "denyRead": ["/r", "/c/d", "/a"],
+                "denyWrite": ["/r", "/c/d", "/a", "/b"],
+                "deny": ["/r", "/c/d", "/a"],
+            })
+        );
+        // An unreadable entry that names no path drops every allow.
+        assert_eq!(
+            normalized(json!({"allow": ["/w"], "allowRead": ["/h"], "ask": {"x": 1}})),
+            json!({"ask": []})
         );
     }
 

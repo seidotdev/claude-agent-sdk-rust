@@ -1,5 +1,5 @@
 {
- "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.353",
+ "generatedFrom": "@anthropic-ai/claude-agent-sdk 0.3.358",
  "restrictive": [
   {
    "path": [
@@ -1478,6 +1478,10 @@
   },
   "network.deny": {
    "from": "project"
+  },
+  "filesystem.ask": {
+   "from": "project",
+   "besideProjectFilter": "flag"
   },
   "filesystem.deny": {
    "from": "project",
@@ -10139,58 +10143,11 @@
               ]
              },
              {
-              "t": "object",
-              "shape": {
-               "domain": {
-                "t": "union",
-                "options": [
-                 {
-                  "t": "string",
-                  "checks": [
-                   [
-                    "regex",
-                    {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
-                     "flags": ""
-                    }
-                   ]
-                  ]
-                 },
-                 {
-                  "t": "array",
-                  "items": {
-                   "t": "string",
-                   "checks": [
-                    [
-                     "regex",
-                     {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
-                      "flags": ""
-                     }
-                    ]
-                   ]
-                  },
-                  "checks": [
-                   [
-                    "min",
-                    1
-                   ]
-                  ]
-                 }
-                ]
-               },
-               "access": {
-                "t": "optional",
-                "inner": {
-                 "t": "literal",
-                 "values": [
-                  "write"
-                 ]
-                }
-               },
-               "path": {
-                "t": "optional",
-                "inner": {
+              "t": "check",
+              "inner": {
+               "t": "object",
+               "shape": {
+                "domain": {
                  "t": "union",
                  "options": [
                   {
@@ -10199,7 +10156,7 @@
                     [
                      "regex",
                      {
-                      "source": "^\\/[^?#]*$",
+                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                       "flags": ""
                      }
                     ]
@@ -10213,7 +10170,7 @@
                      [
                       "regex",
                       {
-                       "source": "^\\/[^?#]*$",
+                       "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                        "flags": ""
                       }
                      ]
@@ -10227,25 +10184,19 @@
                    ]
                   }
                  ]
-                }
-               },
-               "when": {
-                "t": "optional",
-                "inner": {
-                 "t": "string",
-                 "checks": [
-                  [
-                   "min",
-                   1
+                },
+                "access": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "literal",
+                  "values": [
+                   "write"
                   ]
-                 ]
-                }
-               },
-               "unless": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
+                 }
+                },
+                "path": {
+                 "t": "optional",
+                 "inner": {
                   "t": "union",
                   "options": [
                    {
@@ -10261,28 +10212,69 @@
                     ]
                    },
                    {
-                    "t": "object",
-                    "shape": {
-                     "domain": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "union",
-                       "options": [
-                        {
-                         "t": "string",
-                         "checks": [
-                          [
-                           "regex",
-                           {
-                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
-                            "flags": ""
-                           }
-                          ]
-                         ]
-                        },
-                        {
-                         "t": "array",
-                         "items": {
+                    "t": "array",
+                    "items": {
+                     "t": "string",
+                     "checks": [
+                      [
+                       "regex",
+                       {
+                        "source": "^\\/[^?#]*$",
+                        "flags": ""
+                       }
+                      ]
+                     ]
+                    },
+                    "checks": [
+                     [
+                      "min",
+                      1
+                     ]
+                    ]
+                   }
+                  ]
+                 }
+                },
+                "when": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "string",
+                  "checks": [
+                   [
+                    "min",
+                    1
+                   ]
+                  ]
+                 }
+                },
+                "unless": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "array",
+                  "items": {
+                   "t": "union",
+                   "options": [
+                    {
+                     "t": "string",
+                     "checks": [
+                      [
+                       "regex",
+                       {
+                        "source": "^\\/[^?#]*$",
+                        "flags": ""
+                       }
+                      ]
+                     ]
+                    },
+                    {
+                     "t": "object",
+                     "shape": {
+                      "domain": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "union",
+                        "options": [
+                         {
                           "t": "string",
                           "checks": [
                            [
@@ -10294,36 +10286,36 @@
                            ]
                           ]
                          },
-                         "checks": [
-                          [
-                           "min",
-                           1
+                         {
+                          "t": "array",
+                          "items": {
+                           "t": "string",
+                           "checks": [
+                            [
+                             "regex",
+                             {
+                              "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
+                              "flags": ""
+                             }
+                            ]
+                           ]
+                          },
+                          "checks": [
+                           [
+                            "min",
+                            1
+                           ]
                           ]
-                         ]
-                        }
-                       ]
-                      }
-                     },
-                     "path": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "union",
-                       "options": [
-                        {
-                         "t": "string",
-                         "checks": [
-                          [
-                           "regex",
-                           {
-                            "source": "^\\/[^?#]*$",
-                            "flags": ""
-                           }
-                          ]
-                         ]
-                        },
-                        {
-                         "t": "array",
-                         "items": {
+                         }
+                        ]
+                       }
+                      },
+                      "path": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "union",
+                        "options": [
+                         {
                           "t": "string",
                           "checks": [
                            [
@@ -10335,62 +10327,119 @@
                            ]
                           ]
                          },
-                         "checks": [
-                          [
-                           "min",
-                           1
+                         {
+                          "t": "array",
+                          "items": {
+                           "t": "string",
+                           "checks": [
+                            [
+                             "regex",
+                             {
+                              "source": "^\\/[^?#]*$",
+                              "flags": ""
+                             }
+                            ]
+                           ]
+                          },
+                          "checks": [
+                           [
+                            "min",
+                            1
+                           ]
                           ]
-                         ]
-                        }
-                       ]
-                      }
-                     },
-                     "when": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "string",
-                       "checks": [
-                        [
-                         "min",
-                         1
+                         }
                         ]
-                       ]
-                      }
-                     },
-                     "mutations": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "array",
-                       "items": {
-                        "t": "string"
+                       }
+                      },
+                      "when": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "string",
+                        "checks": [
+                         [
+                          "min",
+                          1
+                         ]
+                        ]
+                       }
+                      },
+                      "mutations": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "array",
+                        "items": {
+                         "t": "string"
+                        }
                        }
                       }
-                     }
+                     },
+                     "mode": "strict"
+                    }
+                   ]
+                  }
+                 }
+                },
+                "reason": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "string"
+                 }
+                },
+                "yesLasts": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "enum",
+                  "values": [
+                   "request",
+                   "session"
+                  ]
+                 }
+                },
+                "yesCovers": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "union",
+                  "options": [
+                   {
+                    "t": "string",
+                    "checks": [
+                     [
+                      "regex",
+                      {
+                       "source": "^(\\/(\\*|[^/?#*[]*))+$",
+                       "flags": ""
+                      }
+                     ]
+                    ]
+                   },
+                   {
+                    "t": "array",
+                    "items": {
+                     "t": "string",
+                     "checks": [
+                      [
+                       "regex",
+                       {
+                        "source": "^(\\/(\\*|[^/?#*[]*))+$",
+                        "flags": ""
+                       }
+                      ]
+                     ]
                     },
-                    "mode": "strict"
+                    "checks": [
+                     [
+                      "min",
+                      1
+                     ]
+                    ]
                    }
                   ]
                  }
                 }
                },
-               "reason": {
-                "t": "optional",
-                "inner": {
-                 "t": "string"
-                }
-               },
-               "yesLasts": {
-                "t": "optional",
-                "inner": {
-                 "t": "enum",
-                 "values": [
-                  "request",
-                  "session"
-                 ]
-                }
-               }
+               "mode": "strict"
               },
-              "mode": "strict"
+              "fn": "yes-covers-needs-access-or-path"
              }
             ]
            }
@@ -10423,58 +10472,11 @@
               ]
              },
              {
-              "t": "object",
-              "shape": {
-               "domain": {
-                "t": "union",
-                "options": [
-                 {
-                  "t": "string",
-                  "checks": [
-                   [
-                    "regex",
-                    {
-                     "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
-                     "flags": ""
-                    }
-                   ]
-                  ]
-                 },
-                 {
-                  "t": "array",
-                  "items": {
-                   "t": "string",
-                   "checks": [
-                    [
-                     "regex",
-                     {
-                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
-                      "flags": ""
-                     }
-                    ]
-                   ]
-                  },
-                  "checks": [
-                   [
-                    "min",
-                    1
-                   ]
-                  ]
-                 }
-                ]
-               },
-               "access": {
-                "t": "optional",
-                "inner": {
-                 "t": "literal",
-                 "values": [
-                  "write"
-                 ]
-                }
-               },
-               "path": {
-                "t": "optional",
-                "inner": {
+              "t": "check",
+              "inner": {
+               "t": "object",
+               "shape": {
+                "domain": {
                  "t": "union",
                  "options": [
                   {
@@ -10483,7 +10485,7 @@
                     [
                      "regex",
                      {
-                      "source": "^\\/[^?#]*$",
+                      "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                       "flags": ""
                      }
                     ]
@@ -10497,7 +10499,7 @@
                      [
                       "regex",
                       {
-                       "source": "^\\/[^?#]*$",
+                       "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
                        "flags": ""
                       }
                      ]
@@ -10511,25 +10513,19 @@
                    ]
                   }
                  ]
-                }
-               },
-               "when": {
-                "t": "optional",
-                "inner": {
-                 "t": "string",
-                 "checks": [
-                  [
-                   "min",
-                   1
+                },
+                "access": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "literal",
+                  "values": [
+                   "write"
                   ]
-                 ]
-                }
-               },
-               "unless": {
-                "t": "optional",
-                "inner": {
-                 "t": "array",
-                 "items": {
+                 }
+                },
+                "path": {
+                 "t": "optional",
+                 "inner": {
                   "t": "union",
                   "options": [
                    {
@@ -10545,28 +10541,69 @@
                     ]
                    },
                    {
-                    "t": "object",
-                    "shape": {
-                     "domain": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "union",
-                       "options": [
-                        {
-                         "t": "string",
-                         "checks": [
-                          [
-                           "regex",
-                           {
-                            "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
-                            "flags": ""
-                           }
-                          ]
-                         ]
-                        },
-                        {
-                         "t": "array",
-                         "items": {
+                    "t": "array",
+                    "items": {
+                     "t": "string",
+                     "checks": [
+                      [
+                       "regex",
+                       {
+                        "source": "^\\/[^?#]*$",
+                        "flags": ""
+                       }
+                      ]
+                     ]
+                    },
+                    "checks": [
+                     [
+                      "min",
+                      1
+                     ]
+                    ]
+                   }
+                  ]
+                 }
+                },
+                "when": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "string",
+                  "checks": [
+                   [
+                    "min",
+                    1
+                   ]
+                  ]
+                 }
+                },
+                "unless": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "array",
+                  "items": {
+                   "t": "union",
+                   "options": [
+                    {
+                     "t": "string",
+                     "checks": [
+                      [
+                       "regex",
+                       {
+                        "source": "^\\/[^?#]*$",
+                        "flags": ""
+                       }
+                      ]
+                     ]
+                    },
+                    {
+                     "t": "object",
+                     "shape": {
+                      "domain": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "union",
+                        "options": [
+                         {
                           "t": "string",
                           "checks": [
                            [
@@ -10578,36 +10615,36 @@
                            ]
                           ]
                          },
-                         "checks": [
-                          [
-                           "min",
-                           1
+                         {
+                          "t": "array",
+                          "items": {
+                           "t": "string",
+                           "checks": [
+                            [
+                             "regex",
+                             {
+                              "source": "^[\\w.*:[\\]-]*[\\w.*\\]-]$",
+                              "flags": ""
+                             }
+                            ]
+                           ]
+                          },
+                          "checks": [
+                           [
+                            "min",
+                            1
+                           ]
                           ]
-                         ]
-                        }
-                       ]
-                      }
-                     },
-                     "path": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "union",
-                       "options": [
-                        {
-                         "t": "string",
-                         "checks": [
-                          [
-                           "regex",
-                           {
-                            "source": "^\\/[^?#]*$",
-                            "flags": ""
-                           }
-                          ]
-                         ]
-                        },
-                        {
-                         "t": "array",
-                         "items": {
+                         }
+                        ]
+                       }
+                      },
+                      "path": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "union",
+                        "options": [
+                         {
                           "t": "string",
                           "checks": [
                            [
@@ -10619,62 +10656,119 @@
                            ]
                           ]
                          },
-                         "checks": [
-                          [
-                           "min",
-                           1
+                         {
+                          "t": "array",
+                          "items": {
+                           "t": "string",
+                           "checks": [
+                            [
+                             "regex",
+                             {
+                              "source": "^\\/[^?#]*$",
+                              "flags": ""
+                             }
+                            ]
+                           ]
+                          },
+                          "checks": [
+                           [
+                            "min",
+                            1
+                           ]
                           ]
-                         ]
-                        }
-                       ]
-                      }
-                     },
-                     "when": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "string",
-                       "checks": [
-                        [
-                         "min",
-                         1
+                         }
                         ]
-                       ]
-                      }
-                     },
-                     "mutations": {
-                      "t": "optional",
-                      "inner": {
-                       "t": "array",
-                       "items": {
-                        "t": "string"
+                       }
+                      },
+                      "when": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "string",
+                        "checks": [
+                         [
+                          "min",
+                          1
+                         ]
+                        ]
+                       }
+                      },
+                      "mutations": {
+                       "t": "optional",
+                       "inner": {
+                        "t": "array",
+                        "items": {
+                         "t": "string"
+                        }
                        }
                       }
-                     }
+                     },
+                     "mode": "strict"
+                    }
+                   ]
+                  }
+                 }
+                },
+                "reason": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "string"
+                 }
+                },
+                "yesLasts": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "enum",
+                  "values": [
+                   "request",
+                   "session"
+                  ]
+                 }
+                },
+                "yesCovers": {
+                 "t": "optional",
+                 "inner": {
+                  "t": "union",
+                  "options": [
+                   {
+                    "t": "string",
+                    "checks": [
+                     [
+                      "regex",
+                      {
+                       "source": "^(\\/(\\*|[^/?#*[]*))+$",
+                       "flags": ""
+                      }
+                     ]
+                    ]
+                   },
+                   {
+                    "t": "array",
+                    "items": {
+                     "t": "string",
+                     "checks": [
+                      [
+                       "regex",
+                       {
+                        "source": "^(\\/(\\*|[^/?#*[]*))+$",
+                        "flags": ""
+                       }
+                      ]
+                     ]
                     },
-                    "mode": "strict"
+                    "checks": [
+                     [
+                      "min",
+                      1
+                     ]
+                    ]
                    }
                   ]
                  }
                 }
                },
-               "reason": {
-                "t": "optional",
-                "inner": {
-                 "t": "string"
-                }
-               },
-               "yesLasts": {
-                "t": "optional",
-                "inner": {
-                 "t": "enum",
-                 "values": [
-                  "request",
-                  "session"
-                 ]
-                }
-               }
+               "mode": "strict"
               },
-              "mode": "strict"
+              "fn": "yes-covers-needs-access-or-path"
              }
             ]
            }
@@ -10964,6 +11058,70 @@
                 "t": "literal",
                 "values": [
                  "write"
+                ]
+               }
+              }
+             },
+             "mode": "strict"
+            }
+           ]
+          }
+         }
+        },
+        "ask": {
+         "t": "optional",
+         "inner": {
+          "t": "array",
+          "items": {
+           "t": "union",
+           "options": [
+            {
+             "t": "string"
+            },
+            {
+             "t": "object",
+             "shape": {
+              "path": {
+               "t": "union",
+               "options": [
+                {
+                 "t": "string"
+                },
+                {
+                 "t": "array",
+                 "items": {
+                  "t": "string"
+                 },
+                 "checks": [
+                  [
+                   "min",
+                   1
+                  ]
+                 ]
+                }
+               ]
+              },
+              "access": {
+               "t": "optional",
+               "inner": {
+                "t": "literal",
+                "values": [
+                 "write"
+                ]
+               }
+              },
+              "reason": {
+               "t": "optional",
+               "inner": {
+                "t": "string"
+               }
+              },
+              "yesLasts": {
+               "t": "optional",
+               "inner": {
+                "t": "literal",
+                "values": [
+                 "session"
                 ]
                }
               }
@@ -12282,6 +12440,15 @@
       "t": "optional",
       "inner": {
        "t": "boolean"
+      }
+     },
+     "chatTools": {
+      "t": "optional",
+      "inner": {
+       "t": "array",
+       "items": {
+        "t": "string"
+       }
       }
      },
      "allowWithoutSandbox": {

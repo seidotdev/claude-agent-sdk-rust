@@ -10,6 +10,33 @@ semver promise. Before 1.0.0, breaking changes bumped the minor version.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
+Parity with `@anthropic-ai/claude-agent-sdk` 0.3.358 (`TS_SDK_PARITY_VERSION`).
+
+### Added
+
+- `SandboxFilesystemConfig::ask`: paths closed to sandboxed commands until the user
+  allows them. They merge as `allow` and `deny` do, and count as denied reads.
+- `unstable-alpha`: `read_usage_stats` (Claude Code's `/stats` from the local
+  transcripts and saved totals), `copy_transcript_for_fork`, `copy_subagents_for_fork`
+  and `load_remote_control_host` (environment calls, folder offers, work secrets and the
+  sessions watch), as TS 0.3.358.
+
+### Changed
+
+- `fork_session` restores the skills a `/compact` kept when the fork ends at its output,
+  copies memory-mode rows, gives voice-call rows new ids, and writes a missing
+  `timestamp` last, as TS 0.3.358. It also points the `promptUuid` of
+  `opened_file_in_ide` rows at the copied prompt.
+- `list_sessions` and `get_session_info` title a session with only a voice call
+  "Voice call".
+- Prompts in "shown" mode use each `hostText` item's `shown` text.
+- The macOS keychain lookup runs `security` with a clean `PATH` from `/`.
+- `unstable-alpha`: `resolve_settings` validates against the 0.3.358 settings schema,
+  normalizes and merges sandbox `filesystem.ask` across tiers, and reads a network deny
+  with a wildcard port as TS does.
+
 ## [2.0.0] - 2026-12-23
 
 Breaking: the sandbox settings follow the 0.3.353 keys (see Changed).
