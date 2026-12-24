@@ -1212,7 +1212,12 @@ async fn fork_at_compact_output_keeps_restored_skills_and_renames_memory_and_voi
     let fork = fork_session(s, &options, Some(&u(3)), None).await.unwrap();
     let text =
         std::fs::read_to_string(project_dir.join(format!("{}.jsonl", fork.session_id))).unwrap();
-    let from = |n: u32| format!(r#""forkedFrom":{{"sessionId":"{s}","messageUuid":"{}"}}"#, u(n));
+    let from = |n: u32| {
+        format!(
+            r#""forkedFrom":{{"sessionId":"{s}","messageUuid":"{}"}}"#,
+            u(n)
+        )
+    };
     let expected = [
         r#"{"type":"api-request-route","provider":"unrecorded","credential":"unrecorded","sessionId":"<new0>"}"#.to_string(),
         format!(r#"{{"type":"user","uuid":"<new1>","parentUuid":null,"sessionId":"<new0>","timestamp":"{}","message":{{"role":"user","content":"start"}},"origin":{{"kind":"voice-call","inReplyToUuid":"<new2>"}},"isSidechain":false,{}}}"#, at(0), from(1)),

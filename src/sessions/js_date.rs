@@ -54,7 +54,7 @@ fn make_day(year: i32, month: i32, day: i32) -> Option<i64> {
 /// -150064200000 in node v26.15.0 (bundled tz 2026e) and -150067800000 in
 /// bun 1.4.5 (macOS tz 2026f, which moved Brazil's 1965-66 DST ends); this
 /// port gives bun's answer on that host.
-fn local_to_utc(local_ms: i64) -> Option<i64> {
+pub(crate) fn local_to_utc(local_ms: i64) -> Option<i64> {
     // chrono's calendar ends near year ±262,000; the calendar, and so the time
     // zone rules this far from the tz data, repeat every 400 years.
     const FORTY_K_YEARS_MS: i64 = 100 * 146_097 * MS_PER_DAY;

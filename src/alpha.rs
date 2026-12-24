@@ -9,6 +9,7 @@ mod policy;
 mod remote_control;
 mod schema;
 mod settings;
+mod usage_stats;
 mod warm;
 
 pub use fork_copy::{
@@ -28,6 +29,10 @@ pub use settings::{
     filter_escalating_default_mode, resolve_settings, MachinePolicy, ManagedSettingsOverrideReport,
     ProvenanceEntry, ResolveSettingsOptions, ResolvedSettingSource, ResolvedSettings,
     ResolvedSettingsSource,
+};
+pub use usage_stats::{
+    read_usage_stats, DailyActivity, DailyModelTokens, LongestSession, RecentDay, RecentUsage,
+    UsageStats, UsageStatsOptions, UsageStatsTokens, UsageStreaks,
 };
 pub(crate) use warm::StartupHooks;
 pub use warm::{
