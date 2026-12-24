@@ -127,7 +127,8 @@ fn effective_allowed_tools(options: &TransportOptions) -> Result<Vec<String>> {
 }
 
 /// TS `hft`: sandbox lists appended (deduplicated) to the settings' own.
-const SANDBOX_CONCAT_PATHS: [&str; 8] = [
+const SANDBOX_CONCAT_PATHS: [&str; 9] = [
+    "filesystem.ask",
     "filesystem.deny",
     "filesystem.denyRead",
     "filesystem.denyWrite",
@@ -385,7 +386,15 @@ fn sandbox_settings(settings: Option<&str>, sandbox: &Map<String, Value>) -> Res
         }
     }
     let mut denied = flat_one(prop(t_filesystem, "denyRead"));
-    for entry in flat_one(prop(t_filesystem, "deny")) {
+    // TS `[deny ?? [], ask ?? []].flat(2)`.
+    let rules = ["deny", "ask"]
+        .into_iter()
+        .flat_map(|key| flat_one(prop(t_filesystem, key)))
+        .flat_map(|item| match item {
+            Value::Array(inner) => inner,
+            other => vec![other],
+        });
+    for entry in rules {
         match entry {
             Value::String(_) => denied.push(entry),
             Value::Null => {

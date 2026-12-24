@@ -309,6 +309,15 @@ fn sandbox_merge_matches_ts() {
         ),
         r#"{"2":0,"sandbox":{"filesystem":{"denyRead":["/x"],"allowRead":["/etc",3],"allowWrite":["/o"],"deny":[{"path":["/TMP/A/**"]},{"path":"/etc","access":"write"}]},"network":{"deniedDomains":["z.com","y.com"],"ask":["q.com","r.com"],"allowedDomains":["o.com"]},"ripgrep":{"command":"rg2"},"enabled":true,"failIfUnavailable":true}}"#
     );
+    // 0.3.358: `filesystem.ask` paths filter `allowRead` like `deny`, and the
+    // two `ask` lists are concatenated.
+    assert_eq!(
+        merged(
+            r#"{"sandbox":{"filesystem":{"allowRead":["/tmp/a/b","/etc"],"ask":["/s"]}}}"#,
+            serde_json::json!({"filesystem": {"ask": ["/tmp/a"]}})
+        ),
+        r#"{"sandbox":{"filesystem":{"allowRead":["/etc"],"ask":["/s","/tmp/a"]}}}"#
+    );
     // `limits: "all"` restricts files; a restricting option without `limits`
     // drops the settings' `limits: "network"`.
     assert_eq!(

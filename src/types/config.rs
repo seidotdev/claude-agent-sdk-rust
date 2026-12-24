@@ -49,8 +49,8 @@ pub struct SandboxNetworkConfig {
     pub covers: Option<SandboxNetworkCovers>,
     /// Request rules. Each entry is a domain written as in `allowed_domains`,
     /// or an object `{domain, path?, access?}` (`ask` and `deny` also take
-    /// `when?`, `unless?`, `reason?`, `yesLasts?`), passed through as TS
-    /// declares it.
+    /// `when?`, `unless?`, `reason?`, `yesLasts?`, `yesCovers?`), passed
+    /// through as TS declares it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<serde_json::Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,6 +107,11 @@ pub struct SandboxFilesystemConfig {
     /// `{"path": …, "access": "write"}`, which leaves reads alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deny: Option<Vec<serde_json::Value>>,
+    /// Paths closed to sandboxed commands until the user allows them on a
+    /// prompt: a path or `{"path": …, "access"?: "write", "reason"?: …,
+    /// "yesLasts"?: "session"}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Vec<serde_json::Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled: Option<bool>,
 }

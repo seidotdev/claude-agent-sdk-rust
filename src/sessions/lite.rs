@@ -516,7 +516,17 @@ pub(crate) fn parse_session_info_from_lite(
         .or_else(|| non_empty(last_line_value(tail, "summary", None, false)))
         .or_else(|| first_prompt.clone())
         .or_else(|| non_empty(Some(attachment_summary(head).to_string())))
-        .or_else(|| non_empty(Some(cross_session_summary(head))))?;
+        .or_else(|| non_empty(Some(cross_session_summary(head))))
+        // 0.3.358: a session of voice-call turns only.
+        .or_else(|| {
+            [head, tail]
+                .iter()
+                .any(|text| {
+                    text.contains(r#""subtype":"voice_call_talk""#)
+                        || text.contains(r#""subtype": "voice_call_talk""#)
+                })
+                .then(|| "Voice call".to_string())
+        })?;
 
     let git_branch = non_empty(last_string_field(tail, "gitBranch"))
         .or_else(|| non_empty(first_string_field(head, "gitBranch")));
@@ -718,5 +728,14 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_session_of_voice_call_turns_is_titled_voice_call() {
+        let jsonl = r#"{"type":"system","subtype":"voice_call_talk","timestamp":"2026-12-01T00:00:00Z"}"#;
+        let info = parse_session_info_from_lite("s", &jsonl_to_lite(jsonl, 0), None, None).unwrap();
+        assert_eq!(info.summary, "Voice call");
+        let other = jsonl.replace("voice_call_talk", "other");
+        assert!(parse_session_info_from_lite("s", &jsonl_to_lite(&other, 0), None, None).is_none());
     }
 }

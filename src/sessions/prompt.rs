@@ -99,8 +99,13 @@ pub(crate) fn prompt_text(
         }
         _ => Vec::new(),
     };
+    let host_text = entry.get("hostText");
     for (index, &text) in texts.iter().enumerate() {
-        let joined = unwrap_pasted(text).replace('\n', " ");
+        let shown = match mode {
+            PromptMode::Shown => with_host_text(text, host_text),
+            PromptMode::Stored => Cow::Borrowed(text),
+        };
+        let joined = unwrap_pasted(&shown).replace('\n', " ");
         let text = js_trim(&joined);
         if text.is_empty() {
             continue;
@@ -133,6 +138,40 @@ pub(crate) fn prompt_text(
         return Some(truncate_prompt(text));
     }
     None
+}
+
+/// TS `HW` (0.3.358): `text` as the transcript shows it, with each
+/// `hostText` item's `text` replaced by its `shown` text (TS `S1e`, first
+/// occurrence only). The original is kept when the result starts with a tag
+/// (TS `_1e`) and the original does not.
+fn with_host_text<'a>(text: &'a str, host_text: Option<&Value>) -> Cow<'a, str> {
+    let Some(host_text) = host_text.filter(|value| js_truthy(value)) else {
+        return Cow::Borrowed(text);
+    };
+    let mut replaced = text.to_string();
+    if let Value::Array(items) = host_text {
+        for item in items.iter().filter_map(Value::as_object) {
+            let Some(find) = item.get("text").and_then(Value::as_str).filter(|t| !t.is_empty())
+            else {
+                continue;
+            };
+            let shown = item.get("shown").and_then(Value::as_str).unwrap_or("");
+            replaced = replaced.replacen(find, shown, 1);
+        }
+    }
+    let trimmed = js_trim(&replaced);
+    // TS `_1e`: `^([^\n]*\n)?<(?!pasted_content )`.
+    let tag_at = |rest: &str| {
+        rest.strip_prefix('<')
+            .is_some_and(|after| !after.starts_with("pasted_content "))
+    };
+    let starts_with_tag =
+        tag_at(trimmed) || trimmed.split_once('\n').is_some_and(|(_, rest)| tag_at(rest));
+    if starts_with_tag && !text.starts_with('<') {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(trimmed.to_string())
+    }
 }
 
 /// TS `yK`: the first entry with prompt text, else the first
@@ -288,7 +327,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// Expected values from TS `Vs` (0.3.352) run in node.
+    /// Expected values from TS `Vs` (0.3.352) run in node; the `hostText`
+    /// cases follow TS `HW` (0.3.358).
     #[test]
     fn prompt_text_matches_ts_at_the_boundaries() {
         const NOTICE: &str = "\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns \u{2014} it starts this turn in the user's place. Address the message above.";
@@ -306,6 +346,10 @@ mod tests {
                 "The review plugin sent a message:\ndo it{NOTICE}"
             ))),
             json!({"pluginPrompt": {"text": "do it"}}),
+        );
+        let host = with(
+            user(json!("run /deploy now")),
+            json!({"hostText": [{"text": "/deploy", "shown": "Deploy"}, {"text": ""}, 3]}),
         );
         let stored = PromptMode::Stored;
         let cases: Vec<(Value, PromptMode, Option<String>, &str)> = vec![
@@ -361,6 +405,16 @@ mod tests {
                 "",
             ),
             (with(user(json!("hi")), json!({"isMeta": true})), stored, None, ""),
+            // 0.3.358 `HW`: shown, each `hostText` item's text becomes its `shown`.
+            (host.clone(), PromptMode::Shown, Some("run Deploy now".into()), ""),
+            (host, stored, Some("run /deploy now".into()), ""),
+            // A result that would start with a tag keeps the original text.
+            (
+                with(user(json!("Note <x> y")), json!({"hostText": [{"text": "Note ", "shown": ""}]})),
+                PromptMode::Shown,
+                Some("Note <x> y".into()),
+                "",
+            ),
         ];
         for (entry, mode, prompt, fallback) in cases {
             let mut command_fallback = String::new();
