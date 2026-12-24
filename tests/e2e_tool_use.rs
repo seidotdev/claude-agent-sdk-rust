@@ -337,9 +337,12 @@ async fn real_claude_cli_interactive_multi_turn_retains_context() {
         return;
     }
 
+    // No user/project/local settings: host hooks that inject context (memory
+    // recall) make the model read the codeword request as a prompt injection.
     let options = ClaudeAgentOptions::builder()
         .model(TOOL_CAPABLE_MODEL)
         .max_turns(1)
+        .setting_sources(vec![])
         .build();
     let mut client = ClaudeAgentClient::new(options).expect("client builds");
     if let Err(err) = client.connect().await {
